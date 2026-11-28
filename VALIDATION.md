@@ -1,122 +1,120 @@
-# Validation
+# Validating Redline
 
-Read before validating, committing, pushing, or publishing. Use configured checks
-for the changed files and behavior. Do not invent commands or thresholds.
-Use Redline's configured tools and report checks that could not run. Do not
-install or reconfigure tools, change installer policy, or weaken a gate without
-explicit owner approval.
+## Required checks
 
-## Required project gate
+Read before validating, committing, pushing, or publishing. Work from the approved
+repository root. Follow `CONTRIBUTING.md` for locked tools/dependencies, test isolation,
+opt-in, and approval rules. Apply `AGENTS.md` security boundaries; never execute
+untrusted PR code, scripts, builds, tests, or installers during review.
+
+Use configured commands/thresholds. Missing tools require a reported gap, not
+substitutes. Installing/reconfiguring tools, changing installer policy, weakening
+gates, suppressing failures, or lowering thresholds requires explicit owner approval.
+For approved dependency installation, use `pnpm install --frozen-lockfile`
+and preserve `pnpm-workspace.yaml` installer, override, and minimum-release-age policy.
+
+Before pushing, run:
 
 ```bash
 mise run validate
 ```
 
-The gate runs these tasks in order and stops on the first failure:
+It stops on the first failure and runs, in order:
 
-1. `mise run typecheck` checks TypeScript without emitting files.
-2. `mise run test` runs the vitest and bats suites against TypeScript source.
-   Node/Bun compatibility is enforced by no-emit type checking and the
-   source-runtime integration matrix.
-3. `mise run docs` builds the VitePress site.
+1. `mise run typecheck`: TypeScript without emission.
+2. `mise run test`: vitest and bats against TypeScript source; no-emit checks
+   and the source-runtime matrix enforce Node/Bun compatibility.
+3. `mise run docs`: VitePress build.
 
-Formatting, linting, duplication analysis, dependency vulnerability audits,
-recorded review-quality evaluation, and Git hooks are not implemented gates.
-Do not claim they passed or add no-op replacements. Adding them requires a
-separate reviewed change.
+For every change, review the complete diff/status, preserve unrelated work,
+check scope, and run `git diff --check` and `git status`. Check affected docs, links, Markdown
+headings/references, examples, and commands against implemented behavior.
+Report results as required under Completion.
 
-A passing local gate does not prove live model quality, forge comment
-publication, or production action compatibility.
+For documentation, follow `DOCUMENTATION.md`'s engine, navigation, generated-output,
+and command rules. Check affected relative links, navigation, headings, and examples
+against source. Walk changed instructions from their stated start and report missing
+prerequisites/steps. Execute examples only when authorized and safe.
 
-Dependency setup follows `CONTRIBUTING.md`. If installation is approved, use
-`pnpm install --frozen-lockfile` and preserve `pnpm-workspace.yaml` installer,
-override, and minimum-release-age policy. Stop and report missing tools rather
-than installing or reconfiguring them without approval.
+`.github/workflows/ci.yml` separately configures deterministic benchmark evidence,
+actionlint, the harness matrix, local-CLI platform jobs, and Node/Bun source-runtime
+jobs. Configuration is not execution evidence or proof of direct-runtime delivery;
+do not conflate CI with the local gate.
 
-## Every change
+## Instruction changes
 
-- Review status and the complete diff. Keep changes within approved scope and preserve unrelated work.
-- Check documentation, examples, paths, and links against implemented behavior.
-- Report each check as passed, failed, not run, or unsupported. An unexecuted check has not passed.
-- Run `git diff --check` and inspect `git status`.
-- Check affected Markdown references, command examples, and headings.
-- State failures, unrun checks, and remaining risks without claiming success.
+Before mutation, confirm exact-path/diff approval under `AGENTS.md`; protected-rule
+changes need separate approval. Preserve safety, owner authority, validation,
+and publication requirements. Check phase routes, references, targets, load order,
+required closure, cycles, conflicts, duplication, and ambiguity against installed skills.
 
-Tests use temporary directories and repositories and must not mutate the source
-checkout. Network tests beyond loopback and live-harness tests remain opt-in.
-Never execute untrusted pull request code, scripts, builds, tests, or installers
-during a review.
+- No active route may require the removed root `CLAUDE.md`. Leave skills,
+  installation locks, and historical installation records untouched during
+  instruction-only work. Report historical records as historical; do not run
+  synchronization helpers for that work.
+- Statically walk both owner-selected locations: clean current checkout and
+  approved separate worktree. This does not authorize creating test branches/workspaces.
+- Distinguish implemented, planned, and legacy evidence. Confirm no project-owned
+  `*.old` files/directories remain and no instruction requires legacy-source
+  inspection/reuse. Exclude Git internals, dependency trees, and other worktrees.
+  Static checks do not establish live loading or product compatibility.
 
-## Documentation
+### Separately approved skill installation or synchronization
 
-Use `DOCUMENTATION.md` for the approved engine, configuration, sources, and canonical commands.
-Redline's existing engine is VitePress. Preserve its navigation and generated-output boundaries. The existing full gate
-builds the site; no separate link-checking or usability-test tool is configured.
+Only for that approved scope:
 
-Check affected relative links, headings, navigation entries, and examples
-against source evidence. Walk changed instructions from their stated starting
-point and report missing prerequisites or steps. Execute examples only when
-authorized and safe. Distinguish a site build, executed examples, an agent
-walkthrough, and actual user testing; none substitutes for the others.
+- Verify selected directory/frontmatter names and descriptions, required closure,
+  complete support files, legal notices, canonical `.agents/skills/<name>/` paths,
+  exclusions, exact source revisions, and adaptations.
+- Check portable provenance and absence of secrets or unintended absolute/temporary
+  paths. Follow `CONTRIBUTING.md`'s lock ownership; never hand-edit Skills CLI receipts
+  or treat legacy receipts as current manager state.
+- Verify discovery in the selected contributor environments, not a production
+  runtime dependency. Distinguish Pi/OpenCode static discovery from actual loading.
+  Selected Claude links must be exactly
+  `.claude/skills/<name> -> ../../.agents/skills/<name>`; check runtime discovery
+  when available and report unavailable checks.
+- Helper path: generate `.agents/ai-assets.lock.json` only through the personal
+  `sync-my-skills` approved plan/apply workflow. Check pins, selections, removals,
+  adaptations, reviewed instructions, managed files, and projections; run
+  `status --root <working-directory>` afterward.
+- Direct Skills CLI path: validate approved source revisions, exact commands,
+  adaptations, package requirements, and CLI-owned receipts. Do not run helpers
+  or modify `.agents/ai-assets.lock.json`.
+- Legacy records do not authorize adopting/overwriting instructions. Record
+  conflicts, retained assets, rerun requirements, and unverified discovery.
 
-## Agent assets
+Vitest selects `test/**/*.test.ts`, not imported support suites. Inspect those
+suites' network effects and repository assumptions before proposing a separate
+run. The removed manager suite invoked Skills CLI and asserted upstream docs;
+its removal does not authorize replacement personal-manager tests in the ordinary
+gate. Report support suites as not run without an approved applicable test plan.
 
-When instructions or project skills change:
+## Limitations
 
-- Confirm the exact instruction proposal was approved before mutation.
-- Check scope, phase routes, references, and required targets for missing files, conflicts, duplication, and ambiguity.
-- Check requirement load order, missing targets, and cycles using the project's actual dependency convention.
-- Verify selected skill metadata and complete support files.
-- Preserve safety rules, approval gates, validation requirements, and publication authority. Record approval for consequential instruction changes.
-- Distinguish static reference checks from observed live harness loading.
-- Preserve security boundaries and owner authority unless a separately identified change was explicitly approved.
-- Match every selected skill directory to its frontmatter name and description; verify selected dependency closure.
-- Compare synchronized files with the approved pinned source or exact adaptation.
-- Verify Pi and OpenCode discovery from `.agents/skills/`; distinguish static
-  discovery evidence from a runtime harness check.
-- Verify each selected Claude projection is exactly
-  `.claude/skills/<name> -> ../../.agents/skills/<name>`, and verify runtime
-  discovery when available.
-- Confirm `CLAUDE.md` imports `@AGENTS.md` before Claude-specific instructions.
-- Keep `skills-lock.json` Skills CLI-owned. Check its pinned, portable provenance.
-  When synchronization does not invoke Skills CLI, report that this file retains
-  legacy installation receipts; do not hand-edit it or treat it as current manager state.
-- Generate `.agents/ai-assets.lock.json` only through the personal
-  `sync-my-skills` helper's approved plan and apply workflow. Check pinned catalog
-  and source revisions, selected and declined skills, removals, adaptations,
-  reviewed instructions, managed files, and projections. Read legacy records
-  without treating them as approval to adopt or overwrite instructions.
-- Check managed lock data for absolute paths, temporary paths, and secrets.
-- Run the personal synchronization helper's `status --root <worktree>` command
-  after applying and require clean managed files and projections. Verify flat
-  `.agents/skills/<name>/` installation paths, declared instruction requirements,
-  legal notices, and omission of provider metadata such as `agents/openai.yaml`.
-- Record conflicts, retained assets, rerun requirements, and unverified discovery.
+The local gate lacks formatting, linting, duplication analysis, dependency
+vulnerability audits, recorded review-quality evaluation, and Git hooks.
+Do not claim they passed or add no-op replacements; additions need a separate
+reviewed change. No separate docs link checker or usability-test tool is configured.
 
-The existing Vitest configuration selects `test/**/*.test.ts`. Imported skill
-support tests are not automatically Redline project tests. Review their network
-effects and repository assumptions before proposing a separate test run.
-The former synchronization-manager support suite invoked Skills CLI and
-asserted upstream-specific documentation; its removal does not authorize
-running replacement personal-manager tests as part of Redline's ordinary gate.
-Report separate support suites as not run unless an applicable test plan is approved.
+Passing gates do not establish live model quality, forge publication, production
+Action compatibility, or direct-runtime delivery. Preceding-runtime live-harness
+and archived results are legacy evidence, not proof of new behavior. Rendering
+does not prove examples, comprehension, usability, services, or production behavior.
 
 ## Completion
 
-Account for required documentation and check results before reporting completion.
-If a required check or documentation task is blocked, report the gap and obtain
-an explicit owner decision before calling the work complete. Obtain approval before installing or reconfiguring tools, suppressing failures,
-lowering thresholds, or replacing a missing gate with a no-op. A passing build
-does not prove example correctness, reader comprehension, live service behavior,
-or production compatibility.
+Report changed paths, documentation impact, each check as passed/failed/not
+run/unsupported, failures, unrun reasons, risks, and remaining owner actions.
+Unexecuted checks have not passed. Distinguish static inspection, deterministic
+mocks, replay, live behavior, installed-artifact checks, and actual editor/forge
+use; also distinguish site builds, executed examples, agent walkthroughs,
+and actual user testing. None substitutes for another.
 
-## Publication report
+Blocked required checks/docs require a reported gap and explicit owner decision
+before claiming completion. Do not replace missing gates with no-ops.
+Before pushing or opening a PR, provide this report plus `AGENTS.md`'s branch,
+absolute working directory, and separate-worktree status.
 
-Before pushing or opening a pull request, report changed files, checks that
-passed or failed, checks that did not run and why, and remaining owner actions.
-Report the active branch and absolute worktree path. Validation does not grant
-permission to commit, push, publish, merge, or release.
-
-Report changed files, check results, gaps, and remaining owner actions. If a
-required check is blocked, obtain an explicit owner decision before calling the
-work complete. Validation does not authorize publication.
+Checks do not authorize commits, pushes, publication, merging, or releases.
+Follow `AGENTS.md` for authority.

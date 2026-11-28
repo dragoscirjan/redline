@@ -15,6 +15,13 @@
       "skillPath": ".agents/skills/documentation/asd-ste100-technical/SKILL.md",
       "computedHash": "3d49c583f17da93f775e8e540339765434f9e238c2324b6eab975a3c06262f93"
     },
+    "background-agents": {
+      "source": "dragoscirjan/ai",
+      "ref": "main",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/utility/background-agents/SKILL.md",
+      "computedHash": "fa28d97dcac1f65608d16ebdca9c6c9c4f58d522a3a189fc8fb04ac832e6826e"
+    },
     "caveman": {
       "source": "dragoscirjan/ai",
       "ref": "0b60693f94690ff54260a2e0d9071ebf4985a61c",

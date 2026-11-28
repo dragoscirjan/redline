@@ -2,251 +2,214 @@
 
 ## Contribution workflow
 
-Follow `AGENTS.md` for phase prerequisites, task records, working locations,
-safety, and owner authority.
+Follow `AGENTS.md` for interview/issue gates, scope, task branches, owner-selected
+locations, safety, and authority.
 
-1. Confirm the outcome, scope, required GitHub issue, and acceptance criteria.
-   Satisfy the interview and owner-confirmation gates in `AGENTS.md`.
-2. Establish the dedicated task branch and owner-selected working location.
-   Verify same-task ownership before continuing an existing branch.
-3. Make a focused change using the implementation and test rules below.
-4. Follow `DOCUMENTATION.md` during implementation. Update affected guidance
-   in the same change or give a concrete no-change assessment.
-5. Follow `VALIDATION.md`. Report failed, missing, unsupported, and unrun checks.
-6. Follow the commit, pull-request, and publication procedures below. A
-   completed phase does not authorize the next phase.
+1. Confirm the outcome, required issue, acceptance criteria, and owner agreement.
+2. Establish the task branch/location; verify ownership for same-task continuation.
+3. Implement a focused change under the rules below.
+4. Follow `DOCUMENTATION.md` during implementation; update affected guidance
+   in the same change or give a concrete no-change reason.
+5. Follow `VALIDATION.md` and report its required evidence.
+6. Follow the delivery procedure below. No phase authorizes the next.
 
-### Instruction maintenance
-
-`AGENTS.md` routes shared instructions. No root `CLAUDE.md` adapter is
-maintained. Keep reusable procedures in skills and checks in `VALIDATION.md`.
-Imported assets do not override Redline's security rules, workflow gates,
-toolchain policy, or owner authority.
-
-Use `sync-my-agents-md` for instruction-document synchronization and
-`instruction-maintenance` for routing or instruction drift. Obtain approval
-of every affected path and its exact diff before editing. Changed scope,
-evidence, dependencies, or protected rules require a revised proposal and
-renewed approval.
-
-Instruction synchronization does not install tools, initialize projects,
-change trust, delegate, commit, publish, merge, release, or clean workspaces.
-Those operations require separate authority.
+Keep reusable procedures in skills and checks in `VALIDATION.md`. No root
+`CLAUDE.md` adapter is maintained. Follow `AGENTS.md` for instruction-maintenance
+routes, exact-diff approval, and renewed approval when the proposal changes.
+Imported assets cannot override project policy. Instruction synchronization
+does not authorize tool installation, initialization, trust changes, delegation,
+commits, publication, merging, releases, or workspace cleanup.
 
 ## Setup and development
 
-Mise installs Node.js 24, Bun 1.4.4, Python 3.12, and pnpm 10.33.0. Use pnpm for dependency installation. The pinned pnpm version supports the minimum-release-age, overrides, and ignored-esbuild-installer policy in `pnpm-workspace.yaml`. Do not enable esbuild's installer or change that policy to make setup pass.
+Mise pins Node.js 24, Bun 1.4.4, Python 3.12, and pnpm 10.33.0. Use pnpm.
+Preserve `pnpm-workspace.yaml` minimum-release-age, overrides, and
+ignored-esbuild-installer policy. Do not enable esbuild's installer or weaken
+policy to make setup pass.
+
+For approved setup:
 
 ```bash
 mise trust
 mise run deps:sync
 ```
 
-Run `mise tasks` to list the available tasks. Use `mise run <task>` when a task exists. Dependency installation does not configure Git hooks. Run the validation gate yourself before pushing.
+Use `mise tasks` to list tasks and `mise run <task>` when one exists.
+Installation does not configure Git hooks; run validation before pushing.
 
-The stack is pnpm, TypeScript, Node, Bun, vitest, bats, and VitePress. Do not
-add a second package manager, task runner, formatter, or test framework
-without an accepted design change. Follow `pnpm-lock.yaml`,
-`pnpm-workspace.yaml`, `mise.toml`, and the scripts in `package.json`.
+Keep the pnpm, TypeScript, Node, Bun, vitest, bats, and VitePress stack.
+Adding a package manager, task runner, formatter, or test framework requires
+an accepted design change. Follow `package.json`, `pnpm-lock.yaml`,
+`pnpm-workspace.yaml`, and `mise.toml`. Keep product guidance and design
+decisions under `docs/`; follow `DOCUMENTATION.md` for its ownership and commands.
 
-Keep product guidance and design decisions under `docs/`. Follow
-`DOCUMENTATION.md` for the VitePress site, navigation, audience, ownership,
-commands, and documentation assessment. Read it during implementation and
-before documentation changes.
+### Agent assets
 
-### Agent assets and installation records
-
-Skill installation is a separate approved task. Honor its selected method
-and scope. Helper-based synchronization uses the personal `sync-my-skills`
-manager; direct Skills CLI work does not require running that helper.
-Do not restore the retired project-local `sync-agent-assets` package.
+Installation is separately approved by method and scope. Helper-based work
+uses the personal `sync-my-skills` manager; direct Skills CLI work does not
+require it. Do not restore project-local `sync-agent-assets`.
 
 The manager owns `.agents/ai-assets.lock.json`; Skills CLI alone owns
-`skills-lock.json`. Do not hand-edit either lock or update installation
-records merely because instruction documents changed. Historical records
-are not evidence of current installation state or approval to synchronize.
-Follow the conditional checks in `VALIDATION.md`.
+`skills-lock.json`. Do not hand-edit either or update installation records
+for instruction-only changes. Historical records neither establish current
+installation state nor authorize synchronization. Apply the conditional
+checks in `VALIDATION.md`.
 
 ## Implementation and tests
 
-Before code design, edits, tests, or review, read and follow
-`.agents/skills/coding-with-rules/SKILL.md`, its declared requirements, and
-the rules for the actual languages and extensions affected.
+Before code design, edits, tests, or review, follow
+`.agents/skills/coding-with-rules/SKILL.md`, its requirements, and the rules
+for the affected languages and extensions.
 
-### Current implementation status
+### Status and design boundaries
 
-The current checkout still contains the preceding harness-based runtime in
-`src/`, including local Git capture, CLI, stdio RPC, Docker definitions,
-validated artifacts, and GitHub publication. This is checkout status, not
-a design reference or proof of direct-runtime delivery. Replacement,
-evaluation, production cutover, and runtime retirement require their own
-acceptance evidence and explicit owner authorization.
+The checkout still contains the preceding harness-based runtime in `src/`:
+local Git capture, CLI, stdio RPC, Docker definitions, validated artifacts,
+and GitHub publication. This describes status, not a design source or proof
+of direct-runtime delivery. Replacement, evaluation, cutover, and retirement
+each require acceptance evidence and explicit owner authorization.
 
 Forgejo/Gitea, GitLab, Bitbucket Cloud, Azure DevOps, Neovim/LazyVim,
-VS Code/VSCodium, Zed, and IntelliJ are planned targets, not delivered support.
+VS Code/VSCodium, Zed, and IntelliJ remain planned, not delivered.
 
-### Runtime design
+Design from owner-agreed requirements and accepted new contracts, not inherited
+structure. Do not require legacy-source inspection or reuse. Remove project-owned
+`*.old` files/directories; never restore them, import archives into production,
+or count archived tests as active coverage. Other archives require separate
+deletion approval.
 
-This section defines the agreed target architecture, not a claim of delivery.
-Interface shapes, SDK allocation and version pins, configuration, compatibility,
-and migration decisions require accepted contracts before implementation or
-installation. Task records and candidate-library listings do not authorize
-implementation or installation.
+Preserve fixed policy, source/evidence validation, profile security, and gated
+verification. Broader review domains and trusted focus require separately
+versioned, explicitly approved policy changes; transport or instruction updates
+do not authorize those changes or cutover.
 
-### Shared review flow
+### Runtime contracts
+
+The following is the target, not a delivery claim. Interfaces, SDK allocation/pins,
+configuration, compatibility, and migration decisions require accepted contracts
+before implementation or installation. Task records and candidate libraries
+do not grant that authority.
 
 ```text
-CLI / RPC / CI / approved editor entrypoint
-  -> immutable revision capture
+CLI / RPC / CI / approved editor
+  -> immutable capture
   -> warmup, bounded context and model/tool review
   -> finding and replacement validation
   -> authoritative versioned JSON
   -> rendering or authorized publication
 ```
 
-All entrypoints use one application and validation pipeline. Docker packages
-that runtime; it is not a second engine. Publishing validated output must not
-rerun models or reconstruct findings from prose.
-
-### Responsibilities and boundaries
+All entrypoints share one application/validation pipeline. Docker packages it.
+Publish validated output without rerunning models or reconstructing prose findings.
 
 | Boundary | Responsibility |
 |---|---|
-| Revision capture and review policy | Capture immutable Git inputs without changing the user's repository. Resolve bounded source/context, apply versioned policy, validate findings and replacements, and record coverage and omissions. |
-| Model drivers | Hide SDK/wire types behind a provider-neutral contract. Keep driver, native API, endpoint, model binding, and role distinct. Preserve reasoning, continuation state, selected credentials, capabilities, usage, and local output validation. |
-| Tool connections and context | Use one selected MCP client strategy with trusted stdio/HTTP configuration, bounded discovery/dispatch, schema checks, permissions, cancellation, and owned-resource cleanup. Provide necessary captured-source tools explicitly rather than recreating a coding-agent platform. |
-| Runtime orchestration | Redline owns one bounded model/tool conversation. Effect owns lifecycle, typed failures, concurrency, deadlines, cancellation, and retry policy; maintained libraries own protocol details. |
-| Results and projections | The core validates, redacts, and writes authoritative JSON. Terminal, Markdown, and editor projections consume validated results. Forge publishers own authorization, managed-object updates, and stale-revision checks, not review reasoning. |
-| Entrypoints and environment adapters | CLI, stdio RPC, Docker, CI, forge adapters, and thin editor clients compose the same application. They must not duplicate review policy or obtain model/publication authority from reviewed content. |
-| Optional persistence and observability | Keep index state, validated-result caches, artifacts, and operational telemetry distinct. Revalidate eligible cached evidence. Use default-off, content-free OpenTelemetry export without a required database, collector, gateway, or hosted service. |
+| Capture and policy | Immutable Git inputs without repository changes; bounded source/context, versioned policy, finding/replacement checks, coverage and omissions. |
+| Model drivers | Provider-neutral SDK/wire boundary. Distinguish driver, native API, endpoint, binding, and role; preserve reasoning, continuation state, selected credentials, capabilities, usage, and local output checks. |
+| MCP/context | One selected trusted stdio/HTTP client strategy; bounded discovery/dispatch, schemas, permissions, cancellation, owned cleanup, and explicit captured-source tools, not a coding-agent platform. |
+| Orchestration | Redline owns one bounded model/tool conversation; Effect owns lifecycle, typed failures, concurrency, deadlines, cancellation, and retries; maintained libraries own protocols. |
+| Results/projections | Core validation, redaction, and authoritative JSON; terminal/Markdown/editor projections consume validated results. Forge publishers own authorization, managed updates, and stale-revision checks, not reasoning. |
+| Entrypoints/adapters | CLI, RPC, Docker, CI, forges, and thin editors compose that application without duplicating policy or taking model/publication authority from reviewed content. |
+| Persistence/observability | Separate index state, validated-result caches, artifacts, and telemetry. Revalidate eligible cached evidence; OpenTelemetry is default-off and content-free, without a required database, collector, gateway, or hosted service. |
 
-Use adapters only where these boundaries genuinely vary. Keep pure internal
-functions direct. Do not create a universal registry, speculative plugin
-framework, duplicate schema definitions, or another scheduler/agent loop.
+Use adapters only for real variation and direct calls for pure helpers.
+No universal registry, speculative plugin framework, duplicate schemas,
+extra scheduler/agent loop, new production harness, or silent legacy fallback.
 
-### Model, tool, and editor contracts
-
-- Native API targets are OpenAI Chat Completions, OpenAI Responses, Anthropic
-  Messages, and Gemini. Acceptance requires concurrent use of two real SDK
-  families in one validated review. Two providers or endpoints using the same
-  SDK do not satisfy that proof. Exact SDK allocation and pins require an
-  accepted contract. Do not silently move a conversation between bindings.
-- Warmup must report actual configured-tool observations where required, not
-  model assertions of readiness. Optional integration absence and required
-  capability failure have different outcomes. Resolve the temporary
-  warmup-only stop explicitly; a diagnostic operation is not a completed
-  review.
-- Editors remain thin clients. Use a versioned Content-Length stdio JSON-RPC
-  contract. Shared editor projection and transport choices require an accepted
-  contract. LSP and optional ACP are separate decisions, not existing RPC
-  features. Do not start paid reviews merely by opening a project.
-- Define one trusted Redline configuration boundary. Its file
-  shape, flags, environment settings, defaults, and capability rules require
-  an accepted contract. Do not carry forward the old environment-variable list,
-  invent replacement variable names, or require separate coding-agent setup.
-
-### Policy and delivery status
-
-This instruction set defines project policy. Task records capture scope and
-acceptance criteria; they do not override these instructions or prove delivery.
-Design from the owner's agreed requirements and accepted new contracts.
-Do not require inspection or reuse of legacy source to design the new runtime.
-Do not restore `*.old` paths, import archived code, or count archived tests as
-active coverage.
-
-Keep fixed policy, source/evidence validation, profile security, and gated
-verification intact. Broader review domains and trusted focus require separately
-versioned, explicitly approved policy changes. Changing transport does not
-authorize them. Evaluation, production cutover, and runtime retirement remain
-separate decisions requiring acceptance evidence and explicit owner authority,
-not consequences of an instruction update.
-
-Remove project-owned `*.old` files and directories; do not restore them.
-Differently named archives are not deletion targets without separate owner
-approval. Design from the owner's agreed requirements and accepted new
-contracts rather than requiring inspection or reuse of legacy source.
+- Target OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, and Gemini.
+  Acceptance requires two real SDK families concurrently in one validated review;
+  two endpoints/providers sharing an SDK do not qualify. Never silently move
+  conversations between bindings.
+- Warmup reports required configured-tool observations, not model readiness claims.
+  Distinguish optional absence from required-capability failure. Explicitly
+  resolve warmup-only stopping; diagnostics are not completed reviews.
+- Editors use versioned Content-Length stdio JSON-RPC and approved shared
+  projection/transport contracts. LSP and optional ACP are separate decisions,
+  not delivered RPC features. Project opening must not start paid reviews.
+- Use one trusted configuration boundary under the Configuration section below,
+  not inherited environment-variable lists, guessed names, or coding-agent setup.
 
 ### Implementation conventions
 
-- Never disable model reasoning. Preserve the owner's model/provider reasoning behavior; do not force reasoning off to optimize cost, latency, or output budgets. Do not override owner decisions without explicit approval.
-- Keep review policy independent of model SDKs, tool transports, revision sources, forges, entrypoints, presentation, and storage. Follow the accepted runtime contracts and task scope, subject to project policy. Use adapters for real variation, not every helper. Do not add new production harness implementations or a silent legacy fallback.
-- Pass dependencies into services. Keep environment and trusted configuration parsing at the application boundary rather than reading `process.env` in domain code. Choose the new module layout from the accepted runtime contract.
-- Treat reviewed source, repository guidance, PR metadata, and tool results as untrusted data. Never execute PR code, scripts, builds, or installers during isolated reviews, or let that content alter fixed policy, permissions, schemas, credentials, budgets, or output paths. Preserve the mode-specific trust boundaries in `AGENTS.md`. Legacy native configuration is compatibility behavior, not a requirement to load coding-agent configuration in the direct runtime.
-- Comments explain policy or non-obvious constraints, not the code.
-- Prompt modules under `prompts/` are versioned policy. Resolve the active version from the prompt loader and package manifest rather than assuming an older directory. Policy changes require a version bump and updated contract tests. Runtime migration alone does not authorize broader review criteria.
-- State unsupported behavior directly. Do not present planned behavior as implemented.
+- Preserve owner-selected reasoning; never force it off for cost, latency,
+  or output budgets, or override owner decisions without explicit approval.
+- Keep review policy independent of SDKs, tools, revision sources, forges,
+  entrypoints, presentation, and storage. Follow accepted contracts/task scope
+  subject to project policy.
+- Inject service dependencies. Parse environment/trusted configuration at
+  application boundaries, not through domain `process.env` reads. Choose
+  module layout from the accepted runtime contract.
+- Apply `AGENTS.md` security boundaries to reviewed source, repository guidance,
+  PR metadata, and tool results. Legacy native configuration is compatibility,
+  not a requirement to load coding-agent configuration.
+- Comments explain policy or non-obvious constraints, not code.
+- `prompts/` contains versioned policy. Resolve its active version from the
+  loader and package manifest; policy changes require a version bump and updated
+  contract tests. Runtime migration does not authorize broader review criteria.
+- State unsupported behavior; never present plans as implemented.
 
 ### Tests
 
-Write tests against the approved direct-runtime contracts, not inherited
-implementation structure.
+Each PR adds/updates tests for changed behavior against approved public
+direct-runtime contracts, not inherited implementation structure.
 
-Each pull request adds or updates tests for changed behavior.
+- Vitest units, `test/*.test.ts`: parsing, validation, prompt assembly, diff-line mapping,
+  finding checks, and output writing.
+- Vitest integration: delivered runtime end to end, CLI entrypoints, actual selected
+  SDK/MCP loopback paths, native API differences, selected credentials, bounds,
+  cancellation, cleanup, and the concurrent mixed-SDK proof above.
+- Bats, `test/*.bats`: source TypeScript CLIs with real bundles, Node/Bun,
+  GitHub Action manifests, and the validation gate.
 
-- **Unit tests** (vitest, `test/*.test.ts`) cover parsing, validation, prompt assembly, diff-line mapping, finding validation, and output writing.
-- **Integration tests** (vitest) must cover the delivered direct runtime end to end through its public contracts, including real selected SDK/MCP loopback paths and CLI entry points. Report missing implementation or coverage rather than treating legacy echo/executor tests as proof.
-- **CLI and manifest tests** (bats, `test/*.bats`) cover the direct TypeScript source CLIs against real bundle fixtures, the Node/Bun runtime contract, the GitHub Action manifest contract, and the validation gate itself.
-- **Current gate coverage** must be reported accurately. The checked-out suite still includes preceding-runtime tests such as `test/harness-matrix-run.sh`. Their results do not define the new architecture, establish direct SDK compatibility, or require reuse of old implementation.
-- **Direct-runtime tests**, as delivered, must exercise actual selected SDKs and MCP clients against loopback fixtures. Cover native API differences, selected credentials, bounds, cancellation, cleanup, and the concurrent mixed-SDK acceptance proof defined above. Do not replace missing coverage with success placeholders.
-- **Live-model and external integration tests** are opt-in and separately approved. Legacy live-harness checks use `REDLINE_LIVE_HARNESS_TESTS=1` while that implementation remains available; do not install retired harnesses as a prerequisite for new direct-runtime work.
-- **End-to-end tests** against a real repository are manual and opt-in; never target a production repository.
+Report missing implementation/coverage; never substitute legacy echo/executor
+success or success placeholders. Existing tests such as
+`test/harness-matrix-run.sh` do not define architecture, prove direct SDK
+compatibility, or require legacy reuse. Follow `VALIDATION.md` for evidence reporting. Do not claim adapters or the
+initiative complete without acceptance evidence and separate owner authorization.
 
-Tests use temporary directories and repositories. They must not modify the contributor's checkout. Network tests beyond loopback must be opt-in and clearly named.
-
-Live models, paid calls, external integrations, and real-repository checks
-are separately opt-in. Distinguish static inspection, deterministic mocks,
-replay, live behavior,
-installed-artifact checks, and actual editor or forge use. Do not present
-planned adapters, production cutover, or the full initiative as complete
-without their acceptance evidence and separate owner authorization.
+Use temporary directories/repositories, never the contributor's checkout.
+Live models, paid calls, external integrations, and beyond-loopback network
+tests are separately opt-in; live-model/external tests also need separate
+approval. Name network tests clearly. Real-repository E2E checks are manual,
+opt-in, and must never target production. Legacy live-harness checks use
+`REDLINE_LIVE_HARNESS_TESTS=1` only while available; do not install retired
+harnesses as prerequisites for direct-runtime work.
 
 ## Configuration
 
-Define the runtime configuration through accepted contracts and explicit
-owner decisions. Do not use legacy `REDLINE_*` variables or executor types as the
-design template. Keep required groups, unknown-setting rejection, selected
-credentials, explicit capability failures, and publication separation.
-
-Existing guides can describe the preceding runtime. Identify the revision
-they document and replace obsolete instructions when the new behavior is
-delivered. Do not claim proposed flags or configuration files already exist.
+Require accepted contracts and explicit owner decisions for file shape, flags,
+environment settings, defaults, capability rules, and public precedence.
+Do not use legacy `REDLINE_*`, executor types, or coding-agent configuration
+as design templates.
+Preserve required groups, unknown-setting rejection, selected credentials,
+explicit capability failures, and publication separation.
 
 Keep private configuration outside reviewed repositories and credentials out
-of command-line arguments. Define public precedence in the accepted contract,
-rather than inheriting coding-agent configuration behavior. Do not inspect
-credential files to document the interface. Preserve the mode-specific
-security boundaries in `AGENTS.md`.
+of CLI arguments. Never inspect credential files to document interfaces.
+Apply `AGENTS.md` mode-specific security boundaries.
+
+Identify the revision existing guides describe. Replace obsolete guidance when
+replacement behavior is delivered; do not claim proposed files/flags exist.
 
 ## Commits, reviews, and publication
 
-1. Use the dedicated task branch and owner-selected working location
-   required by `AGENTS.md`. Preserve unrelated work.
-2. Commit with Conventional Commits.
-3. Follow `VALIDATION.md` and run its required gate before pushing.
-4. Open a pull request linked to the issue and relevant documentation.
-   Include tests for changed behavior, the documentation assessment, and
-   check results. State unsupported behavior and remaining gaps.
-5. Follow `AGENTS.md` for merge and publication authority. Approval,
-   completed tasks, and green reviews do not authorize a merge.
+Use the branch/location rules in `AGENTS.md`, Conventional Commits, and
+`VALIDATION.md`'s required gate before pushing. Open an issue-linked PR with
+relevant docs, changed-behavior tests, documentation assessment, check results,
+unsupported behavior, and gaps. Follow `AGENTS.md` for merge/publication authority.
 
-### Review publication
+Publish a start notification into the managed summary before review; replace
+it with completion or failure. Action notification/completion steps use separate,
+fresh tokens; review runs token-free. Start-notification failure must not abort
+review; artifacts remain guaranteed output.
 
-The publication layer keeps the pull request informed while a review runs:
-a start notification is published into the managed summary comment before
-execution, then replaced by the run summary or failure state at completion.
-In the action these are separate steps with freshly minted tokens; the
-review step runs token-free. A failed start notification never aborts the
-review. Artifacts remain the guaranteed output.
+The npm version comes from `package.json`; follow Changesets/main-CI release
+procedures in `docs/local-cli.md#release-operations`. Keep npm, Docker, and
+Action versioning distinct; procedures/local checks grant no release authority.
 
-### Versions and releases
-
-The npm package version comes from `package.json`. Follow the existing
-Changesets/main-CI release process described in `docs/local-cli.md#release-operations`;
-local checks do not publish a package or authorize a release. Keep npm, Docker,
-and GitHub Action versioning distinct.
-
-#### Releasing the action
-
-Published `vMAJOR.MINOR.PATCH` action tags are immutable. Consumers pin the full version; the `vMAJOR` alias moves only through the guarded manual release flow described in the Wiki's Release operations runbook, with repository tag rules requiring the trusted releaser. A release tag must contain the exact reviewed TypeScript source used by the composite action; emitted `dist/**/*.js` files are not part of the runtime contract. Legacy runner images remain reference material. The Redline image is built and published to GHCR only after a successful npm publication, using the same package version. Action tags remain separate.
-
-Release procedures do not grant publication authority. Follow `AGENTS.md`.
+Published `vMAJOR.MINOR.PATCH` Action tags are immutable and consumers pin the
+full version. Move `vMAJOR` only through the Wiki's guarded manual Release
+operations flow and trusted-releaser tag rules. Release tags must contain the exact
+reviewed TypeScript source; emitted `dist/**/*.js` is not part of the runtime contract.
+Legacy runner images are references. Build and publish the Redline image to GHCR only after
+successful npm publication, using that package version; Action tags stay separate.

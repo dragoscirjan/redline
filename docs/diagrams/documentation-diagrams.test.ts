@@ -25,7 +25,7 @@ interface DiagramSpecification {
   readonly types?: readonly DiagramNode[];
 }
 
-const project = fileURLToPath(new URL('../', import.meta.url));
+const project = fileURLToPath(new URL('../../', import.meta.url));
 const cases = [
   { slug: 'scaffold-overview', type: 'architecture' },
   { slug: 'git-capture-sequence', type: 'sequence' },

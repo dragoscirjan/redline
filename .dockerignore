@@ -8,6 +8,8 @@
 !LICENSE
 !src/
 !src/**
+src/**/*.test.ts
+src/**/*.fixture.*
 !bin/
 !bin/*.mjs
 !scripts/

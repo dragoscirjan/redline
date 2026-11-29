@@ -5,6 +5,7 @@ export interface ApplicationStatus {
   readonly phase: 'scaffold';
   readonly review: 'not-implemented';
   readonly modelRuntime: 'not-implemented';
+  /** Entrypoint integration only; the standalone MCP module does not activate CLI tools. */
   readonly mcp: 'not-implemented';
   readonly publication: 'not-implemented';
   readonly localExecutable: 'node-or-bun';

@@ -1,12 +1,14 @@
 # Architecture and implementation status
 
-The diagrams on this page describe source pinned to [commit `686ccc2`](https://github.com/dragoscirjan/redline/tree/686ccc2706629ca46685771ac0fbe07f8eb76ad7). They distinguish implemented behavior from unfinished collaboration contracts. The [capture lifecycle](./capture.md#capture-lifecycle) is explained beside its module API.
+The diagrams on this page describe source pinned to [commit `686ccc2`](https://github.com/dragoscirjan/redline/tree/686ccc2706629ca46685771ac0fbe07f8eb76ad7). They describe that historical checkpoint, not the subsequently implemented [MCP module](./mcp.md). The [capture lifecycle](./capture.md#capture-lifecycle) is explained beside its module API.
 
 [Issue #234](https://github.com/dragoscirjan/redline/issues/234) defines one shared review engine for local CLI, Docker, stdio RPC and later forge/editor integrations. The source now contains both working Git capture and the approved remaining architecture prototypes. These are different delivery states.
 
 ## Working behavior
 
 `src/revision-source/git.ts`, `src/context-bundle.ts` and `src/review-eligibility.ts` implement bounded immutable Git capture and deterministic context bundles. See [Git capture](./capture.md) for the API, artifacts, privacy requirements and tested limits.
+
+`src/mcp/` now implements bounded MCP connections, discovery, dispatch and captured-source tools. See [MCP configuration, limits and evidence](./mcp.md). It is not wired into the application or CLI.
 
 The CLI still supports help/status and rejects review/RPC execution. No prototype has been wired into those entrypoints. Docker remains the existing unfinished definition; production review/release workflows remain parked.
 
@@ -41,12 +43,12 @@ CLI / stdio RPC / shared editor client
 
 This is the proposed dependency structure, not an executed pipeline. `ReviewDependencies` has no publisher. `PublicationDependencies` has no model drivers or MCP client. Publication replay must not rerun models or infer findings from Markdown. These declarations express the boundary; they do not implement or prove authorization.
 
-Effect `4.1.5` remains the only added dependency. It is intended to own application lifecycle, scopes, expected operational failure, bounded concurrency, deadlines and shared retry accounting. SDKs should own transport and native protocol details. Pure validators, synthesis and formatters remain ordinary functions. Do not introduce a runtime per helper or a second SDK agent loop.
+The implemented MCP slice adds SDK `1.32.2` and Ajv `8.20.0` alongside Effect `4.1.5`. It is intended to own application lifecycle, scopes, expected operational failure, bounded concurrency, deadlines and shared retry accounting. SDKs should own transport and native protocol details. Pure validators, synthesis and formatters remain ordinary functions. Do not introduce a runtime per helper or a second SDK agent loop.
 
 ### Declared review class relationships
 
 ::: warning Declarations, not live calls
-All concrete review, model-conversation, tool-dispatch, and MCP methods shown below currently fail with `Not implemented`. The arrows describe fields and method parameters, not live calls.
+At the diagram's pinned checkpoint, concrete review, model-conversation, tool-dispatch and MCP methods failed with `Not implemented`. MCP and tool dispatch are now implemented separately; review and model conversations remain unfinished. The historical arrows describe declarations, not a working review pipeline.
 :::
 
 ![Selected review class and interface relationships. Context interfaces name dependencies; concrete methods accept those contexts but are not implemented.](/diagrams/review-collaboration.svg)
@@ -62,7 +64,7 @@ The [composition factory](https://github.com/dragoscirjan/redline/blob/686ccc270
 
 ## Source map
 
-Every new callable is explicitly unfinished. Type/interface declarations need no body. Constructors that exist only retain their selected dependency/selection value; they do not connect, inspect private configuration or execute tools.
+Outside Git capture and `mcp/`, the listed prototype callables remain explicitly unfinished. Type/interface declarations need no body. Constructors that exist only retain their selected dependency/selection value; they do not connect, inspect private configuration or execute tools.
 
 | Files | Intended responsibility |
 | --- | --- |
@@ -75,7 +77,7 @@ Every new callable is explicitly unfinished. Type/interface declarations need no
 | `model-runtime/drivers/openai.ts` | Intended native Chat Completions/Responses boundary. |
 | `model-runtime/drivers/anthropic.ts` | Intended native Messages boundary. |
 | `model-runtime/drivers/gemini.ts` | Intended native generateContent/streaming boundary. |
-| `mcp/client.ts`, `tools.ts` | Scoped configured connections and explicit tool dispatch under the selected profile and shared budget. |
+| `mcp/` | Implemented scoped connections, selected-tool dispatch and captured-source reads under trusted profiles and one MCP allowance. The enclosing application budget remains unfinished. |
 | `code-context/provider.ts` | Selected indexing/query observations and bounded source-resolved context, not a restored host-indexing pipeline. |
 | `review/types.ts`, `engine.ts` | Neutral finding contracts and per-file/change orchestration declarations. |
 | `review/report.ts` | Existing versioned document declarations and central authoritative evidence validation. |
@@ -91,7 +93,7 @@ Every new callable is explicitly unfinished. Type/interface declarations need no
 | `observability/service.ts` | Allowlisted operational metadata and explicitly consented telemetry export. |
 | `revision-source/jujutsu.ts`, `mercurial.ts` | Later native VCS capture, not Git conversion or implicit colocated-Git fallback. |
 
-The concrete SDK implementations are not selected by these provider names. Three provider prototypes do not satisfy the required proof of two real SDK families in one concurrent validated review. No SDK request, tool execution or capability enforcement is implemented here.
+The concrete SDK implementations are not selected by these provider names. Three provider prototypes do not satisfy the required proof of two real SDK families in one concurrent validated review. No model SDK request is implemented. MCP/tool execution and selected-tool permissions have their own [implemented module and fixture evidence](./mcp.md#verify-the-module).
 
 Forgejo/Gitea sharing still requires separate capability fixtures. GitLab self-managed versions, Bitbucket Server/Data Center and Azure DevOps deployment/auth variants are not implicitly supported. Jujutsu/Mercurial demand and activation gates remain. Source prototypes do not activate an integration.
 
@@ -99,13 +101,13 @@ Forgejo/Gitea sharing still requires separate capability fixtures. GitLab self-m
 
 The neutral finding/evidence/verification/remediation/synthesis declarations are taken from `src.pre-v4/review/types.ts`. Provider-neutral graph references and evidence-request directions are retained from the archived code-context contracts. Per-file document versions 4, 3 and 2 are declared without changing their fields. Their parsers and validators are not implemented by copying declarations.
 
-The aggregate report/driver metadata migration is not settled. Neither are SDK capabilities, native continuation payloads, MCP configuration, cache identity, artifact trust, publication receipts, privacy events or editor projections. These use named `unknown` aliases where no schema has been agreed. They are not nominal types, runtime validation or evidence of authorization. Do not access or persist their fields until their specification is accepted.
+The aggregate report/driver metadata migration is not settled. Neither are model SDK capabilities, native continuation payloads, cache identity, artifact trust, publication receipts, privacy events or editor projections. The scoped MCP configuration is defined separately in [its accepted contract](./mcp.md). These use named `unknown` aliases where no schema has been agreed. They are not nominal types, runtime validation or evidence of authorization. Do not access or persist their fields until their specification is accepted.
 
-No fake legacy harness values, default endpoints, role routes, output modes, cache TTLs, collector settings or credential formats were invented. No competing Zod/Effect/handwritten validators were added. The existing authoritative schema remains the reuse baseline until an explicitly versioned migration.
+No fake legacy harness values, default endpoints, role routes, output modes, cache TTLs, collector settings or credential formats were invented. MCP protocol validation belongs to the SDK; Ajv validates the bounded tool-schema subset and tool arguments/results. This does not replace finding/report validation. The existing authoritative schema remains the reuse baseline until an explicitly versioned migration.
 
 ## Unfinished bodies
 
-Concrete methods return a positive intended result type but fail explicitly with `Not implemented`. They do not return empty reviews, success receipts, available capabilities or fake cache misses. No failure occurs merely because a module is imported.
+The remaining prototype methods return an intended result type but fail explicitly with `Not implemented`. They do not return empty reviews, success receipts, available capabilities or fake cache misses. No failure occurs merely because a module is imported.
 
 `ReviewApplication.review(request)` remains a prototype. `createReviewLayer` is not called by the CLI. The native VCS prototypes keep the existing Promise-based capture result seam; the future application scope must own acquisition, cancellation and disposal. The working Git adapter and its resource behavior were not stubbed or replaced.
 
@@ -113,11 +115,11 @@ The RPC prototype targets JSON-RPC 2.0, Content-Length stdio and protocol 1.0 on
 
 ## Tests and evidence limits
 
-`test/architecture.test.ts` checks public type contracts and explicit unfinished-call failures. It does not assert provider compatibility, review quality, successful privacy filtering or publication. `test/package.test.ts` checks that every approved module is compiled/shipped and imports safely under offline-installed Node and Bun. The existing real Git capture, CLI behavior, archive exclusion and owned-process cancellation checks remain active.
+`src/application/composition.integration.test.ts` checks public type contracts and explicit unfinished-call failures. It does not assert provider compatibility, review quality, successful privacy filtering or publication. `package.integration.test.ts` checks that every approved module is compiled/shipped and imports safely under offline-installed Node and Bun. The existing real Git capture, CLI behavior, archive exclusion and owned-process cancellation checks remain active.
 
-The project retains Vitest 3 and tests Effects directly. No `@effect/vitest`, SDK, editor toolchain, installer or framework was added. Builds discover active `src/**/*.ts`, not the parked source. Tests still discover only active `test/**/*.test.ts` and Bats files.
+The project retains Vitest 3 and tests Effects directly. The MCP slice adds one SDK, without `@effect/vitest`, an editor toolchain, installer or new test framework. Builds discover active `src/**/*.ts`, excluding colocated tests and fixtures, not the parked source. Vitest discovers colocated project `*.test.ts` files while excluding archived and imported skill suites. Bats checks live beside the CLI in `bin/`.
 
-A passing typecheck/import/failure test is not feature completion. Native model protocols, MCP compatibility, mixed-SDK execution, model/tool cleanup, actual privacy controls, editor behavior, live forge publication, Windows behavior and Docker execution remain unverified or unimplemented as documented for their slice.
+A passing typecheck/import/failure test is not feature completion. Native model protocols, mixed-SDK review execution, editor behavior, live forge publication, Windows stdio behavior and Docker execution remain unverified or unimplemented. MCP fixtures and installed Node/Bun tests establish only the bounded module behavior described in [its evidence limits](./mcp.md#verify-the-module).
 
 ## Diagram sources and regeneration
 
@@ -163,13 +165,13 @@ Two approved exceptions explain differences from that baseline:
 - `archive/pre-v4/mise.toml` retains the owner's added `[task.build]` block and validation-array formatting. The manifest records both the baseline and retained SHA-256 hashes. This historical file is not active task configuration.
 - `archive/pre-v4/github/action.yaml.old` is removed to honor `main`'s deletion and the no-`.old` policy. The manifest retains its original checksum and records that no current file remains. Its contents are still available from the recorded Git baseline.
 
-`test/archive.test.ts` reads all recorded snapshots without executing archived code. It verifies retained bytes and reconstructs baseline checksums using only the declared exceptions. The reuse map points to the actual CLI and package tests; archived-only launcher/signal and compiler-failure cases are not counted as active coverage.
+`archive.test.ts` reads all recorded snapshots without executing archived code. It verifies retained bytes and reconstructs baseline checksums using only the declared exceptions. The reuse map points to the actual CLI and package tests; archived-only launcher/signal and compiler-failure cases are not counted as active coverage.
 
 ### Scaffold CI and Docker checks
 
 Only `.github/workflows/ci.yml` is active. It runs type checking, active tests, the documentation build, and the distribution build with pinned setup actions, read-only repository permissions, and no secret inputs or persisted checkout credentials. Production review, release, and documentation-publication workflows remain parked.
 
-`test/scaffold-delivery.test.ts` checks the Docker build-context allowlist, copied files, pinned image definitions, unprivileged status entrypoint, and restricted CI definition. These static checks do not build an image, prove container isolation, or establish a successful GitHub Actions run.
+`scaffold-delivery.test.ts` checks the Docker build-context allowlist, copied files, pinned image definitions, unprivileged status entrypoint, and restricted CI definition. These static checks do not build an image, prove container isolation, or establish a successful GitHub Actions run.
 
 ## Next implementation decisions
 

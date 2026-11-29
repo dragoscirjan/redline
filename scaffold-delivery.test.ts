@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-const project = fileURLToPath(new URL('../', import.meta.url));
+const project = fileURLToPath(new URL('./', import.meta.url));
 const read = (path: string): string => readFileSync(join(project, path), 'utf8');
 
 describe('scaffold delivery boundaries', () => {
@@ -13,6 +13,7 @@ describe('scaffold delivery boundaries', () => {
     expect(rules).toEqual([
       '**', '!package.json', '!pnpm-lock.yaml', '!pnpm-workspace.yaml',
       '!tsconfig.json', '!tsconfig.build.json', '!LICENSE', '!src/', '!src/**',
+      'src/**/*.test.ts', 'src/**/*.fixture.*',
       '!bin/', '!bin/*.mjs', '!scripts/', '!scripts/build.js',
       '!containers/', '!containers/Dockerfile',
     ]);

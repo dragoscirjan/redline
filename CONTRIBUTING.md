@@ -59,13 +59,15 @@ checks in `VALIDATION.md`.
 
 Before code design, edits, tests, or review, follow
 `.agents/skills/coding-with-rules/SKILL.md`, its requirements, and the rules
-for the affected languages and extensions.
+for the affected languages and extensions. All implementation must also follow
+`.agents/skills/tdd/SKILL.md`.
 
 ### Status and design boundaries
 
-The active checkout is an Initiative 4.0 scaffold. Help/status and bounded
-immutable Git capture work; model/MCP execution, review validation, RPC, and
-publication remain unimplemented. The preceding runtime is parked under
+The active checkout is an Initiative 4.0 scaffold. Help/status, bounded immutable
+Git capture, and scoped MCP/captured-source tool module APIs work. Model
+execution, review validation, RPC, and publication remain unimplemented.
+The preceding runtime is parked under
 `src.pre-v4/` and `archive/pre-v4/`, not an active fallback or proof of delivery.
 Replacement, evaluation, cutover, and retirement each require acceptance
 evidence and explicit owner authorization.
@@ -154,12 +156,19 @@ extra scheduler/agent loop, new production harness, or silent legacy fallback.
 Each PR adds/updates tests for changed behavior against approved public
 direct-runtime contracts, not inherited implementation structure.
 
-- Vitest units, `test/*.test.ts`: parsing, validation, prompt assembly, diff-line mapping,
+Colocate active project tests with the code or configuration they verify.
+Use `<module>.test.ts` for unit tests and `<boundary>.integration.test.ts`
+for integration tests. Place cross-module tests beside their owning entrypoint
+or configuration. Keep fixtures and helpers beside their owning tests.
+Do not create separate `test/`, `tests/`, `__tests__/`, or `unit/` trees.
+Exclude tests and fixtures from production builds, packages, and Docker contexts.
+
+- Vitest units: parsing, validation, prompt assembly, diff-line mapping,
   finding checks, and output writing.
 - Vitest integration: delivered runtime end to end, CLI entrypoints, actual selected
   SDK/MCP loopback paths, native API differences, selected credentials, bounds,
   cancellation, cleanup, and the concurrent mixed-SDK proof above.
-- Bats, `test/*.bats`: source TypeScript CLIs with real bundles, Node/Bun,
+- Bats, beside the CLI or configuration under test: source TypeScript CLIs with real bundles, Node/Bun,
   GitHub Action manifests, and the validation gate.
 
 Report missing implementation/coverage; never substitute legacy echo/executor

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-const formatter = fileURLToPath(new URL('../scripts/docs/normalize-diagram-svg.mjs', import.meta.url));
+const formatter = fileURLToPath(new URL('./normalize-diagram-svg.mjs', import.meta.url));
 const significant = '<metadata id="archify-software-notices">NOTICE  \nLicense\t \n</metadata>\n'
   + '<title>Title  \n</title>\n<desc>Description\t \n</desc>\n';
 const text = '<text xml:space="preserve">Text  \n<tspan>More\t \n</tspan></text>\n';

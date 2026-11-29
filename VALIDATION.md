@@ -22,8 +22,9 @@ mise run validate
 It stops on the first failure and runs, in order:
 
 1. `mise run typecheck`: TypeScript without emission.
-2. `mise run test`: active Vitest/Bats tests for Git capture, unavailable
-   review/RPC behavior, installed Node/Bun packages, and delivery boundaries.
+2. `mise run test`: active Vitest/Bats tests for Git capture, bounded MCP/tools,
+   unavailable review/RPC behavior, installed Node/Bun packages, and delivery
+   boundaries.
 3. `mise run docs`: VitePress build.
 
 For every change, review the complete diff/status, preserve unrelated work,
@@ -89,7 +90,8 @@ Only for that approved scope:
 - Legacy records do not authorize adopting/overwriting instructions. Record
   conflicts, retained assets, rerun requirements, and unverified discovery.
 
-Vitest selects `test/**/*.test.ts`, not imported support suites. Inspect those
+Vitest selects colocated project `*.test.ts` files, not imported skill suites.
+Exclude archives, test fixtures, generated output, and dependencies. Inspect those
 suites' network effects and repository assumptions before proposing a separate
 run. The removed manager suite invoked Skills CLI and asserted upstream docs;
 its removal does not authorize replacement personal-manager tests in the ordinary

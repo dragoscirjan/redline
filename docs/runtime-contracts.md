@@ -6,6 +6,8 @@ Use this draft to decide how Redline should run model/tool conversations before 
 The current policy requires direct model SDKs and MCP, with Effect managing bounded execution. Pi Durable is an owner-requested alternative to evaluate, not an approved dependency. No installation, runtime activation, or change to review policy is authorized by this page.
 :::
 
+The owner has since accepted the [scoped MCP contract](./mcp.md) for #242, including its dependency installation. That acceptance does not complete N01 or select the broader model runtime discussed here.
+
 ## What is already decided
 
 All entrypoints must share immutable capture, source-backed finding validation, redaction, authoritative versioned JSON, and separately authorized publication. Local CLI, Docker, and stdio RPC must not implement different review rules.
@@ -72,7 +74,7 @@ Crash recovery must be tested by interrupting real owned processes in temporary 
 | --- | --- | --- |
 | Is cross-process review resumption required now? | Choose required, optional later, or out of scope. State whether recovery after client disconnect differs from recovery after process death. | Owner decision recorded in N01. Implementation evidence belongs to the approved runtime task. |
 | Which runtime should be selected? | Compare the direct-SDK/Effect baseline with the Pi Durable replacement candidate, then accept, reject, or defer the candidate. The owner has chosen to select one architecture, not ship both. | Owner decision and any policy-change approval before adoption. |
-| Which SDK families, APIs, and versions? | Compare the selected approach against OpenAI Chat Completions/Responses, Anthropic Messages, and Gemini. Review Effect 3/4 peers, current Vitest/TypeScript/Bun, licenses, and image impact before selecting pins. | N01 acceptance unblocks #255 and #242. Mixed-SDK proof remains #258, 233-D. |
+| Which SDK families, APIs, and versions? | Compare the selected approach against OpenAI Chat Completions/Responses, Anthropic Messages, and Gemini. Review Effect 3/4 peers, current Vitest/TypeScript/Bun, licenses, and image impact before selecting pins. | N01 acceptance still gates #255 and broader model/tool-runtime integration. The scoped #242 MCP contract and dependency selection are already accepted. Mixed-SDK proof remains #258, 233-D. |
 | What replaces temporary warmup-only stopping? | Agree when a run stops after diagnostics and when it may proceed into review. No runtime may silently change that behavior. | N01 decision consumed by #259 and #260. |
 | What migrates in public configuration and output? | Define the minimum versioned binding, prompt, artifact, failure, and continuation metadata changes, including preserved or explicitly deferred public behavior. | N01 matrix and conformance examples before dependent implementation. |
 

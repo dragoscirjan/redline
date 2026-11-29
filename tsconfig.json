@@ -22,7 +22,9 @@
   },
   "include": [
     "src/**/*.ts",
-    "test/**/*.ts"
+    "*.test.ts",
+    "scripts/**/*.test.ts",
+    "docs/**/*.test.ts"
   ],
   "exclude": ["src.pre-v4", "archive", "dist", "node_modules"]
 }

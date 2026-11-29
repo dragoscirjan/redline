@@ -1,4 +1,4 @@
-import { execaSync } from 'execa';
+import { execa, execaSync } from 'execa';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -6,13 +6,14 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fixtureHttp } from './src/mcp/http.fixture.ts';
 
-const project = fileURLToPath(new URL('../', import.meta.url));
+const project = fileURLToPath(new URL('./', import.meta.url));
 const architectureModules = [
   'application/configuration', 'application/budget', 'application/warmup', 'application/composition',
   'model-runtime/types', 'model-runtime/bindings', 'model-runtime/conversation',
   'model-runtime/drivers/openai', 'model-runtime/drivers/anthropic', 'model-runtime/drivers/gemini',
-  'mcp/client', 'mcp/tools', 'code-context/provider',
+  'mcp/client', 'mcp/tools', 'mcp/contracts', 'mcp/schema', 'mcp/transports', 'mcp/captured-source', 'code-context/provider',
   'review/types', 'review/engine', 'review/report', 'review/remediation', 'review/synthesis',
   'review/writer', 'review/policy', 'review/diagnostics', 'review/reuse',
   'reporter/cli/format', 'reporter/file/format', 'reporter/github/format',
@@ -23,6 +24,7 @@ const architectureModules = [
 ] as const;
 interface PackedPackage {
   readonly name: string;
+  readonly version: string;
   readonly filename: string;
   readonly files: readonly { readonly path: string }[];
 }
@@ -85,7 +87,7 @@ describe('package distribution', () => {
       PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: root,
       TEMP: root, TMP: root, TMPDIR: root,
       npm_config_cache: join(root, 'cache'), npm_config_userconfig: join(root, 'absent-npmrc'),
-      npm_config_offline: 'true', npm_config_audit: 'false', npm_config_fund: 'false',
+      npm_config_offline: 'true', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false',
     };
     for (const name of ['package.json', 'README.md', 'LICENSE', 'bin', 'src']) {
       await cp(join(project, name), join(staged, name), { recursive: true });
@@ -98,8 +100,15 @@ describe('package distribution', () => {
     execaSync(process.execPath, [join(project, 'scripts/build.js'), join(staged, 'dist')], {
       cwd: project, env, extendEnv: false, maxBuffer: 1024 * 1024,
     });
+    // npm pack fails on installed Ajv inside pnpm's linked tree. Copy unchanged package files into the private fixture.
+    const dependencies: string[] = [];
+    for (const [index, directory] of productionDirectories().entries()) {
+      const destination = join(root, 'dependencies', String(index));
+      await cp(directory, destination, { recursive: true });
+      dependencies.push(destination);
+    }
     const packed: readonly PackedPackage[] = JSON.parse(execaSync(process.execPath,
-      npmArguments(['pack', staged, ...productionDirectories(), '--ignore-scripts', '--json', '--pack-destination', root]), {
+      npmArguments(['pack', staged, ...dependencies, '--ignore-scripts', '--json', '--pack-destination', root]), {
         cwd: root, env, extendEnv: false, maxBuffer: 8 * 1024 * 1024,
       }).stdout);
     const candidate = packed.find(entry => entry.name === '@dragoscirjan/redline');
@@ -107,10 +116,25 @@ describe('package distribution', () => {
     archive = candidate;
     installed = join(root, 'installed');
     await mkdir(installed);
+    // Multiple major versions need explicit local resolution; tarball arguments alone leave npm requesting registry metadata.
+    await writeFile(join(installed, 'package.json'), JSON.stringify({ private: true, overrides: Object.fromEntries(
+      packed.filter(entry => entry !== archive).map(entry => [`${entry.name}@${entry.version}`, `file:${join(root, entry.filename)}`]),
+    ) }));
     execaSync(process.execPath, npmArguments([
       'install', '--prefix', installed, '--offline', '--ignore-scripts', '--no-audit', '--no-fund',
-      '--package-lock=false', ...packed.map(entry => join(root, entry.filename)),
+      '--package-lock=false', join(root, archive.filename),
     ]), { cwd: installed, env, extendEnv: false, maxBuffer: 1024 * 1024 });
+    await writeFile(join(installed, 'mcp-server.mjs'), `
+      import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+      import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+      import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+      const server = new Server({ name: 'installed-fixture', version: '1' }, { capabilities: { tools: {} } });
+      server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{
+        name: 'echo', inputSchema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false },
+      }] }));
+      server.setRequestHandler(CallToolRequestSchema, async request => ({ content: [{ type: 'text', text: request.params.arguments.value }] }));
+      await server.connect(new StdioServerTransport());
+    `);
   }, 60_000);
 
   afterAll(async () => {
@@ -149,8 +173,61 @@ describe('package distribution', () => {
     expect(result.stdout).toBe('architecture-imports-ready');
   });
 
+  it.each(['node', 'bun'])('uses the installed bounded MCP client with a real child under %s', runtime => {
+    const source = runtime === 'node' ? 'dist/mcp/client.js' : 'src/mcp/client.ts';
+    const script = `
+      import { Effect } from 'effect';
+      import { McpClient } from ${JSON.stringify('./node_modules/@dragoscirjan/redline/' + source)};
+      const client = new McpClient({ profile: 'local' });
+      const result = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+        const session = yield* client.connect({ id: 'installed', required: true, tools: [{ name: 'echo', readOnly: true }], transport: {
+          kind: 'stdio', executable: process.execPath, args: [${JSON.stringify(join(installed, 'mcp-server.mjs'))}],
+          cwd: process.cwd(), environment: {}, credentials: {},
+        } });
+        const catalog = yield* client.listTools(session);
+        const result = yield* client.callTool(session, { name: 'echo', arguments: { value: 'installed-mcp' } });
+        return { count: catalog.length, result };
+      })));
+      console.log(JSON.stringify(result));
+    `;
+    const result = execaSync(runtime, ['--input-type=module', '-e', script], {
+      cwd: installed, env, extendEnv: false, maxBuffer: 1024 * 1024,
+    });
+    expect(JSON.parse(result.stdout)).toMatchObject({ count: 1, result: { status: 'success', content: [{ type: 'text', text: 'installed-mcp' }] } });
+  });
+
+  it.each([['node', 'json'], ['node', 'sse'], ['bun', 'json'], ['bun', 'sse']] as const)
+    ('uses the installed %s client over loopback HTTP %s', async (runtime, responseMode) => {
+      const fixture = await fixtureHttp({}, responseMode);
+      try {
+        const source = runtime === 'node' ? 'dist/mcp/client.js' : 'src/mcp/client.ts';
+        const script = `
+          import { Effect } from 'effect';
+          import { McpClient } from ${JSON.stringify('./node_modules/@dragoscirjan/redline/' + source)};
+          const client = new McpClient({ profile: 'untrusted-ci' });
+          const result = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+            const session = yield* client.connect({ id: 'installed-http', required: true,
+              tools: [{ name: 'echo', readOnly: true }],
+              transport: { kind: 'http', url: ${JSON.stringify(fixture.url)}, headers: {}, credentials: {} },
+            });
+            const catalog = yield* client.listTools(session);
+            const result = yield* client.callTool(session, { name: 'echo', arguments: { value: 'installed-http' } });
+            return { count: catalog.length, result };
+          })));
+          console.log(JSON.stringify(result));
+        `;
+        const result = await execa(runtime, ['--input-type=module', '-e', script], {
+          cwd: installed, env, extendEnv: false, maxBuffer: 1024 * 1024, timeout: 4000,
+        });
+        expect(JSON.parse(result.stdout)).toMatchObject({ count: 1, result: { status: 'success', structuredContent: { value: 'installed-http' } } });
+      } finally {
+        await new Promise<void>(resolve => { fixture.server.close(() => resolve()); fixture.server.closeAllConnections(); });
+      }
+    });
+
   it('excludes historical and development content even when present during packing', () => {
-    expect(archive.files.filter(entry => /^(?:src\.pre-v4|archive|test|node_modules|\.agents)\//u.test(entry.path))).toEqual([]);
+    expect(archive.files.filter(entry => /^(?:src\.pre-v4|archive|test|node_modules|\.agents)\//u.test(entry.path)
+      || /\.(?:test|fixture)\.[cm]?[jt]s$/u.test(entry.path) || entry.path.endsWith('.bats'))).toEqual([]);
   });
 
   it.each(['node', 'bun'])('reports honest installed-package status using %s', runtime => {

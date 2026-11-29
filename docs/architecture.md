@@ -175,7 +175,7 @@ Only `.github/workflows/ci.yml` is active. It runs type checking, active tests, 
 
 ## Next implementation decisions
 
-The [draft runtime comparison](./runtime-contracts.md) evaluates direct SDKs plus Effect against the owner-requested Pi Durable alternative for #241. It records evidence gaps and owner decisions, not a selected dependency or a change to the current architecture policy.
+The [runtime comparison and inactive Pi Durable experiment](./runtime-contracts.md) extend #241 through #277. Pi Durable is pinned only for development. Its synthetic recovery probe uses real SQLite checkpoints and process-crash tests, with persisted limits and explicit replay rules. Production entrypoints do not import it, and the direct-SDK/Effect policy and #255 remain unchanged. The owner has deferred runtime selection and wants later implementation comparisons; multiple shipped runtime modes are not approved.
 
 Use the [existing task plan](https://github.com/dragoscirjan/redline/issues/234#issuecomment-7054237458) to resolve native SDK families/versions, binding and error semantics, budget limits, configuration/output migration, and the temporary warmup-stop replacement before implementing dependent bodies. Then port authoritative behavior and regression tests in bounded TDD slices.
 

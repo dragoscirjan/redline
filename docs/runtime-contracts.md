@@ -1,9 +1,9 @@
-# Compare the runtime approaches
+# Runtime design and the Pi Durable experiment
 
-Use this draft to decide how Redline should run model/tool conversations before implementing dependent tasks. It starts the decision record for [#241, N01](https://github.com/dragoscirjan/redline/issues/241). It does not complete that issue.
+Use this record to compare runtime approaches and run the inactive Pi Durable experiment from [#277](https://github.com/dragoscirjan/redline/issues/277). It extends the comparison from [#241, N01](https://github.com/dragoscirjan/redline/issues/241). It does not select a replacement production runtime or complete the broader model-driver contracts.
 
-::: warning Draft, not an accepted runtime contract
-The current policy requires direct model SDKs and MCP, with Effect managing bounded execution. Pi Durable is an owner-requested alternative to evaluate, not an approved dependency. No installation, runtime activation, or change to review policy is authorized by this page.
+::: warning Production design unchanged
+The current policy requires direct model SDKs and MCP, with Effect managing bounded execution. The owner approved Pi Durable as a development-only experiment before #255. Production activation, multiple shipped runtime modes, and changes to review policy remain outside this approval.
 :::
 
 The owner has since accepted the [scoped MCP contract](./mcp.md) for #242, including its dependency installation. That acceptance does not complete N01 or select the broader model runtime discussed here.
@@ -29,7 +29,7 @@ This is more than restoring a transcript. It tracks unfinished work as well as c
 
 Pi Durable uses `@earendil-works/pi-ai` for model integration. It is not a drop-in replacement for the `openai` SDK. It also takes responsibility for durable tasks and the model/tool conversation, which overlaps the planned Redline/Effect responsibilities.
 
-The inspected source declares Pi Durable `1.7.0`, Node `>=22.19.0`, and an MIT license. Its dependencies include Chord, pi-ai, pi-codemode, pi-schema, pi-telemetry, Photon, and diff. The pi-ai manifest in that source declares OpenAI, Anthropic, Google GenAI, and other provider dependencies. These are source observations, not selected pins or a completed transitive license, security, or image-size assessment.
+The inspected source declares Pi Durable `1.7.0`, Node `>=22.19.0`, and an MIT license. Its dependencies include Chord, pi-ai, pi-codemode, pi-schema, pi-telemetry, Photon, and diff. The pi-ai manifest in that source declares OpenAI, Anthropic, Google GenAI, and other provider dependencies. These source observations are not a completed transitive license, security, or image-size assessment. Experiment #277 pins the published `@earendil-works/pi-durable@1.7.0`, `@earendil-works/chord@1.7.0`, and `@earendil-works/pi-ai@1.7.0` as development dependencies. Chord supplies the explicit task context; pi-ai supplies an empty model registry. The experiment imports their public APIs directly rather than relying on transitive package hoisting. `pnpm-lock.yaml` records the transitive versions.
 
 The package marks its API experimental and subject to change without notice. Its portable storage interfaces mention Bun support with a supplied adapter. That is not evidence that Redline's installed Bun path, MCP processes, or Docker image work with it.
 
@@ -45,13 +45,63 @@ The package marks its API experimental and subject to change without notice. Its
 | Finding validity | Redline validates candidates against captured bytes and authoritative changed lines. | The same Redline checks remain mandatory. A committed conversation or terminal model response is not a validated finding. |
 | Publication | A separate service consumes an authorized validated artifact without rerunning models. | Keep publication outside model/tool execution and durable conversation state. Restarting a review must not repeat publication or expose its credentials. |
 | Compatibility evidence | Native-protocol fixtures and concurrent mixed-SDK execution must establish compatibility. | Provider dependencies suggest possible SDK families but do not prove the required mixed-SDK review, native semantics, or Node/Bun/package compatibility. |
-| Policy status | Required by `AGENTS.md` and `CONTRIBUTING.md`; implementation is unfinished. | Conflicts with the current prohibition on a new production harness. Adoption requires exact-path/diff approval for affected instruction changes before implementation. |
+| Policy status | Required by `AGENTS.md` and `CONTRIBUTING.md`; implementation is unfinished. | An inactive development experiment is approved. Production adoption conflicts with the current prohibition on a new production harness and still requires exact-path/diff approval for affected instruction changes. |
 
-The owner selected comparison followed by choosing one architecture. Supporting both as shipped runtime modes is not part of this scope. No user-facing runtime selector, new configuration key, or default is specified here.
+The owner has deferred runtime selection and wants to compare implementations later. This change keeps Pi Durable hidden in development code. It does not ship both architectures, introduce a runtime selector, or change #255's direct model-driver boundary.
+
+## Run the inactive recovery experiment
+
+The experiment lives in `experiments/pi-durable/`. Its `openExperiment()` function is the start/resume boundary under test. There is no CLI command or production import.
+
+::: warning Unsandboxed host execution
+The tests run Node subprocesses and access temporary files and loopback networking on the host. Use only the synthetic fixtures. Do not connect this probe to reviewed code, real tools, or credentials.
+:::
+
+Use the approved [contributor setup](https://github.com/dragoscirjan/redline/blob/main/CONTRIBUTING.md#setup-and-development) first. From the repository root, run:
+
+```bash
+mise exec -- pnpm exec vitest run experiments/pi-durable/recovery.integration.test.ts --coverage.enabled=false
+```
+
+A successful run reports the passing recovery tests. The tests create private temporary directories and loopback HTTP servers, start owned Node subprocesses, kill them with `SIGKILL`, and reopen the same SQLite store only after the old process exits. They remove their own fixtures afterward. No model credentials, paid calls, repository source, or forge access are needed.
+
+### Responsibilities and persisted state
+
+| Component | Experiment responsibility |
+| --- | --- |
+| Redline experiment | Admit one synthetic probe, validate its identity and limits before scheduling, reserve attempts before requests, and interpret terminal outcomes. |
+| Pi Durable | Own the probe's task scheduling, checkpoint commits, persisted restart count, abort handling, and SQLite recovery. |
+| Effect | Remain unchanged in the production design. It does not run a second scheduler or conversation around this probe. |
+| Loopback fixture | Stand in for an external tool. Observe request keys and interruptions without receiving source or credentials. This is not the production MCP integration. |
+
+The version-1 task input stores synthetic capture, configuration, and policy identifiers, one loopback endpoint, a replay declaration, the original deadline, and an attempt limit. Checkpoints store the phase, attempts reserved, and completed-step count. They contain no model transcript, response body, raw error, selected credentials, or publication state. The identifiers demonstrate identity checking only. They do not establish immutable Git capture or validate source evidence.
+
+The probe has two fixed steps. A `ready` checkpoint reserves an attempt before entering `calling`. A successful request commits the completed step before the next one starts. After process death, an interrupted safe call returns to `ready` and reserves another attempt. It uses the same idempotency key for that step. An unsafe interrupted call ends as `interrupted` without another request. Unknown replay declarations fail admission. A stable key permits external deduplication but does not make execution or billing exactly once.
+
+Outcomes distinguish `completed`, `expired`, `exhausted`, `interrupted`, `cancelled`, and `failed`. A completed probe is not a completed review, validated finding, authoritative JSON artifact, or publication authorization.
+
+### Limits and isolation
+
+- Admission permits one task, two fixed tool steps, one to four total attempts, and a deadline within the next minute. Restart does not replace the saved authorization or reset these counters. Identity or incompatible task-schema changes fail before scheduling.
+- Requests can reach only `http://127.0.0.1:<port>/probe`, without credentials, query parameters, or redirects. They discard response bodies. The original deadline and task cancellation abort in-flight requests. Network failures end as `failed`; only an interrupted replay-safe call can retry within its remaining budget.
+- Storage uses a private caller-owned directory and fixed SQLite filenames. The experiment rejects symlinked directories, symlinked or hardlinked storage files, and stores larger than 4 MiB. It checks the combined SQLite, WAL, shared-memory, and journal size before opening and before exposing a result. This is not an operating-system disk quota.
+- The caller must guarantee one writer per directory. The tests enforce this by joining the killed process before reopening. There is no cross-process lease, automatic stale-lock recovery, schema migration, retention service, or production storage management.
+- The model registry has no providers or credential store on disk. The experiment supplies no telemetry adapter, execution environment, shell tools, model requests, or MCP connections.
+- Experiment sources remain outside `src/`, the TypeScript distribution build, the npm file allowlist, and the Docker source-context allowlist. Type checking and Vitest include them. Installed-package tests verify that the experiment and its development-only libraries do not ship as runtime dependencies. The existing Docker builder installs development dependencies and prunes them for its final stage; image contents and behavior still need separately approved Docker checks.
+
+The dependency install retains the pnpm release-age, override, and ignored-installer policy. It does not approve optional dependency build scripts or package-provided tools.
+
+### What this proves and what remains open
+
+The integration tests cover committed-work reuse, a real process crash, safe and unsafe replay, original attempt/deadline retention, active request cancellation, persisted cancellation, identity mismatches, pre-persistence authorization rejection, and storage admission bounds.
+
+They do not exercise Pi Durable generation, built-in model/tool conversations, live provider behavior, Redline MCP dispatch, native API controls, mixed SDK families, Bun durability, Docker execution, RPC reconnects, real capture validation, redaction of arbitrary model output, storage migration, or review quality. No production readiness or performance ranking follows from this probe.
+
+Later comparisons should use the same accepted review fixtures and budgets. Measure review quality and evidence validity, elapsed time, token/cost accounting, peak memory and storage, recovery losses, duplicate attempts, cancellation/cleanup, and installed dependency/image impact. Agree thresholds and a bounded implementation scope before adding another experiment or selecting a runtime.
 
 ## Evidence required before choosing Pi Durable
 
-Start with documentation and source inspection. Do not install the inventory merely to compare it. Any runnable experiment needs a bounded accepted specification and the applicable workspace, installation, and network approvals.
+The inactive #277 experiment has bounded owner approval for its development dependencies and synthetic loopback tests. The production conformance scenarios below remain broader requirements, not claims established by that experiment. Other installations, implementations, or live tests still need their applicable approvals.
 
 | Conformance scenario | Required result, not yet tested |
 | --- | --- |
@@ -72,19 +122,19 @@ Crash recovery must be tested by interrupting real owned processes in temporary 
 
 | Decision | Proposed next step | Owner and handoff |
 | --- | --- | --- |
-| Is cross-process review resumption required now? | Choose required, optional later, or out of scope. State whether recovery after client disconnect differs from recovery after process death. | Owner decision recorded in N01. Implementation evidence belongs to the approved runtime task. |
-| Which runtime should be selected? | Compare the direct-SDK/Effect baseline with the Pi Durable replacement candidate, then accept, reject, or defer the candidate. The owner has chosen to select one architecture, not ship both. | Owner decision and any policy-change approval before adoption. |
+| Is cross-process review resumption required in production? | #277 proves a synthetic process-recovery mechanism. Production review resumption and RPC-disconnect behavior remain undecided. | Owner decision before production implementation. |
+| Which runtime should be selected? | Selection is deferred. Keep direct SDKs plus Effect as the baseline while retaining Pi Durable as an inactive experiment for later implementation comparisons. Multiple shipped runtime modes are not approved. | Owner decision and any policy-change approval before adoption. |
 | Which SDK families, APIs, and versions? | Compare the selected approach against OpenAI Chat Completions/Responses, Anthropic Messages, and Gemini. Review Effect 3/4 peers, current Vitest/TypeScript/Bun, licenses, and image impact before selecting pins. | N01 acceptance still gates #255 and broader model/tool-runtime integration. The scoped #242 MCP contract and dependency selection are already accepted. Mixed-SDK proof remains #258, 233-D. |
 | What replaces temporary warmup-only stopping? | Agree when a run stops after diagnostics and when it may proceed into review. No runtime may silently change that behavior. | N01 decision consumed by #259 and #260. |
 | What migrates in public configuration and output? | Define the minimum versioned binding, prompt, artifact, failure, and continuation metadata changes, including preserved or explicitly deferred public behavior. | N01 matrix and conformance examples before dependent implementation. |
 
-This draft covers the runtime alternative only. N01 still needs its complete module/capability/migration matrix and accepted contract examples. Existing `unknown` declarations are not replaced with speculative schemas here.
+This record covers the runtime alternative and its inactive experiment only. It does not supply N01's complete module/capability/migration matrix or accepted model-driver examples. Existing production `unknown` declarations are not replaced with experimental schemas.
 
 ## Current recommendation
 
-Keep direct SDKs plus Effect as the policy baseline while evaluating Pi Durable as an alternative architecture. First decide whether durable resumption is required for the initial review engine. Then compare the implementation and operating costs against that requirement.
+Keep direct SDKs plus Effect as the production policy baseline. Retain the Pi Durable experiment for later comparison without treating its successful recovery probe as a runtime-selection decision or a substitute for #255.
 
-If the owner selects Pi Durable, propose the exact affected policy diffs and a bounded conformance experiment. Do not add its task scheduler alongside an independently running Redline model/tool loop. If the alternative is deferred or rejected, retain the rationale and continue with the accepted direct-SDK contracts.
+If the owner later selects Pi Durable, first agree production recovery requirements, propose the exact affected policy diffs, and obtain approval for the remaining conformance work. Do not add its scheduler alongside an independently running Redline model/tool loop.
 
 ## Sources and evidence limits
 
@@ -94,4 +144,4 @@ If the owner selects Pi Durable, propose the exact affected policy diffs and a b
 - [Pi Durable package manifest at the same source commit](https://github.com/earendil-works/pi/blob/b9aae35961ad04dac4eba04fd64e66678efe9d12/packages/durable/package.json).
 - [pi-ai package manifest at the same source commit](https://github.com/earendil-works/pi/blob/b9aae35961ad04dac4eba04fd64e66678efe9d12/packages/ai/package.json).
 
-The external package versions above identify inspected source, not a verified npm release or approved installation. No Pi Durable execution, restart test, compatibility benchmark, paid model call, or live publication was performed for this comparison. The listed conformance scenarios are proposed acceptance evidence, not passing tests.
+The source links identify inspected upstream code. #277 separately installs the published version-1.7.0 development packages under the frozen lockfile and executes the synthetic recovery tests described above. No live model call, provider billing check, performance benchmark, production-runtime conformance test, or forge publication is part of that evidence. The broader conformance table remains proposed acceptance evidence, not a passing production test matrix.

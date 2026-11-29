@@ -89,11 +89,11 @@ describe('package distribution', () => {
       npm_config_cache: join(root, 'cache'), npm_config_userconfig: join(root, 'absent-npmrc'),
       npm_config_offline: 'true', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false',
     };
-    for (const name of ['package.json', 'README.md', 'LICENSE', 'bin', 'src']) {
+    for (const name of ['package.json', 'README.md', 'LICENSE', 'bin', 'src', 'experiments']) {
       await cp(join(project, name), join(staged, name), { recursive: true });
     }
     // Exercise the actual package allowlist with historical content present.
-    for (const path of ['src.pre-v4', 'archive/pre-v4', 'test', '.agents']) {
+    for (const path of ['src.pre-v4', 'archive/pre-v4', 'test', '.agents', 'experiments/pi-durable']) {
       await mkdir(join(staged, path), { recursive: true });
       await writeFile(join(staged, path, 'must-not-ship.txt'), 'historical or development content\n');
     }
@@ -226,9 +226,14 @@ describe('package distribution', () => {
     });
 
   it('excludes historical and development content even when present during packing', () => {
-    expect(archive.files.filter(entry => /^(?:src\.pre-v4|archive|test|node_modules|\.agents)\//u.test(entry.path)
+    expect(archive.files.filter(entry => /^(?:src\.pre-v4|archive|test|node_modules|\.agents|experiments)\//u.test(entry.path)
       || /\.(?:test|fixture)\.[cm]?[jt]s$/u.test(entry.path) || entry.path.endsWith('.bats'))).toEqual([]);
   });
+
+  it.each(['@earendil-works/pi-durable', '@earendil-works/pi-ai', '@earendil-works/chord'])
+    ('does not install the development experiment dependency %s', name => {
+      expect(existsSync(join(installed, 'node_modules', name))).toBe(false);
+    });
 
   it.each(['node', 'bun'])('reports honest installed-package status using %s', runtime => {
     const entry = join(installed, 'node_modules/@dragoscirjan/redline/bin/redline.mjs');

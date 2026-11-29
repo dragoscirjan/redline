@@ -1,12 +1,12 @@
 import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { callCapturedTool, type CapturedToolCall } from '../../../src/mcp/captured-source.ts';
-import { ToolAllowance } from '../../../src/mcp/contracts.ts';
-import { directoryEntry, fileStat, memoryFs, MemoryHandle, unitBundle, unitSource } from '../../fixtures/mcp-memory-fs.ts';
+import { callCapturedTool, type CapturedToolCall } from './captured-source.ts';
+import { ToolAllowance } from './contracts.ts';
+import { directoryEntry, fileStat, memoryFs, MemoryHandle, unitBundle, unitSource } from './memory-fs.fixture.ts';
 
 vi.mock('node:fs/promises', async () => {
-  const { memoryFs: fs } = await import('../../fixtures/mcp-memory-fs.ts');
+  const { memoryFs: fs } = await import('./memory-fs.fixture.ts');
   return { lstat: fs.lstat, open: fs.open, opendir: fs.opendir, realpath: fs.realpath };
 });
 beforeEach(() => memoryFs.reset());
@@ -20,6 +20,13 @@ describe('captured-source module, unit with in-memory filesystem boundary', () =
     expect(await call(read)).toEqual({ path: 'example.ts', startLine: 1, endLine: 2, text: 'first\r\nsecond needle\n', complete: true });
     expect(memoryFs.open).toHaveBeenCalledWith(join(unitSource, 'example.ts'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     expect(memoryFs.handles[0]?.close).toHaveBeenCalledOnce();
+  });
+  it('preserves a UTF-8 BOM in exact reads and literal search', async () => {
+    memoryFs.put(join(unitSource, 'bom.ts'), '\uFEFFfirst\n');
+    expect(await call({ name: 'read_file', arguments: { path: 'bom.ts', startLine: 1, endLine: 1 } }))
+      .toMatchObject({ text: '\uFEFFfirst\n', complete: true });
+    expect(await call({ name: 'search', arguments: { query: '\uFEFF', limit: 10 } }))
+      .toMatchObject({ matches: [{ path: 'bom.ts', line: 1, text: '\uFEFFfirst\n' }], complete: true });
   });
   it('handles empty files and EOF without fabricating a newline', async () => {
     memoryFs.put(join(unitSource, 'empty'), '');
@@ -103,12 +110,15 @@ describe('captured-source module, unit with in-memory filesystem boundary', () =
     expect(memoryFs.open).toHaveBeenCalledTimes(1);
   });
   it('stops enumeration at the entry bound and closes the directory iterator', async () => {
-    let closed = false;
+    let closed = false; let reachedSentinel = false;
     memoryFs.opendir.mockResolvedValueOnce((async function* () {
-      try { for (let index = 0; index < 20_001; index++) yield directoryEntry(`file-${index}`); }
-      finally { closed = true; }
+      try {
+        for (let index = 0; index < 20_001; index++) yield directoryEntry(`file-${index}`);
+        reachedSentinel = true; yield directoryEntry('must-not-be-enumerated');
+      } finally { closed = true; }
     })());
     await expect(call({ name: 'list_files', arguments: { prefix: '', limit: 1 } })).rejects.toThrow('source-file-limit');
     expect(closed).toBe(true);
+    expect(reachedSentinel).toBe(false);
   });
 });

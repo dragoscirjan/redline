@@ -58,4 +58,6 @@ The runtime uses Effect `4.1.5`, MCP SDK `1.32.2` and Ajv `8.20.0`. The existing
 mise run validate
 ```
 
+Vitest writes terminal coverage percentages and `coverage/index.html` by default. See [how to read coverage and its limits](docs/index.md#read-test-coverage).
+
 The gate checks types, active Vitest/Bats tests and the documentation build. Tests exercise real Git capture, unchanged CLI behavior, prototype type/import/failure contracts and offline-installed Node/Bun packages. Archive tests verify recorded identities and approved exceptions without executing archived code. Delivery tests check the Docker allowlist/image definition and restricted scaffold CI. Structural tests are not implementation or compatibility evidence for the prototypes. A controlled-process test checks capture cancellation and scratch/output cleanup on POSIX. MCP tests exercise real children, loopback HTTP/SSE, credential isolation, cancellation and owned-group cleanup. Installed Node/Bun artifacts execute the actual MCP client. These checks do not prove complete model/tool-runtime delivery, live integrations, Windows stdio behavior, Docker isolation or review quality. Production review and release automation remain parked.

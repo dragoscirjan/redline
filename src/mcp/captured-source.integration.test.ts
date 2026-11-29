@@ -4,10 +4,10 @@ import { link, mkdtemp, mkdir, rename, writeFile, rm, symlink } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { McpClient } from '../src/mcp/client.ts';
-import { ToolDispatcher, type ReviewToolCall } from '../src/mcp/tools.ts';
-import type { CapturedRevision } from '../src/revision-source/types.ts';
-import { GitRevisionSource } from '../src/revision-source/git.ts';
+import { McpClient } from './client.ts';
+import { ToolDispatcher, type ReviewToolCall } from './tools.ts';
+import type { CapturedRevision } from '../revision-source/types.ts';
+import { GitRevisionSource } from '../revision-source/git.ts';
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });

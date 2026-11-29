@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { compileSchema, jsonBytes } from '../../../src/mcp/schema.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { compileSchema, jsonBytes } from './schema.ts';
 
 describe('bounded JSON, unit', () => {
   it.each([
@@ -14,6 +14,20 @@ describe('bounded JSON, unit', () => {
     expect(jsonBytes({ left: shared, right: shared }, 1000)).toBe(32);
     const large = { text: 'x'.repeat(100) };
     expect(() => jsonBytes({ first: large, second: large }, 200)).toThrow('byte-limit');
+  });
+  it('counts dense numeric arrays exactly at the byte limit', () => {
+    expect(jsonBytes({ ids: Array(2500).fill(0) }, 5009)).toBe(5009);
+    expect(jsonBytes(true, 4)).toBe(4);
+    expect(jsonBytes(null, 4)).toBe(4);
+  });
+  it('bounds sparse arrays before serializing their empty slots', () => {
+    const serialize = vi.spyOn(JSON, 'stringify');
+    try {
+      expect(() => jsonBytes(new Array(1_000_000), 100)).toThrow('byte-limit');
+      expect(serialize).not.toHaveBeenCalled();
+      expect(() => jsonBytes(new Array(3), 100)).toThrow('invalid-json');
+      expect(jsonBytes([0, 1, 2], 7)).toBe(7);
+    } finally { serialize.mockRestore(); }
   });
   it('rejects true cycles rather than overflowing recursion', () => {
     const value: Record<string, unknown> = {}; value.self = value;

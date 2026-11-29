@@ -1,8 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OwnedStdioTransport, boundedFetch } from '../../../src/mcp/transports.ts';
-import { ToolAllowance } from '../../../src/mcp/contracts.ts';
+import { OwnedStdioTransport, boundedFetch } from './transports.ts';
+import { ToolAllowance } from './contracts.ts';
 
 const processBoundary = vi.hoisted(() => ({ spawn: vi.fn() }));
 vi.mock('node:child_process', () => ({ spawn: processBoundary.spawn }));
@@ -55,6 +55,16 @@ describe('owned stdio transport, unit at process/pipe boundaries', () => {
     child.stdout.write('"result":{"value":"ok"}}\n');
     expect(received).toHaveBeenCalledWith({ jsonrpc: '2.0', id: 1, result: { value: 'ok' } });
   });
+  it('accepts multiple bounded frames coalesced into one stdout chunk', async () => {
+    const transport = owned(new ToolAllowance({ messageBytes: 128 }));
+    const received = vi.fn(); const error = vi.fn(); transport.onmessage = received; transport.onerror = error;
+    await transport.start();
+    const first = { jsonrpc: '2.0', id: 1, result: { value: 'x'.repeat(60) } };
+    const second = { jsonrpc: '2.0', id: 2, result: { value: 'y'.repeat(60) } };
+    child.stdout.write(JSON.stringify(first) + '\n' + JSON.stringify(second) + '\n');
+    expect(error).not.toHaveBeenCalled();
+    expect(received.mock.calls.map(([message]) => message)).toEqual([first, second]);
+  });
   it('refuses messages before start or after close', async () => {
     const transport = owned();
     await expect(transport.send({ jsonrpc: '2.0', method: 'ping' })).rejects.toThrow('session-closed');
@@ -82,7 +92,9 @@ describe('owned stdio transport, unit at process/pipe boundaries', () => {
   });
   it.each(['not-json\n', 'x'.repeat(100)])('closes on invalid or oversized incoming data: %s', async input => {
     const transport = owned(new ToolAllowance({ messageBytes: 64 })); const error = vi.fn(); const received = vi.fn();
-    transport.onerror = error; transport.onmessage = received; await transport.start(); child.stdout.write(input); await transport.close();
+    transport.onerror = error; transport.onmessage = received; await transport.start(); child.stdout.write(input);
+    expect(process.kill).toHaveBeenCalledWith(-54321, 'SIGTERM');
+    await transport.close();
     expect(error).toHaveBeenCalledWith(expect.objectContaining({ message: 'MCP transport-failed' }));
     expect(received).not.toHaveBeenCalled();
   });
@@ -110,7 +122,9 @@ describe('owned stdio transport, unit at process/pipe boundaries', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     vi.mocked(process.kill).mockImplementation((_pid, signal) => { if (signal === 'SIGKILL') child.emit('close'); return true; });
     const transport = owned(); await transport.start(); const closing = transport.close();
-    await vi.advanceTimersByTimeAsync(300); await closing;
+    await vi.advanceTimersByTimeAsync(299);
+    expect(process.kill).toHaveBeenCalledExactlyOnceWith(-54321, 'SIGTERM');
+    await vi.advanceTimersByTimeAsync(1); await closing;
     expect(process.kill).toHaveBeenLastCalledWith(-54321, 'SIGKILL');
   });
   it('fails cleanup if the owned child does not close within the bounded interval', async () => {
@@ -125,10 +139,15 @@ describe('owned stdio transport, unit at process/pipe boundaries', () => {
     vi.mocked(process.kill).mockImplementation(() => { throw Object.assign(new Error('gone'), { code: 'ESRCH' }); });
     await expect(transport.close()).resolves.toBeUndefined();
   });
-  it('reports OS permission failures without exposing raw process errors', async () => {
+  it.each(['SIGTERM', 'SIGKILL'] as const)('releases local pipes when %s is denied without hiding cleanup failure', async denied => {
     const transport = owned(); await transport.start();
-    vi.mocked(process.kill).mockImplementation(() => { throw Object.assign(new Error('synthetic-secret'), { code: 'EPERM' }); });
+    vi.mocked(process.kill).mockImplementation((_pid, signal) => {
+      if (signal === denied) throw Object.assign(new Error('synthetic-secret'), { code: 'EPERM' });
+      if (signal === 'SIGTERM') child.emit('close');
+      return true;
+    });
     await expect(transport.close()).rejects.toThrow('MCP cleanup-failed');
+    expect([child.stdin.destroyed, child.stdout.destroyed, child.stderr.destroyed]).toEqual([true, true, true]);
   });
   it('fails explicitly on an unsupported Windows stdio profile without spawning', async () => {
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });

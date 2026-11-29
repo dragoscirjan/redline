@@ -16,20 +16,26 @@ export function jsonBytes(value: unknown, limit: number): number {
       continue;
     }
     if (entry.depth > 32) throw new McpFailure('json-depth');
-    if (typeof item === 'string') size += Buffer.byteLength(item) + 2;
-    else if (item === null || typeof item === 'boolean') size += 5;
-    else if (typeof item === 'number' && Number.isFinite(item)) size += 24;
+    if (typeof item === 'string') {
+      if (Buffer.byteLength(item) > limit) throw new McpFailure('byte-limit');
+      size += Buffer.byteLength(JSON.stringify(item));
+    } else if (item === null) size += 4;
+    else if (typeof item === 'boolean') size += item ? 4 : 5;
+    else if (typeof item === 'number' && Number.isFinite(item)) size += Buffer.byteLength(JSON.stringify(item));
     else if (typeof item === 'object' && item !== null) {
       if (ancestors.has(item)) throw new McpFailure('invalid-json');
       ancestors.add(item);
       stack.push({ value: item, depth: entry.depth, exit: true });
       const proto: unknown = Object.getPrototypeOf(item);
       if (!Array.isArray(item) && proto !== Object.prototype && proto !== null) throw new McpFailure('invalid-json');
+      if (Array.isArray(item) && item.length > Math.floor((limit - 1) / 2)) throw new McpFailure('byte-limit');
       const entries = Object.entries(item);
-      size += 2;
+      if (Array.isArray(item) && (entries.length !== item.length
+        || entries.some(([key], index) => key !== String(index)))) throw new McpFailure('invalid-json');
+      size += 2 + Math.max(0, entries.length - 1);
       if (entries.length > limit) throw new McpFailure('byte-limit');
       for (const [key, child] of entries) {
-        size += Buffer.byteLength(key) + 4;
+        if (!Array.isArray(item)) size += Buffer.byteLength(JSON.stringify(key)) + 1;
         stack.push({ value: child, depth: entry.depth + 1 });
       }
     } else throw new McpFailure('invalid-json');

@@ -90,7 +90,8 @@ Only for that approved scope:
 - Legacy records do not authorize adopting/overwriting instructions. Record
   conflicts, retained assets, rerun requirements, and unverified discovery.
 
-Vitest selects `test/**/*.test.ts`, not imported support suites. Inspect those
+Vitest selects colocated project `*.test.ts` files, not imported skill suites.
+Exclude archives, test fixtures, generated output, and dependencies. Inspect those
 suites' network effects and repository assumptions before proposing a separate
 run. The removed manager suite invoked Skills CLI and asserted upstream docs;
 its removal does not authorize replacement personal-manager tests in the ordinary

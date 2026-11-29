@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { describe, expect, it } from 'vitest';
-import { ReviewApplication, type ReviewRequest } from '../src/application/review.ts';
+import { ReviewApplication, type ReviewRequest } from './review.ts';
 
 describe('review application prototype', () => {
   it('accepts a review request but fails explicitly while its body is unimplemented', async () => {

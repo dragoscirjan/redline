@@ -25,7 +25,7 @@ interface ArchiveManifest {
   readonly reuse: readonly { readonly source: string; readonly active: string }[];
 }
 
-const project = fileURLToPath(new URL('../', import.meta.url));
+const project = fileURLToPath(new URL('./', import.meta.url));
 // This is the committed archive inventory, not an input accepted by the runtime.
 const manifest: ArchiveManifest = JSON.parse(readFileSync(join(project, 'archive/pre-v4/manifest.json'), 'utf8'));
 const exceptions = manifest.exceptions ?? [];

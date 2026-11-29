@@ -1,16 +1,16 @@
 import { Effect } from 'effect';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { McpClient, type McpServerConfiguration } from '../../../src/mcp/client.ts';
-import { ToolDispatcher, type ToolExecutionContext } from '../../../src/mcp/tools.ts';
-import { memoryFs, unitBundle, unitSource } from '../../fixtures/mcp-memory-fs.ts';
-import { sdkBoundary } from '../../fixtures/mcp-sdk-double.ts';
+import { McpClient, type McpServerConfiguration } from './client.ts';
+import { ToolDispatcher, type ToolExecutionContext } from './tools.ts';
+import { memoryFs, unitBundle, unitSource } from './memory-fs.fixture.ts';
+import { sdkBoundary } from './sdk-double.fixture.ts';
 
 vi.mock('node:fs/promises', async () => {
-  const { memoryFs: fs } = await import('../../fixtures/mcp-memory-fs.ts');
+  const { memoryFs: fs } = await import('./memory-fs.fixture.ts');
   return { lstat: fs.lstat, open: fs.open, opendir: fs.opendir, realpath: fs.realpath };
 });
 vi.mock('@modelcontextprotocol/sdk/client/index.js', async () => {
-  const { SdkClientDouble } = await import('../../fixtures/mcp-sdk-double.ts');
+  const { SdkClientDouble } = await import('./sdk-double.fixture.ts');
   return { Client: SdkClientDouble };
 });
 beforeEach(() => {

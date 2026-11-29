@@ -1,10 +1,10 @@
 import { Effect } from 'effect';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { McpClient, type McpServerConfiguration, type McpSession } from '../../../src/mcp/client.ts';
-import { sdkBoundary } from '../../fixtures/mcp-sdk-double.ts';
+import { McpClient, type McpServerConfiguration, type McpSession } from './client.ts';
+import { sdkBoundary } from './sdk-double.fixture.ts';
 
 vi.mock('@modelcontextprotocol/sdk/client/index.js', async () => {
-  const { SdkClientDouble } = await import('../../fixtures/mcp-sdk-double.ts');
+  const { SdkClientDouble } = await import('./sdk-double.fixture.ts');
   return { Client: SdkClientDouble };
 });
 beforeEach(() => {
@@ -68,6 +68,51 @@ describe('McpClient, unit at the external SDK boundary', () => {
     const client = new McpClient({ profile: 'local' }); sdkBoundary.request.mockResolvedValueOnce(result);
     await expect(session(client, async value => { await Effect.runPromise(client.listTools(value)); })).rejects.toThrow(code);
     expect(client.readiness().requiredCapabilityFailure).toBe(true);
+  });
+  it.each(['unit', 'echo'])('fails closed when credentials collide with a routing identity: %s', async credential => {
+    const client = new McpClient({ profile: 'local' });
+    sdkBoundary.request.mockResolvedValue({ tools: [definition()] });
+    await session(client, async value => {
+      await expect(Effect.runPromise(client.listTools(value))).rejects.toThrow('routing-collision');
+    }, config(true, 'unit', ['echo'], { TOKEN: credential }));
+  });
+  it('keeps routing identities unchanged when later credentials collide with a cached catalog', async () => {
+    const client = new McpClient({ profile: 'local' });
+    sdkBoundary.request.mockResolvedValueOnce({ tools: [definition()] });
+    await session(client, async first => {
+      const catalog = await Effect.runPromise(client.listTools(first));
+      await session(client, async () => {
+        await expect(Effect.runPromise(client.listTools(first))).rejects.toThrow('routing-collision');
+        sdkBoundary.request.mockResolvedValueOnce({ content: [], structuredContent: { value: 'still-callable' } });
+        expect(await Effect.runPromise(client.callTool(first, { name: catalog[0]?.name, arguments: {} })))
+          .toMatchObject({ status: 'success' });
+      }, config(false, 'second', [], { TOKEN: 'echo' }));
+    });
+  });
+  it('does not register a connection rejected as busy before SDK acquisition', async () => {
+    const client = new McpClient({ profile: 'local', limits: { concurrency: 1 } });
+    await session(client, async first => {
+      let finish: (value: unknown) => void = () => { throw new Error('request was not started'); };
+      sdkBoundary.request.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      const pending = Effect.runPromise(client.listTools(first));
+      await vi.waitFor(() => expect(client.usage().active).toBe(1));
+      await expect(session(client, async () => undefined, config(false, 'second'))).rejects.toThrow('busy');
+      finish({ tools: [definition()] }); await pending;
+      await expect(session(client, async () => undefined, config(false, 'second'))).resolves.toBeUndefined();
+      expect(sdkBoundary.connect).toHaveBeenCalledTimes(2);
+    });
+    expect(client.usage().active).toBe(0);
+  });
+  it('does not return a discovery success after the owning scope closes', async () => {
+    const client = new McpClient({ profile: 'local' });
+    let pending: Promise<unknown> = Promise.resolve();
+    sdkBoundary.request.mockResolvedValueOnce({ tools: [definition()] });
+    await session(client, async value => {
+      pending = Effect.runPromise(client.listTools(value));
+      void pending.catch(() => undefined);
+    });
+    await expect(pending).rejects.toThrow('invalid-session');
+    expect(client.observations()).not.toContainEqual(expect.objectContaining({ stage: 'discover', status: 'success' }));
   });
   it('stops cursor cycles and finite page budgets', async () => {
     const cycle = new McpClient({ profile: 'local' }); sdkBoundary.request.mockResolvedValue({ tools: [], nextCursor: 'same' });
@@ -135,6 +180,27 @@ describe('McpClient, unit at the external SDK boundary', () => {
     const client = new McpClient({ profile: 'local' }); sdkBoundary.close.mockRejectedValueOnce(new Error('synthetic-secret'));
     await expect(session(client, async () => undefined)).rejects.toThrow('MCP cleanup-failed');
     expect(client.readiness().requiredCapabilityFailure).toBe(true);
+  });
+  it('detaches completed request deadlines instead of cancelling successful SDK requests later', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(milliseconds => {
+      const controller = new AbortController(); setTimeout(() => controller.abort(), milliseconds); return controller.signal;
+    });
+    const client = new McpClient({ profile: 'local', limits: { callMs: 100, connectMs: 100, lifetimeMs: 1000 } });
+    const cancelled = vi.fn();
+    await session(client, async value => {
+      sdkBoundary.request.mockImplementationOnce(async (...args) => {
+        const options = args[2] as { signal: AbortSignal };
+        expect(options.signal).toBeInstanceOf(AbortSignal);
+        options.signal.addEventListener('abort', cancelled);
+        return { tools: [definition()] };
+      });
+      await Effect.runPromise(client.listTools(value));
+      await vi.advanceTimersByTimeAsync(101);
+      expect(cancelled).not.toHaveBeenCalled();
+      sdkBoundary.request.mockResolvedValueOnce({ content: [], structuredContent: { value: 'later' } });
+      expect(await Effect.runPromise(client.callTool(value, { name: 'echo', arguments: {} }))).toMatchObject({ status: 'success' });
+    });
   });
   it('expires idle sessions using the same lifetime, with a reserved cleanup interval', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });

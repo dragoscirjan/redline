@@ -17,6 +17,7 @@ import { boundedFetch, OwnedStdioTransport } from './transports.ts';
 
 export type { McpServerConfiguration, McpSession, McpToolCall, McpToolCatalog, McpToolResult } from './contracts.ts';
 interface DiscoveredTool { readonly definition: McpToolDefinition; readonly input: ValidateFunction; readonly output?: ValidateFunction }
+interface McpAcquisition { readonly session: McpSession; readonly release: () => void }
 interface SessionState {
   readonly configuration: McpServerConfiguration;
   readonly sdk: Client;
@@ -51,12 +52,12 @@ export class McpClient {
   connect(value: unknown): Effect.Effect<McpSession, Error, Scope.Scope> {
     return Effect.acquireRelease(
       Effect.try({ try: () => this.prepare(value), catch: failure }),
-      session => Effect.promise(() => this.close(session)),
-    ).pipe(Effect.flatMap(session => Effect.tryPromise({
+      acquisition => Effect.promise(async () => { acquisition.release(); await this.close(acquisition.session); }),
+    ).pipe(Effect.flatMap(({ session, release }) => Effect.tryPromise({
       try: signal => this.operation(this.state(session), 'connect', this.allowance.limits.connectMs, signal, async (state, signal) => {
         await state.sdk.connect(state.transport, { signal, timeout: this.allowance.limits.connectMs });
         return session;
-      }), catch: failure,
+      }, release), catch: failure,
     })));
   }
   listTools(session: unknown): Effect.Effect<McpToolCatalog, Error> {
@@ -74,6 +75,7 @@ export class McpClient {
           for (const tool of result.tools) {
             // Yield between bounded schema compilations so cancellation is not delayed until a whole page completes.
             await yieldImmediate(undefined, { signal });
+            if (state.closed) throw new McpFailure('invalid-session');
             name(tool.name);
             if (state.tools.has(tool.name)) throw new McpFailure('tool-collision');
             this.allowance.chargeCatalog(jsonBytes(tool, this.allowance.limits.catalogBytes));
@@ -152,12 +154,19 @@ export class McpClient {
     };
   }
   usage(): ReturnType<ToolAllowance['snapshot']> { return this.allowance.snapshot(); }
-  private prepare(value: unknown): McpSession {
+  private prepare(value: unknown): McpAcquisition {
     this.lifetime.signal.throwIfAborted(); this.allowance.check();
     jsonBytes(value, this.allowance.limits.argumentBytes);
     const config = configuration(value, this.profile);
     if (this.ids.has(config.id)) throw new McpFailure('connection-collision');
     if (this.ids.size >= this.allowance.limits.connections) throw new McpFailure('connection-limit');
+    const leave = this.allowance.begin();
+    let admitted = true;
+    const release = (): void => { if (admitted) { admitted = false; leave(); } };
+    try { return { session: this.prepareAdmitted(config), release }; }
+    catch (error) { release(); throw error; }
+  }
+  private prepareAdmitted(config: McpServerConfiguration): McpSession {
     this.ids.add(config.id); this.allowance.register(config.transport.credentials);
     if (config.transport.kind === 'http') {
       const headers = new Headers(config.transport.credentials);
@@ -210,7 +219,9 @@ export class McpClient {
       const tool = state.tools.get(permission.name);
       if (tool === undefined) return [];
       const definition = tool.definition;
-      return [{ connectionId: String(this.allowance.redact(definition.connectionId)), name: String(this.allowance.redact(definition.name)),
+      if (this.allowance.redact(definition.connectionId) !== definition.connectionId
+        || this.allowance.redact(definition.name) !== definition.name) throw new McpFailure('routing-collision');
+      return [{ connectionId: definition.connectionId, name: definition.name,
         inputSchema: this.allowance.redact(definition.inputSchema),
         ...(definition.description === undefined ? {} : { description: String(this.allowance.redact(definition.description)) }),
         ...(definition.outputSchema === undefined ? {} : { outputSchema: this.allowance.redact(definition.outputSchema) }) }];
@@ -219,19 +230,28 @@ export class McpClient {
     return result;
   }
   private async operation<T>(state: SessionState, stage: McpObservation['stage'], timeout: number, signal: AbortSignal,
-    run: (state: SessionState, signal: AbortSignal) => Promise<T>): Promise<T> {
+    run: (state: SessionState, signal: AbortSignal) => Promise<T>, admission?: () => void): Promise<T> {
     if (state.busy) throw new McpFailure('busy');
-    const release = this.allowance.begin();
+    const release = admission ?? this.allowance.begin();
     state.busy = true;
     const event = (status: McpObservation['status']): void => {
       this.events.push({ connectionId: state.configuration.id, required: state.configuration.required, stage, status });
     };
     event('attempted');
+    const combined = new AbortController();
+    const sources = [signal, this.lifetime.signal, state.abort.signal];
+    const abort = (): void => { combined.abort(); state.abort.abort(); };
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const combined = AbortSignal.any([signal, this.lifetime.signal, state.abort.signal, AbortSignal.timeout(this.remaining(timeout))]);
-      combined.throwIfAborted();
-      const result = await run(state, combined);
-      combined.throwIfAborted();
+      timer = setTimeout(abort, this.remaining(timeout));
+      for (const source of sources) {
+        source.addEventListener('abort', abort, { once: true });
+        if (source.aborted) abort();
+      }
+      combined.signal.throwIfAborted();
+      const result = await run(state, combined.signal);
+      combined.signal.throwIfAborted();
+      if (state.closed) throw new McpFailure('invalid-session');
       event(typeof result === 'object' && result !== null && 'status' in result && result.status === 'tool-error' ? 'tool-error' : 'success');
       return result;
     } catch (error) {
@@ -239,7 +259,11 @@ export class McpClient {
       // Once a wire operation fails, do not reuse a possibly inconsistent conversation or retry it.
       state.abort.abort();
       throw state.failure ?? failure(error);
-    } finally { state.busy = false; release(); }
+    } finally {
+      clearTimeout(timer);
+      for (const source of sources) source.removeEventListener('abort', abort);
+      state.busy = false; release();
+    }
   }
   private remaining(timeout: number): number {
     const reserve = Math.min(2000, Math.floor(this.allowance.limits.lifetimeMs / 4));
@@ -254,8 +278,24 @@ export class McpClient {
     state.closed = true;
     clearTimeout(state.timer);
     state.closing = (async () => {
-      try { await state.sdk.close(); }
-      finally { await state.transport.close(); state.tools.clear(); }
+      try {
+        const transport = state.transport;
+        if (transport instanceof StreamableHTTPClientTransport && transport.sessionId !== undefined
+          && !state.abort.signal.aborted && !this.lifetime.signal.aborted) {
+          const remaining = Math.floor(this.allowance.deadline - performance.now());
+          if (remaining <= 0) throw new McpFailure('cleanup-failed');
+          const duration = Math.min(1000, Math.max(1, Math.floor(this.allowance.limits.lifetimeMs / 6)), remaining);
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            await Promise.race([transport.terminateSession(), new Promise<never>((_resolve, reject) => {
+              timer = setTimeout(() => reject(new McpFailure('cleanup-failed')), duration);
+            })]);
+          } finally { clearTimeout(timer); }
+        }
+      } finally {
+        try { await state.sdk.close(); }
+        finally { try { await state.transport.close(); } finally { state.tools.clear(); } }
+      }
     })().catch(() => {
       this.events.push({ connectionId: state.configuration.id, stage: 'connect', status: 'failed', required: state.configuration.required });
       throw new McpFailure('cleanup-failed');

@@ -178,9 +178,15 @@ export class ToolAllowance {
       return result;
     }
     if (Array.isArray(value)) return value.map(item => this.redact(item));
-    if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(
-      ([key, item]) => [this.redact(key), this.redact(item)],
-    ));
+    if (value !== null && typeof value === 'object') {
+      const entries = new Map<string, unknown>();
+      for (const [key, item] of Object.entries(value)) {
+        const redactedKey = String(this.redact(key));
+        if (entries.has(redactedKey)) throw new McpFailure('redaction-collision');
+        entries.set(redactedKey, this.redact(item));
+      }
+      return Object.fromEntries(entries);
+    }
     return value;
   }
   snapshot(): { readonly attempts: number; readonly bytes: number; readonly active: number } {

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { GitRevisionSource } from '../src/revision-source/git.ts';
+import { GitRevisionSource } from './git.ts';
 
 const roots: string[] = [];
 afterEach(async () => {

@@ -54,6 +54,20 @@ The suite also verifies the archive manifest and its approved exceptions, Docker
 
 Historical tests are not part of the active suite. Passing these checks is not proof of review correctness or live model support.
 
+## Read test coverage
+
+From the approved, trusted checkout root, run the normal test task:
+
+```sh
+mise run test
+```
+
+Every Vitest run enables V8 coverage. Successful runs show statement, branch, function and line percentages in the terminal for active `src/**/*.ts` files, including files that the selected tests never import. Open `coverage/index.html` in a browser to inspect uncovered lines. The report directory is Git-ignored. No percentage threshold changes the test exit status.
+
+Tests are colocated with their owning code or configuration. Archives, generated output, colocated test files and `*.fixture.*` helpers are outside the measured source set. Bats checks and separate Node/Bun subprocesses are not included in these percentages. Prototype coverage does not establish implemented review behavior.
+
+Focused Vitest runs also replace `coverage/`. Their reports describe only that selected run, not the full suite. Run `mise run test` again to regenerate the full-suite report.
+
 ## Recover from setup failures
 
 If the launcher reports a missing compiled entrypoint, run `mise run build` before using Node. If a pinned tool or dependency is missing, follow the contribution setup procedure; do not switch package managers or bypass the dependency policy.

@@ -313,19 +313,19 @@
     },
     {
       "source": "archive/pre-v4/test/runtime-launcher.test.ts",
-      "active": "test/cli.bats",
+      "active": "bin/redline.bats",
       "decision": "adapt",
       "reason": "Check scaffold help/status and explicit command failure. Broader archived launcher and signal tests are not active coverage."
     },
     {
       "source": "archive/pre-v4/test/build.test.ts",
-      "active": "test/package.test.ts",
+      "active": "package.integration.test.ts",
       "decision": "adapt",
       "reason": "Check compiled artifacts and offline-installed Node/Bun execution. Archived compiler-failure diagnostics tests remain inactive."
     },
     {
       "source": "archive/pre-v4/test/helpers",
-      "active": "test/package.test.ts",
+      "active": "package.integration.test.ts",
       "decision": "adapt",
       "reason": "Adapt offline npm packaging helpers within the active package tests without network dependency resolution."
     },

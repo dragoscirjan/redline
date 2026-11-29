@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MCP_LIMITS, McpFailure, ToolAllowance, configuration, failure, keys, name, record, text,
-} from '../../../src/mcp/contracts.ts';
+} from './contracts.ts';
 
 afterEach(() => vi.restoreAllMocks());
 const stdio = () => ({ id: 'unit', required: true, tools: [{ name: 'echo', readOnly: true }], transport: {
@@ -118,6 +118,11 @@ describe('shared tool allowance, unit', () => {
     expect(allowance.redact({ 'a.*b': ['a.*b', 'aZZb', 'quoted\\"value'] }))
       .toEqual({ '[REDACTED]': ['[REDACTED]', 'aZZb', '[REDACTED]'] });
     allowance.register({ later: 'new-secret' }); expect(allowance.redact('new-secret')).toBe('[REDACTED]');
+  });
+  it('rejects colliding redacted keys instead of silently dropping fields', () => {
+    const allowance = new ToolAllowance(); allowance.register({ first: 'fixture-a', second: 'fixture-b' });
+    expect(() => allowance.redact({ 'fixture-a-count': 1, 'fixture-b-count': 2 })).toThrow('redaction-collision');
+    expect(allowance.redact({ 'fixture-a-count': 1, visible: 2 })).toEqual({ '[REDACTED]-count': 1, visible: 2 });
   });
   it('rejects redaction expansion beyond the output bound', () => {
     const allowance = new ToolAllowance({ messageBytes: 20 }); allowance.register({ token: 'x' });

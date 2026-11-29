@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { fixtureHttp } from './fixtures/mcp-http.ts';
+import { fixtureHttp } from './src/mcp/http.fixture.ts';
 
-const project = fileURLToPath(new URL('../', import.meta.url));
+const project = fileURLToPath(new URL('./', import.meta.url));
 const architectureModules = [
   'application/configuration', 'application/budget', 'application/warmup', 'application/composition',
   'model-runtime/types', 'model-runtime/bindings', 'model-runtime/conversation',
@@ -226,7 +226,8 @@ describe('package distribution', () => {
     });
 
   it('excludes historical and development content even when present during packing', () => {
-    expect(archive.files.filter(entry => /^(?:src\.pre-v4|archive|test|node_modules|\.agents)\//u.test(entry.path))).toEqual([]);
+    expect(archive.files.filter(entry => /^(?:src\.pre-v4|archive|test|node_modules|\.agents)\//u.test(entry.path)
+      || /\.(?:test|fixture)\.[cm]?[jt]s$/u.test(entry.path) || entry.path.endsWith('.bats'))).toEqual([]);
   });
 
   it.each(['node', 'bun'])('reports honest installed-package status using %s', runtime => {

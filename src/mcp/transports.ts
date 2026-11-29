@@ -20,7 +20,7 @@ export class OwnedStdioTransport implements Transport {
   private readonly allowance: ToolAllowance;
   constructor(configuration: StdioConfiguration, allowance: ToolAllowance) {
     this.configuration = configuration; this.allowance = allowance;
-    this.buffer = new ReadBuffer({ maxBufferSize: allowance.limits.messageBytes });
+    this.buffer = new ReadBuffer({ maxBufferSize: allowance.limits.messageBytes + 2 });
   }
   async start(): Promise<void> {
     if (this.closing !== undefined) throw new McpFailure('session-closed');
@@ -42,13 +42,18 @@ export class OwnedStdioTransport implements Transport {
     child.stdout.on('data', (chunk: Buffer) => {
       try {
         this.allowance.chargeBytes(chunk.length);
-        this.buffer.append(chunk);
-        for (;;) {
+        // Drain newline-delimited frames before appending the next one. Chunks are not messages.
+        for (let start = 0; start < chunk.length;) {
           this.allowance.check();
+          const newline = chunk.indexOf(10, start);
+          const end = newline < 0 ? chunk.length : newline + 1;
+          this.buffer.append(chunk.subarray(start, end));
           const message = this.buffer.readMessage();
-          if (message === null) break;
-          jsonBytes(message, this.allowance.limits.messageBytes);
-          this.onmessage?.(message);
+          if (message !== null) {
+            jsonBytes(message, this.allowance.limits.messageBytes);
+            this.onmessage?.(message);
+          }
+          start = end;
         }
       } catch { fail(); }
     });
@@ -82,14 +87,14 @@ export class OwnedStdioTransport implements Transport {
       try { process.kill(-child.pid, signal); }
       catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw new McpFailure('cleanup-failed'); }
     };
-    kill('SIGTERM');
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await Promise.race([this.exited, new Promise<void>(resolve => { timer = setTimeout(resolve, Math.min(300, Math.floor(this.allowance.limits.lifetimeMs / 12))); })]);
-    } finally { clearTimeout(timer); }
-    // Kill the owned group even when its leader already exited, to include descendants that kept no pipes open.
-    kill('SIGKILL');
-    try {
+      kill('SIGTERM');
+      try {
+        await Promise.race([this.exited, new Promise<void>(resolve => { timer = setTimeout(resolve, Math.min(300, Math.floor(this.allowance.limits.lifetimeMs / 12))); })]);
+      } finally { clearTimeout(timer); }
+      // Kill the owned group even when its leader already exited, to include descendants that kept no pipes open.
+      kill('SIGKILL');
       await Promise.race([this.exited, new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => reject(new McpFailure('cleanup-failed')), Math.min(700, Math.floor(this.allowance.limits.lifetimeMs / 6)));
       })]);

@@ -5,11 +5,12 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { McpClient, type McpServerConfiguration, type McpSession } from '../src/mcp/client.ts';
-import { MCP_LIMITS, ToolAllowance, configuration } from '../src/mcp/contracts.ts';
-import { ToolDispatcher } from '../src/mcp/tools.ts';
-import { compileSchema, jsonBytes } from '../src/mcp/schema.ts';
-import { fixtureHttp } from './fixtures/mcp-http.ts';
+import { McpClient, type McpServerConfiguration, type McpSession } from './client.ts';
+import { MCP_LIMITS, ToolAllowance, configuration } from './contracts.ts';
+import { ToolDispatcher } from './tools.ts';
+import { compileSchema, jsonBytes } from './schema.ts';
+import { fixtureHttp } from './http.fixture.ts';
+import { fixtureHandshake } from './handshake.fixture.ts';
 
 const roots: string[] = [];
 const servers: HttpServer[] = [];
@@ -26,7 +27,7 @@ async function directory(): Promise<string> {
 const selected = ['echo', 'slow', 'failure', 'rpc_error', 'invalid', 'environment', 'spawn', 'large'];
 function stdio(environment: Record<string, string> = {}, id = 'fixture', executable = process.execPath): McpServerConfiguration {
   return { id, required: true, tools: selected.map(name => ({ name, readOnly: true })),
-    transport: { kind: 'stdio', executable, args: [resolve('test/fixtures/mcp-stdio.mjs')],
+    transport: { kind: 'stdio', executable, args: [resolve('src/mcp/stdio.fixture.mjs')],
       cwd: resolve('.'), environment, credentials: { TEST_SECRET: `synthetic-${id}-credential` } } };
 }
 async function connected<T>(client: McpClient, config: McpServerConfiguration, run: (session: McpSession) => Promise<T>): Promise<T> {
@@ -96,7 +97,7 @@ describe('trusted MCP input boundaries', () => {
 });
 
 describe('McpClient public input and session contracts', () => {
-  const stdioTransport = { kind: 'stdio', executable: process.execPath, args: [resolve('test/fixtures/mcp-stdio.mjs')],
+  const stdioTransport = { kind: 'stdio', executable: process.execPath, args: [resolve('src/mcp/stdio.fixture.mjs')],
     cwd: resolve('.'), environment: {}, credentials: {} };
   const httpTransport = { kind: 'http', url: 'http://127.0.0.1:1/mcp', headers: {}, credentials: {} };
   const base = { id: 'fixture', required: true, tools: [{ name: 'echo', readOnly: true }], transport: stdioTransport };
@@ -328,9 +329,9 @@ describe('real stdio MCP children', () => {
   it('rejects output that exceeds its message bound only after credential redaction', async () => {
     const client = new McpClient({ profile: 'local', limits: { messageBytes: 50_000 } });
     const config = stdio();
-    await connected(client, { ...config, transport: { ...config.transport, credentials: { TEST_SECRET: 'x' } } }, async session => {
+    await connected(client, { ...config, transport: { ...config.transport, credentials: { TEST_SECRET: '~' } } }, async session => {
       await Effect.runPromise(client.listTools(session));
-      await expect(Effect.runPromise(client.callTool(session, { name: 'echo', arguments: { value: 'x'.repeat(10_000) } }))).rejects.toThrow('byte-limit');
+      await expect(Effect.runPromise(client.callTool(session, { name: 'echo', arguments: { value: '~'.repeat(10_000) } }))).rejects.toThrow('byte-limit');
     });
     expect(client.readiness().requiredCapabilityFailure).toBe(true);
   });
@@ -466,13 +467,19 @@ describe('real stdio MCP children', () => {
     await expect.poll(() => running(pid), { timeout: 2000 }).toBe(false);
   });
   it('bounds discovery time, catalog size, tool count, arguments and results', async () => {
-    for (const limits of [{ catalogBytes: 100 }, { tools: 1 }, { argumentBytes: 10 }, { messageBytes: 4096 }]) {
+    for (const limits of [{ catalogBytes: 100 }, { tools: 1 }, { messageBytes: 4096 }]) {
       const client = new McpClient({ profile: 'local', limits });
       await expect(connected(client, stdio(), async session => {
         await Effect.runPromise(client.listTools(session));
         return Effect.runPromise(client.callTool(session, { name: 'large', arguments: { value: 'value exceeds ten bytes' } }));
       })).rejects.toThrow('MCP');
     }
+    const argumentsClient = new McpClient({ profile: 'local', limits: { argumentBytes: 4096 } });
+    await connected(argumentsClient, stdio(), async session => {
+      await Effect.runPromise(argumentsClient.listTools(session));
+      await expect(Effect.runPromise(argumentsClient.callTool(session, { name: 'echo', arguments: { value: 'x'.repeat(4096) } })))
+        .rejects.toThrow('byte-limit');
+    });
     const client = new McpClient({ profile: 'local', limits: { callMs: 50 } });
     await expect(connected(client, stdio({ TEST_MODE: 'hang-discovery' }), session => Effect.runPromise(client.listTools(session))))
       .rejects.toThrow('MCP');
@@ -532,6 +539,19 @@ describe('real stdio MCP children', () => {
 });
 
 describe('loopback Streamable HTTP MCP', () => {
+  it.each([false, true])('bounds the complete HTTP handshake when initialized stalls: %s', async stallInitialized => {
+    const fixture = await fixtureHandshake({ stallInitialized }); servers.push(fixture.server);
+    const client = new McpClient({ profile: 'local', limits: { connectMs: 150, lifetimeMs: 2000 } });
+    const stop = new AbortController(); const fallback = setTimeout(() => stop.abort(), 1000);
+    try {
+      const pending = Effect.runPromise(Effect.scoped(client.connect(httpConfig(fixture.url))), { signal: stop.signal });
+      if (stallInitialized) await expect(pending).rejects.toThrow();
+      else await expect(pending).resolves.toMatchObject({ connectionId: 'http' });
+      expect(fixture.requests.some(request => request.rpcMethod === 'notifications/initialized')).toBe(true);
+      expect(stop.signal.aborted).toBe(false);
+      expect(client.usage().active).toBe(0);
+    } finally { clearTimeout(fallback); stop.abort(); }
+  });
   it.each(['', 'sse'])('uses the real SDK over bounded HTTP %s responses', async mode => {
     const client = new McpClient({ profile: 'untrusted-ci' });
     await connected(client, httpConfig(await http(mode)), async session => {
@@ -539,6 +559,18 @@ describe('loopback Streamable HTTP MCP', () => {
       expect(await Effect.runPromise(client.callTool(session, { name: 'echo', arguments: { value: 'loopback' } })))
         .toMatchObject({ status: 'success', structuredContent: { value: 'loopback' } });
     });
+  });
+  it.each([204, 405, 500, 'stall'] as const)('bounds owned HTTP session termination with DELETE response %s', async deleteStatus => {
+    const fixture = await fixtureHandshake({ deleteStatus }); servers.push(fixture.server);
+    const client = new McpClient({ profile: 'local', limits: { lifetimeMs: 2000 } });
+    const closing = connected(client, httpConfig(fixture.url), async () => undefined);
+    if (deleteStatus === 500 || deleteStatus === 'stall') await expect(closing).rejects.toThrow('cleanup-failed');
+    else await expect(closing).resolves.toBeUndefined();
+    const requests = fixture.requests.filter(request => request.method === 'DELETE');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ sessionId: 'synthetic-session', authorization: 'Bearer synthetic-http-credential' });
+    await expect.poll(() => requests[0]?.closed).toBe(true);
+    expect(client.usage().active).toBe(0);
   });
   it('redacts a selected bearer token when a tool returns it without the scheme', async () => {
     const client = new McpClient({ profile: 'local' });
@@ -553,12 +585,17 @@ describe('loopback Streamable HTTP MCP', () => {
       ? { Authorization: '  Bearer synthetic-trimmed-token  ' }
       : { 'X-API-Key': '  synthetic-trimmed-token  ' };
     const client = new McpClient({ profile: 'local' });
-    const config = httpConfig(await http());
+    const received: (string | string[] | undefined)[] = [];
+    const fixture = await fixtureHttp(); servers.push(fixture.server);
+    fixture.server.on('request', request => { received.push(request.headers[kind === 'authorization' ? 'authorization' : 'x-api-key']); });
+    const config = httpConfig(fixture.url);
     await connected(client, { ...config, transport: { ...config.transport, credentials } }, async session => {
       await Effect.runPromise(client.listTools(session));
       const result = await Effect.runPromise(client.callTool(session, { name: 'echo', arguments: { value: 'synthetic-trimmed-token' } }));
       expect(result).toMatchObject({ redacted: true, content: [{ type: 'text', text: '[REDACTED]' }], structuredContent: { value: '[REDACTED]' } });
     });
+    expect(received.length).toBeGreaterThan(0);
+    expect(new Set(received)).toEqual(new Set([kind === 'authorization' ? 'Bearer synthetic-trimmed-token' : 'synthetic-trimmed-token']));
   });
   it.each([
     ['collision', 'tool-collision'], ['cycle', 'discovery-cycle'], ['pages', 'page-limit'],
@@ -598,10 +635,10 @@ describe('loopback Streamable HTTP MCP', () => {
     });
   });
   it('does not follow authentication discovery or invent credentials after a 401', async () => {
-    let discoveryCalls = 0; let authorization: string | undefined;
+    let discoveryCalls = 0; const authorization: (string | undefined)[] = [];
     const target = await http('', () => { discoveryCalls++; });
     const denied = createServer((request, response) => {
-      authorization = request.headers.authorization;
+      authorization.push(request.headers.authorization);
       response.writeHead(401, { 'WWW-Authenticate': `Bearer resource_metadata="${target}"` }); response.end();
     });
     servers.push(denied);
@@ -610,7 +647,8 @@ describe('loopback Streamable HTTP MCP', () => {
     const client = new McpClient({ profile: 'local' });
     const config = httpConfig(`http://127.0.0.1:${address.port}/mcp`);
     await expect(connected(client, { ...config, transport: { ...config.transport, credentials: {} } }, async () => undefined)).rejects.toThrow('MCP');
-    expect(authorization).toBeUndefined(); expect(discoveryCalls).toBe(0);
+    expect(authorization.length).toBeGreaterThan(0);
+    expect(authorization.every(value => value === undefined)).toBe(true); expect(discoveryCalls).toBe(0);
   });
   it('isolates simultaneous HTTP credentials without global environment swaps', async () => {
     const firstHeaders: (string | undefined)[] = []; const secondHeaders: (string | undefined)[] = [];

@@ -115,9 +115,9 @@ The RPC prototype targets JSON-RPC 2.0, Content-Length stdio and protocol 1.0 on
 
 ## Tests and evidence limits
 
-`test/architecture.test.ts` checks public type contracts and explicit unfinished-call failures. It does not assert provider compatibility, review quality, successful privacy filtering or publication. `test/package.test.ts` checks that every approved module is compiled/shipped and imports safely under offline-installed Node and Bun. The existing real Git capture, CLI behavior, archive exclusion and owned-process cancellation checks remain active.
+`src/application/composition.integration.test.ts` checks public type contracts and explicit unfinished-call failures. It does not assert provider compatibility, review quality, successful privacy filtering or publication. `package.integration.test.ts` checks that every approved module is compiled/shipped and imports safely under offline-installed Node and Bun. The existing real Git capture, CLI behavior, archive exclusion and owned-process cancellation checks remain active.
 
-The project retains Vitest 3 and tests Effects directly. The MCP slice adds one SDK, without `@effect/vitest`, an editor toolchain, installer or new test framework. Builds discover active `src/**/*.ts`, not the parked source. Tests still discover only active `test/**/*.test.ts` and Bats files.
+The project retains Vitest 3 and tests Effects directly. The MCP slice adds one SDK, without `@effect/vitest`, an editor toolchain, installer or new test framework. Builds discover active `src/**/*.ts`, excluding colocated tests and fixtures, not the parked source. Vitest discovers colocated project `*.test.ts` files while excluding archived and imported skill suites. Bats checks live beside the CLI in `bin/`.
 
 A passing typecheck/import/failure test is not feature completion. Native model protocols, mixed-SDK review execution, editor behavior, live forge publication, Windows stdio behavior and Docker execution remain unverified or unimplemented. MCP fixtures and installed Node/Bun tests establish only the bounded module behavior described in [its evidence limits](./mcp.md#verify-the-module).
 
@@ -165,13 +165,13 @@ Two approved exceptions explain differences from that baseline:
 - `archive/pre-v4/mise.toml` retains the owner's added `[task.build]` block and validation-array formatting. The manifest records both the baseline and retained SHA-256 hashes. This historical file is not active task configuration.
 - `archive/pre-v4/github/action.yaml.old` is removed to honor `main`'s deletion and the no-`.old` policy. The manifest retains its original checksum and records that no current file remains. Its contents are still available from the recorded Git baseline.
 
-`test/archive.test.ts` reads all recorded snapshots without executing archived code. It verifies retained bytes and reconstructs baseline checksums using only the declared exceptions. The reuse map points to the actual CLI and package tests; archived-only launcher/signal and compiler-failure cases are not counted as active coverage.
+`archive.test.ts` reads all recorded snapshots without executing archived code. It verifies retained bytes and reconstructs baseline checksums using only the declared exceptions. The reuse map points to the actual CLI and package tests; archived-only launcher/signal and compiler-failure cases are not counted as active coverage.
 
 ### Scaffold CI and Docker checks
 
 Only `.github/workflows/ci.yml` is active. It runs type checking, active tests, the documentation build, and the distribution build with pinned setup actions, read-only repository permissions, and no secret inputs or persisted checkout credentials. Production review, release, and documentation-publication workflows remain parked.
 
-`test/scaffold-delivery.test.ts` checks the Docker build-context allowlist, copied files, pinned image definitions, unprivileged status entrypoint, and restricted CI definition. These static checks do not build an image, prove container isolation, or establish a successful GitHub Actions run.
+`scaffold-delivery.test.ts` checks the Docker build-context allowlist, copied files, pinned image definitions, unprivileged status entrypoint, and restricted CI definition. These static checks do not build an image, prove container isolation, or establish a successful GitHub Actions run.
 
 ## Next implementation decisions
 

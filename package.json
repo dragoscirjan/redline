@@ -19,7 +19,11 @@
   "files": [
     "bin/*.mjs",
     "dist/**/*.js",
-    "src/**/*.ts"
+    "src/**/*.ts",
+    "!src/**/*.test.ts",
+    "!src/**/*.fixture.*",
+    "!dist/**/*.test.js",
+    "!dist/**/*.fixture.*"
   ],
   "bin": {
     "redline": "bin/redline.mjs",
@@ -31,13 +35,14 @@
     "docs": "vitepress build docs",
     "docs:preview": "vitepress preview docs",
     "serve": "vitepress dev docs",
-    "test": "vitest run && bats test/*.bats",
+    "test": "vitest run && bats bin/*.bats",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:package": "vitest run test/package.test.ts"
+    "test:package": "vitest run package.integration.test.ts"
   },
   "devDependencies": {
     "@changesets/cli": "3.0.3",
     "@types/node": "24.10.1",
+    "@vitest/coverage-v8": "3.2.7",
     "bats": "^1.12.0",
     "typescript": "5.9.3",
     "vitepress": "^1.6.4",

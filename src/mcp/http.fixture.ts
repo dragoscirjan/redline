@@ -1,6 +1,6 @@
 import { createServer, type Server as HttpServer } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { fixtureServer, type FixtureOptions } from './mcp-server.ts';
+import { fixtureServer, type FixtureOptions } from './server.fixture.ts';
 
 /** Real loopback transport with synthetic tools. The caller owns server closure. */
 export async function fixtureHttp(options: FixtureOptions = {}, responseMode: 'json' | 'sse' = 'json',

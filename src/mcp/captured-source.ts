@@ -57,7 +57,7 @@ async function read(root: string, sourcePath: string, allowance: ToolAllowance, 
     const after = await handle.stat();
     if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) throw new McpFailure('capture-changed');
     let result: string;
-    try { result = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)); }
+    try { result = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks)); }
     catch { throw new McpFailure('binary-source'); }
     if (result.includes('\0')) throw new McpFailure('binary-source');
     return result;

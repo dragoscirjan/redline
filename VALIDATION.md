@@ -22,8 +22,9 @@ mise run validate
 It stops on the first failure and runs, in order:
 
 1. `mise run typecheck`: TypeScript without emission.
-2. `mise run test`: active Vitest/Bats tests for Git capture, unavailable
-   review/RPC behavior, installed Node/Bun packages, and delivery boundaries.
+2. `mise run test`: active Vitest/Bats tests for Git capture, bounded MCP/tools,
+   unavailable review/RPC behavior, installed Node/Bun packages, and delivery
+   boundaries.
 3. `mise run docs`: VitePress build.
 
 For every change, review the complete diff/status, preserve unrelated work,

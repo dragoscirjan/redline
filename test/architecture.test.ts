@@ -129,10 +129,11 @@ describe('architecture prototypes', () => {
     expectTypeOf<typeof buildRemediation>().returns.toEqualTypeOf<Promise<Remediation>>();
   });
 
-  it('does not connect or invent MCP discovery results before implementation', async () => {
-    await expect(Effect.runPromise(Effect.scoped(new McpClient().connect(undefined)))).rejects.toThrow('Not implemented');
-    await expect(Effect.runPromise(new McpClient().listTools(undefined))).rejects.toThrow('Not implemented');
-    await expect(Effect.runPromise(new McpClient().callTool(undefined, undefined))).rejects.toThrow('Not implemented');
+  it('rejects malformed MCP configuration and fabricated sessions without connecting', async () => {
+    const client = new McpClient({ profile: 'local' });
+    await expect(Effect.runPromise(Effect.scoped(client.connect(undefined)))).rejects.toThrow('MCP invalid-json');
+    await expect(Effect.runPromise(client.listTools(undefined))).rejects.toThrow('MCP invalid-session');
+    await expect(Effect.runPromise(client.callTool(undefined, undefined))).rejects.toThrow('MCP invalid-session');
   });
   it('keeps tool and conversation lifecycles scoped and context resolution provider-neutral', () => {
     expectTypeOf<ToolDispatcher['call']>().returns.toEqualTypeOf<Effect.Effect<ReviewToolResult, Error, Scope.Scope>>();

@@ -1,0 +1,126 @@
+# Use bounded MCP and captured-source tools
+
+The owner accepted this scoped contract for [#242](https://github.com/dragoscirjan/redline/issues/242). It resolves the MCP prerequisite only. The broader [runtime comparison](./runtime-contracts.md) remains a draft.
+
+`src/mcp/client.ts` implements connections and discovery through `@modelcontextprotocol/sdk` `1.32.2`. `src/mcp/tools.ts` dispatches selected MCP tools and read-only captured-source tools. Ajv `8.20.0` validates schemas, arguments and structured results. These are module APIs, not stable package exports or new CLI commands.
+
+The CLI still cannot review changes or execute MCP tools. Its `mcp: "not-implemented"` status describes entrypoint integration. Model execution, the complete application budget, warmup, RPC and publication remain unfinished. This module does not select a model runtime, make paid calls, or produce a validated review.
+
+## Approve access before connecting
+
+::: danger Tools are not a sandbox
+A local MCP process or remote server can execute commands and access files and networks according to its own permissions. Redline does not sandbox it. A `docker` profile label does not create a container. An approved Docker container is a separate boundary and does not protect against a hostile host or kernel.
+:::
+
+Trusted application code must select the connection, executable, arguments, working directory, endpoint, credentials, profile and permissions. Reviewed files, repository instructions, model output and server metadata cannot select them. Never launch contributed scripts, package managers or installers as an implicit discovery step.
+
+Only pass credentials selected for that connection. Do not pass publication credentials. Keep private configuration outside reviewed repositories. Source disclosure to configured MCPs is separate from model, publication and telemetry consent.
+
+Before connecting, callers must display `client.securityWarnings()` prominently. The warning is available immediately after construction, in every profile. The method does not write to stdout or stderr, so future RPC callers can render it without corrupting framing.
+
+## Connect from trusted application code
+
+Use the pinned tools and locked dependencies described in `CONTRIBUTING.md`. In a development checkout, import the source modules by relative path. The following function accepts configuration that the caller has already selected from a trusted source:
+
+```ts
+import { Effect } from 'effect';
+import { McpClient, type McpServerConfiguration } from './src/mcp/client.ts';
+
+export function inspectTools(
+  configuration: McpServerConfiguration,
+  warn: (message: string) => void,
+) {
+  const client = new McpClient({ profile: 'local' });
+  for (const message of client.securityWarnings()) warn(message);
+  return Effect.scoped(Effect.gen(function* () {
+    const session = yield* client.connect(configuration);
+    const tools = yield* client.listTools(session);
+    return {
+      tools,
+      warnings: client.securityWarnings(),
+      observations: client.observations(),
+    };
+  }));
+}
+```
+
+Run the returned Effect through the caller's approved application boundary. The scope closes the connection on success, failure or interruption. A session cannot be used after its scope closes. Do not persist or expose session objects to models.
+
+Every connection requires these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Unique connection ID, at most 128 ASCII letters, digits, underscores, periods or hyphens. |
+| `required` | Whether connection or capability failure must block review completion. |
+| `tools` | Explicit `{ name, readOnly }` selections. `readOnly` is a trusted assertion, not an MCP annotation. |
+| `transport` | One of the two complete records below. Unknown fields are rejected. |
+
+For stdio, `transport` requires `kind: 'stdio'`, an absolute `executable`, an `args` string array, an absolute `cwd`, an `environment` string map and a separate `credentials` string map. The maps must not overlap. No host environment is inherited. Do not put secrets in `args` or `environment`.
+
+The SDK's standard stdio helper merges default host variables. Redline therefore uses a narrow owned-process transport with SDK framing and the same SDK protocol client. It uses argument arrays, no shell, and a new POSIX process group. Cleanup sends TERM followed by KILL to that owned group, including descendants that remain in that group. Windows stdio fails explicitly until process-tree cleanup has its own implementation and evidence.
+
+For HTTP, `transport` requires `kind: 'http'`, a complete trusted `url`, a nonsecret `headers` string map and a separate `credentials` header map. Put authorization and API keys only in `credentials`. URL userinfo, fragments, reserved protocol headers, duplicate headers and redirects are rejected. Explicit private or loopback endpoints are permitted. The API does not discover endpoints, perform browser OAuth, or fall back to legacy SSE transport. Streamable HTTP's SSE responses are supported.
+
+Profiles are `local`, `docker` and `untrusted-ci`. Local and Docker callers can select extra trusted MCPs without a universal tool-name allowlist. CI callers must inject isolated configuration, not load local configuration. Every CI-selected tool must carry trusted `readOnly: true`. Server-provided read-only hints do not grant permission.
+
+## Discover and call tools
+
+`listTools(session)` follows pagination and returns only selected tools. It validates all discovered definitions before making the catalog available. Duplicate names within one connection, repeated cursors, missing selected tools, invalid schemas and unsupported task-required tools fail discovery. There is no partial successful catalog.
+
+`callTool(session, { name, arguments })` requires successful discovery and an explicitly selected tool. It validates arguments before sending them. Successful structured output must match `outputSchema` when supplied. Tool-reported errors return `status: 'tool-error'`; protocol, validation, timeout and transport errors fail the Effect with a sanitized `McpFailure`. Errors never retain raw SDK messages. Once an external operation acquires a slot, validation, protocol, timeout or transport failure closes that connection. Busy rejections do not cancel the in-flight call. A tool-reported error alone does not close the connection.
+
+Discovery and successful calls are different observations. `observations()` records stage and outcome, not request or result content. `readiness()` reports optional failures as connection-ID warnings and required failures as `requiredCapabilityFailure`. A false failure flag does not prove that warmup, every required capability, or a review has completed. Callers must account for every configured connection and surface warnings. No optional failure can be relabeled a complete clean review by this module.
+
+Credentials are isolated per connection and redacted from returned catalogs, result strings and property names. Redaction runs once and checks output bounds. `redacted: true` means returned content differs from the original result. Returned tool data remains untrusted. Redaction is not a public-secret finding validator.
+
+The supported schema subset uses JSON Schema 2020-12 objects. It permits types, property/required/additional-property constraints, item and length bounds, numeric bounds, enums, constants and descriptive fields. References, `$id`, `$defs`, regexes, formats, combinators and executable extensions are rejected. No remote schema fetch occurs. Schema depth is at most 16; JSON depth is at most 32. This restriction is deliberate, not full MCP schema compatibility.
+
+## Dispatch captured-source requests
+
+Pass a `CapturedRevision` from [Git capture](./capture.md), the same `McpClient`, and a trusted map of connection IDs to acquired sessions into `ToolDispatcher.call(request, context)`.
+
+External requests use `{ kind: 'mcp', connectionId, name, arguments }`. Connection ID and tool name stay separate, so identical names across servers do not collide. Captured requests use `{ kind: 'capture', name, arguments }` with one of these argument records:
+
+| Name | Arguments | Result |
+| --- | --- | --- |
+| `list_files` | `{ prefix: string, limit: number }` | Sorted capture-relative paths, omitted count, inert entries and capture coverage. Use `prefix: ''` for all paths. |
+| `read_file` | `{ path: string, startLine: number, endLine: number }` | Up to 1,000 head-source lines with their original line endings. Line numbers start at 1. |
+| `search` | `{ query: string, limit: number }` | Literal, single-line text search with paths, line numbers and unchanged matching lines. |
+| `read_diff` | `{ fileId: string }` | The changed-file patch selected through the authoritative version-2 manifest. IDs are six decimal digits. |
+
+List and search limits are 1 through 1,000. Search queries are 1 through 256 characters. Binary, invalid-UTF-8 and oversized search files are omitted explicitly. Match caps and capture omissions set `complete: false`; they are not evidence of a complete clean review. Direct oversized or invalid reads fail. Reads reject traversal, symlink files, symlink directories and nonregular files. File walks stop after 20,000 entries or directory depth 32.
+
+All operations read the captured source or bundle, never `repositoryDirectory` or the live checkout. Reads preserve source bytes before selected-credential redaction. Base-tree enumeration, arbitrary shell, regex search, writes, session-history queries, codemode, plugins and installers are deliberately absent. Future finding validation must still resolve authoritative evidence from the capture.
+
+## Bound the runtime
+
+`new McpClient({ profile, limits })` creates one shared MCP allowance. Omitted limits use these ceilings. Overrides must be positive safe integers no higher than the ceiling; unknown keys fail.
+
+| Limit | Ceiling |
+| --- | --- |
+| Connections / discovered tools | 8 / 256 total |
+| Discovery pages | 32 per connection |
+| Schema / argument bytes | 65,536 each |
+| Message or HTTP stream / aggregate catalog bytes | 1,048,576 / 4,194,304 |
+| Concurrent operations / total attempts | 4 / 100 |
+| Aggregate I/O bytes | 16,777,216 |
+| Connect / operation timeout | 10,000 / 30,000 ms |
+| Runtime lifetime | 120,000 ms, including reserved cleanup time |
+
+Attempts count acquisition, each discovery page, and external or captured-tool calls. One connection accepts one operation at a time; up to four connections or captured operations share the allowance. Busy calls fail immediately, without queues or automatic retries. Discovery is immutable for a session; cached catalogs do not rediscover tools.
+
+The runtime lifetime starts when the client is constructed and does not reset between connections. Idle sessions close at its deadline. Stdout, discarded stderr, HTTP bodies, source reads and captured-result bytes share aggregate accounting. Wire bounds apply before SDK parsing. Entire HTTP streams are bounded, even if each SSE event is small. Finalized sessions clear owned timers and close their transports. Cleanup failures fail the scope rather than silently pass.
+
+This allowance does not implement `src/application/budget.ts`. Future application integration must charge the enclosing run budget, including model, warmup, retry and finalization work, and may only reduce the remaining allowance. No separate agent loop or retry scheduler is added here.
+
+## Verify the module
+
+From the approved checkout, run the deterministic fixtures:
+
+```sh
+mise exec -- pnpm exec vitest run test/mcp.test.ts test/captured-tools.test.ts test/package.test.ts
+```
+
+These tests use synthetic real stdio children, loopback Streamable HTTP JSON/SSE servers, temporary captures, and offline-installed Node/Bun artifacts. They check pagination, collisions, permissions, schemas, results/errors, bytes, timeouts, cancellation, credential isolation, owned descendants and preservation of an unrelated fixture process. Installed artifacts exercise the actual stdio client under both runtimes, not imports alone. HTTP fixtures run in Vitest's Node process.
+
+No live external MCP, paid model, forge, Docker execution or Windows stdio compatibility is established by these fixtures. Full review budgeting and finding validation remain separate work.

@@ -4,7 +4,7 @@ This guide is for developers working on Initiative 4.0. Git capture is implement
 
 ## Prerequisites
 
-Use an approved isolated worktree with the pinned Node, Bun and pnpm tools and locked dependencies already installed. Follow the repository's `CONTRIBUTING.md` for setup and approval requirements. No model credentials or network services are needed for these checks.
+Use the approved task checkout with the pinned Node, Bun and pnpm tools and locked dependencies already installed. Follow the repository's `CONTRIBUTING.md` for setup and approval requirements. No model credentials or network services are needed for these checks.
 
 ## Build and inspect status
 
@@ -29,7 +29,7 @@ To use Bun's TypeScript path through the same launcher:
 mise exec -- env REDLINE_ENV=bun node bin/redline.mjs status --json
 ```
 
-Bun reports the same scaffold capabilities. Neither status command contacts a model, discovers MCP tools, reads review inputs or creates review artifacts. For the working revision-source adapter, see [Git capture](./capture.md).
+Bun reports the same scaffold capabilities. Neither status command contacts a model, discovers MCP tools, reads review inputs or creates review artifacts. For working module APIs, see [Git capture](./capture.md) and [bounded MCP/tools](./mcp.md). The `mcp` status field still describes unavailable CLI integration, not those module APIs.
 
 ## Recognize unavailable operations
 
@@ -48,7 +48,7 @@ The disconnected Effect application prototype declares `review(request)` and a n
 mise run validate
 ```
 
-The gate runs type checking, active Vitest/Bats tests and this site's build. Package tests stage and compile files in temporary directories, pack production dependencies locally, and install with network access disabled and scripts ignored. They check Node and Bun, including real installed-module Git capture, the unfinished review method and archive exclusion. Capture integration tests also exercise immutable snapshots, bounds, trusted-base eligibility, cancellation and cleanup.
+The gate runs type checking, active Vitest/Bats tests and this site's build. Package tests stage and compile files in temporary directories, pack production dependencies locally, and install with network access disabled and scripts ignored. They check Node and Bun, including real installed-module Git capture, the unfinished review method and archive exclusion. Capture integration tests also exercise immutable snapshots, bounds, trusted-base eligibility, cancellation and cleanup. MCP tests use real stdio children and loopback HTTP/SSE servers; installed Node/Bun artifacts execute the bounded client. These are not live external integration tests.
 
 The suite also verifies the archive manifest and its approved exceptions, Docker context/image definitions, and the scaffold-only CI definition. See [archive identities and delivery checks](./architecture.md#archive-identities-and-exceptions). These are static checks, not a Docker smoke test or evidence that GitHub Actions has run.
 

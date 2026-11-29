@@ -6,6 +6,8 @@ Use this draft to decide how Redline should run model/tool conversations before 
 The current policy requires direct model SDKs and MCP, with Effect managing bounded execution. Pi Durable is an owner-requested alternative to evaluate, not an approved dependency. No installation, runtime activation, or change to review policy is authorized by this page.
 :::
 
+The owner has since accepted the [scoped MCP contract](./mcp.md) for #242, including its dependency installation. That acceptance does not complete N01 or select the broader model runtime discussed here.
+
 ## What is already decided
 
 All entrypoints must share immutable capture, source-backed finding validation, redaction, authoritative versioned JSON, and separately authorized publication. Local CLI, Docker, and stdio RPC must not implement different review rules.

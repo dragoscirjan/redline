@@ -70,9 +70,9 @@ and prefer these Mise tasks:
 | Build | `mise run docs` | `pnpm run docs`, generates `docs/.vitepress/dist/` |
 | Preview after building | `mise run docs:preview` | `pnpm run docs:preview` |
 
-Local base is `/`; the publication workflow supplies
-`DOCS_BASE=/projects/redline/`. Preserve its ownership/approval rules.
-Local validation never authorizes deployment.
+Local base is `/`. The parked documentation publication workflow uses
+`DOCS_BASE=/projects/redline/`; it is not active scaffold automation. Preserve
+its ownership/approval rules. Local validation never authorizes deployment.
 
 ## Verification
 

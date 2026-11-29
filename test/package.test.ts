@@ -1,227 +1,236 @@
 import { execaSync } from 'execa';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest';
-import { cleanReviewEnvironment, createBundleFixture } from './helpers/bundle.ts';
-import { npmArguments } from './helpers/npm.ts';
-import { packOfflinePackage } from './helpers/package-dependencies.ts';
-import { RpcClient } from './helpers/rpc-client.ts';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
+const architectureModules = [
+  'application/configuration', 'application/budget', 'application/warmup', 'application/composition',
+  'model-runtime/types', 'model-runtime/bindings', 'model-runtime/conversation',
+  'model-runtime/drivers/openai', 'model-runtime/drivers/anthropic', 'model-runtime/drivers/gemini',
+  'mcp/client', 'mcp/tools', 'code-context/provider',
+  'review/types', 'review/engine', 'review/report', 'review/remediation', 'review/synthesis',
+  'review/writer', 'review/policy', 'review/diagnostics', 'review/reuse',
+  'reporter/cli/format', 'reporter/file/format', 'reporter/github/format',
+  'publish/types', 'publish/service', 'publish/github', 'publish/forgejo-gitea',
+  'publish/gitlab', 'publish/bitbucket-cloud', 'publish/azure-devops',
+  'rpc/service', 'editor/client', 'observability/service',
+  'revision-source/jujutsu', 'revision-source/mercurial',
+] as const;
+interface PackedPackage {
+  readonly name: string;
+  readonly filename: string;
+  readonly files: readonly { readonly path: string }[];
+}
 
-it.each(['redline.mjs', 'redline-review.mjs'])('%s reports the supported Node version before loading compiled modules', (entry) => {
-  const binary = new URL('../bin/' + entry, import.meta.url).href;
-  // No legacy runtime is downloaded; the guard runs before the dynamic entry import.
-  const script = `
-    Object.defineProperty(process.versions, 'node', { value: '18.20.0' });
-    await import(${JSON.stringify(binary)});
-  `;
-  const result = execaSync(process.execPath, ['--input-type=module', '-e', script], {
-    extendEnv: false,
-    stripFinalNewline: false,
-    reject: false,
-    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot },
-    encoding: 'utf8',
-    maxBuffer: 1024 * 1024,
-  });
-  expect(result.exitCode, result.stderr).toBe(2);
-  expect(result.stderr).toBe('redline requires Node.js 24 or newer\n');
-  expect(result.stdout).toBe('');
-});
+// Adapted from the archived npm helper; invoke npm without a platform shell shim.
+function npmArguments(args: readonly string[]): string[] {
+  const directory = dirname(process.execPath);
+  const candidates = [
+    join(directory, 'node_modules/npm/bin/npm-cli.js'),
+    resolve(directory, '../lib/node_modules/npm/bin/npm-cli.js'),
+  ];
+  if (process.platform !== 'win32') {
+    for (const path of (process.env.PATH ?? '').split(delimiter)) {
+      const executable = join(path, 'npm');
+      if (existsSync(executable)) candidates.push(realpathSync(executable));
+    }
+  }
+  const cli = candidates.find(path => existsSync(path) && path.endsWith('npm-cli.js'));
+  if (cli === undefined) throw new Error('Node must include npm for installed-package checks');
+  return [cli, ...args];
+}
 
-const bunAvailable = execaSync('bun', ['--version'], {
-  stripFinalNewline: false,
-  reject: false,
-  stdio: 'ignore',
-  maxBuffer: 1024 * 1024,
-}).exitCode === 0;
+interface PackageMetadata {
+  readonly name: string;
+  readonly dependencies?: Readonly<Record<string, string>>;
+}
 
-describe.each(['node', ...(bunAvailable ? ['bun'] : [])])('offline installed package with %s', (runtime) => {
-  let started = 0;
-  const phases: Record<string, number> = {};
-  const completed = (phase: string): void => { phases[phase] = Math.round(performance.now() - started); };
-  const state: {
-    root?: string;
-    fixture?: Awaited<ReturnType<typeof createBundleFixture>>;
-    env?: NodeJS.ProcessEnv;
-    packed?: ReturnType<typeof packOfflinePackage>;
-  } = {};
+// Adapt the archived offline fixture rather than fetch dependencies during tests.
+function productionDirectories(): readonly string[] {
+  const manifest: PackageMetadata = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'));
+  const pending = Object.keys(manifest.dependencies ?? {}).map(name => ({ name, from: project }));
+  const directories = new Set<string>();
+  while (pending.length > 0) {
+    const dependency = pending.pop();
+    if (dependency === undefined) break;
+    const search = createRequire(join(dependency.from, 'package.json')).resolve.paths(dependency.name) ?? [];
+    const location = search.map(path => join(path, dependency.name)).find(path => existsSync(join(path, 'package.json')));
+    if (location === undefined) throw new Error('Cannot locate production dependency metadata');
+    const directory = realpathSync(location);
+    if (directories.has(directory)) continue;
+    directories.add(directory);
+    const metadata: PackageMetadata = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
+    for (const name of Object.keys(metadata.dependencies ?? {})) pending.push({ name, from: directory });
+  }
+  return [...directories];
+}
 
-  // Compiler/archive work is fixture preparation, not installed-runtime latency.
+describe('package distribution', () => {
+  let root: string;
+  let staged: string;
+  let env: NodeJS.ProcessEnv;
+  let archive: PackedPackage;
+  let installed: string;
+
   beforeAll(async () => {
-    started = performance.now();
-    const root = state.root = await mkdtemp(join(tmpdir(), 'redline-package-test-'));
-    state.fixture = await createBundleFixture();
-    const env = { PATH: process.env.PATH, HOME: root, SystemRoot: process.env.SystemRoot,
-      TEMP: root, TMP: root, TMPDIR: root, npm_config_cache: join(root, 'cache'), npm_config_userconfig: join(root, 'absent-npmrc'),
-      npm_config_registry: 'https://registry.npmjs.org', npm_config_offline: 'true',
-      XDG_CONFIG_HOME: join(root, 'config'), XDG_STATE_HOME: join(root, 'state'),
+    root = await mkdtemp(join(tmpdir(), 'redline-package-'));
+    staged = join(root, 'package');
+    await mkdir(staged);
+    env = {
+      PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: root,
+      TEMP: root, TMP: root, TMPDIR: root,
+      npm_config_cache: join(root, 'cache'), npm_config_userconfig: join(root, 'absent-npmrc'),
+      npm_config_offline: 'true', npm_config_audit: 'false', npm_config_fund: 'false',
     };
-    state.env = env;
-    // Stage and compile only in a temporary directory; tests never generate checkout files.
-    const staged = join(root, 'package'); await mkdir(staged);
-    for (const name of ['package.json', 'LICENSE', 'bin', 'src', 'prompts', 'schemas']) {
+    for (const name of ['package.json', 'README.md', 'LICENSE', 'bin', 'src']) {
       await cp(join(project, name), join(staged, name), { recursive: true });
     }
-    await mkdir(join(staged, 'docs'));
-    for (const name of ['local-cli.md', 'portable-architecture.md', 'docker-workers.md', 'stdio-protocol.md']) {
-      await cp(join(project, 'docs', name), join(staged, 'docs', name));
+    // Exercise the actual package allowlist with historical content present.
+    for (const path of ['src.pre-v4', 'archive/pre-v4', 'test', '.agents']) {
+      await mkdir(join(staged, path), { recursive: true });
+      await writeFile(join(staged, path, 'must-not-ship.txt'), 'historical or development content\n');
     }
-    completed('staged');
     execaSync(process.execPath, [join(project, 'scripts/build.js'), join(staged, 'dist')], {
-      extendEnv: false,
-      stripFinalNewline: false,
-      cwd: project,
-      env,
-      encoding: 'utf8',
-      maxBuffer: 1024 * 1024,
+      cwd: project, env, extendEnv: false, maxBuffer: 1024 * 1024,
     });
-    completed('compiled');
-    const packed = packOfflinePackage(project, staged, root, env);
-    completed('packed');
-    const archive = packed.find(entry => entry.name === '@dragoscirjan/redline');
-    if (archive === undefined) throw new Error('Redline package archive is missing');
-    const paths = archive.files.map((entry) => entry.path);
-    expect(paths).toContain('prompts/v12/core-policy.md');
-    expect(paths).toContain('bin/redline-analysis.mjs');
-    expect(paths).toContain('src/harness-executor/analysis-server.ts');
-    expect(paths).toContain('bin/redline.mjs');
-    expect(paths.some(path => /^bin\/.*\.(?:sh|ps1|cmd)$/u.test(path))).toBe(false);
-    for (const entry of ['local/cli.js', 'review/cli.js', 'rpc/main.js', 'harness-executor/cgc-grammars.js']) expect(paths).toContain(`dist/${entry}`);
-    expect(paths).toContain('src/rpc/main.ts');
-    expect(paths).toContain('schemas/rpc/v1/protocol.schema.json');
-    expect(paths).toContain('docs/stdio-protocol.md');
-    expect(paths).toContain('src/harness-executor/cgc-grammars.ts');
-    expect(paths.some(path => /^(?:src|dist)\/code-index\//u.test(path))).toBe(false);
-    expect(paths.some((path) => /^(?:test|benchmark|src\.old|node_modules|\.agents|\.github|scripts)\//u.test(path))).toBe(false);
-    state.packed = packed;
+    const packed: readonly PackedPackage[] = JSON.parse(execaSync(process.execPath,
+      npmArguments(['pack', staged, ...productionDirectories(), '--ignore-scripts', '--json', '--pack-destination', root]), {
+        cwd: root, env, extendEnv: false, maxBuffer: 8 * 1024 * 1024,
+      }).stdout);
+    const candidate = packed.find(entry => entry.name === '@dragoscirjan/redline');
+    if (candidate === undefined) throw new Error('Redline package archive is missing');
+    archive = candidate;
+    installed = join(root, 'installed');
+    await mkdir(installed);
+    execaSync(process.execPath, npmArguments([
+      'install', '--prefix', installed, '--offline', '--ignore-scripts', '--no-audit', '--no-fund',
+      '--package-lock=false', ...packed.map(entry => join(root, entry.filename)),
+    ]), { cwd: installed, env, extendEnv: false, maxBuffer: 1024 * 1024 });
   }, 60_000);
 
   afterAll(async () => {
-    completed('cleanup-started');
-    try { await state.fixture?.cleanup(); }
-    finally { if (state.root !== undefined) await rm(state.root, { recursive: true, force: true }); }
-    completed('cleanup-finished');
-  }, 60_000);
+    if (root !== undefined) await rm(root, { recursive: true, force: true });
+  });
 
-  it('installs offline and verifies both CLIs and RPC', async () => {
-    onTestFailed(() => console.error('Offline package completed phases in ms', JSON.stringify(phases)));
-    const { root, fixture, env, packed } = state;
-    if (root === undefined || fixture === undefined || env === undefined || packed === undefined) throw new Error('Package fixture is unavailable');
-    const installation = join(root, 'installation'); await mkdir(installation);
-    // Install the package and its complete closure in one offline transaction.
-    execaSync(process.execPath, npmArguments(['install', '--prefix', installation, '--ignore-scripts', '--offline', '--no-audit', '--no-fund', '--package-lock=false', ...packed.map(entry => join(root, entry.filename))]), {
-      extendEnv: false,
-      stripFinalNewline: false,
-      env,
-      encoding: 'utf8',
-      maxBuffer: 1024 * 1024,
+  it('ships the compiled Effect boundary without requiring a checkout build', () => {
+    expect(archive.files.map(entry => entry.path)).toContain('dist/application/review.js');
+  });
+
+  it('ships Git capture and its source dependencies for both runtime paths', () => {
+    expect(archive.files.map(entry => entry.path)).toEqual(expect.arrayContaining([
+      'dist/revision-source/git.js', 'dist/context-bundle.js', 'dist/review-eligibility.js',
+      'src/revision-source/git.ts', 'src/revision-source/process.ts', 'src/revision-source/types.ts',
+      'src/context-bundle.ts', 'src/review-eligibility.ts',
+    ]));
+  });
+
+  it('ships each approved architecture module for both runtime paths', () => {
+    expect(archive.files.map(entry => entry.path)).toEqual(expect.arrayContaining(
+      architectureModules.flatMap(module => [`dist/${module}.js`, `src/${module}.ts`]),
+    ));
+  });
+
+  it.each(['node', 'bun'])('imports all installed architecture prototypes safely using %s', runtime => {
+    const directory = runtime === 'node' ? 'dist' : 'src';
+    const extension = runtime === 'node' ? '.js' : '.ts';
+    const paths = architectureModules.map(module => './node_modules/@dragoscirjan/redline/' + directory + '/' + module + extension);
+    const script = `
+      for (const path of ${JSON.stringify(paths)}) await import(path);
+      console.log('architecture-imports-ready');
+    `;
+    const result = execaSync(runtime, ['--input-type=module', '-e', script], {
+      cwd: installed, env, extendEnv: false, maxBuffer: 1024 * 1024,
     });
-    completed('package-installed');
-    const binary = join(installation, 'node_modules/@dragoscirjan/redline/bin/redline.mjs');
-    const legacy = join(dirname(binary), 'redline-review.mjs');
-    const reference = join(dirname(binary), '../docs/local-cli.md');
-    const protocolLink = /\[stdio JSON-RPC protocol\]\(([^)]+)\)/u.exec(await readFile(reference, 'utf8'))?.[1];
-    expect(protocolLink).toBe('./stdio-protocol.md');
-    if (protocolLink !== undefined) expect(await readFile(join(dirname(reference), protocolLink), 'utf8')).toContain('# Stdio JSON-RPC protocol');
-    const runtimeEnv = { ...env, REDLINE_ENV: runtime, ...(runtime === 'node' ? { NODE_OPTIONS: '--no-strip-types' } : {}) };
-    const run = (args: string[], cwd = root) => execaSync(process.execPath, [binary, ...args], {
-      extendEnv: false,
-      stripFinalNewline: false,
-      reject: false,
-      env: runtimeEnv,
-      cwd,
-      encoding: 'utf8',
-      maxBuffer: 1024 * 1024,
+    expect(result.stdout).toBe('architecture-imports-ready');
+  });
+
+  it('excludes historical and development content even when present during packing', () => {
+    expect(archive.files.filter(entry => /^(?:src\.pre-v4|archive|test|node_modules|\.agents)\//u.test(entry.path))).toEqual([]);
+  });
+
+  it.each(['node', 'bun'])('reports honest installed-package status using %s', runtime => {
+    const entry = join(installed, 'node_modules/@dragoscirjan/redline/bin/redline.mjs');
+    const result = execaSync(process.execPath, [entry, 'status', '--json'], {
+      cwd: installed, env: { ...env, REDLINE_ENV: runtime }, extendEnv: false, maxBuffer: 1024 * 1024,
     });
-    const help = run(['--help']); expect(help.exitCode, help.stderr).toBe(0); expect(help.stdout).toContain('--worktree');
-    const shimHelp = execaSync(process.execPath, npmArguments(['exec', '--prefix', installation, '--offline', '--', 'redline', '--help']), {
-      extendEnv: false,
-      stripFinalNewline: false,
-      reject: false,
-      env: runtimeEnv,
-      cwd: root,
-      encoding: 'utf8',
-      maxBuffer: 1024 * 1024,
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      phase: 'scaffold', review: 'not-implemented', modelRuntime: 'not-implemented',
+      mcp: 'not-implemented', publication: 'not-implemented', docker: 'scaffold-only',
     });
-    expect(shimHelp.exitCode, shimHelp.stderr).toBe(0); expect(shimHelp.stdout).toContain('--worktree');
-    const version = JSON.parse(await readFile(join(project, 'package.json'), 'utf8')).version;
-    expect(run(['--version']).stdout.trim()).toBe(`redline ${version}`);
-    expect(run(['review', '--vcs', 'jj']).exitCode).toBe(4);
-    const repository = join(root, 'repo'); await mkdir(repository);
-    const git = (...args: string[]) => execaSync('git', ['-C', repository, '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args], {
-      extendEnv: false,
-      stripFinalNewline: false,
-      encoding: 'utf8',
-      env: { ...env, GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
-      maxBuffer: 1024 * 1024,
-    }).stdout.trim();
-    git('init', '--quiet', '-b', 'main'); git('config', 'core.autocrlf', 'false'); git('config', 'user.name', 'test'); git('config', 'user.email', 'test@localhost');
-    await writeFile(join(repository, 'example.ts'), 'old\n');
-    await writeFile(join(repository, 'caller.ts'), 'export const contract = "CALLER_SENTINEL";\n'); git('add', '.'); git('commit', '--quiet', '-m', 'base');
+  });
+
+  it.each(['node', 'bun'])('loads the installed review prototype with %s and rejects its unimplemented body', runtime => {
+    const source = runtime === 'node' ? 'dist/application/review.js' : 'src/application/review.ts';
+    const script = `
+      import { Effect } from 'effect';
+      import { ReviewApplication } from ${JSON.stringify('./node_modules/@dragoscirjan/redline/' + source)};
+      const error = await Effect.runPromise(Effect.gen(function* () {
+        const application = yield* ReviewApplication;
+        return yield* application.review({
+          repository: '/unused/repository', base: 'base',
+          target: { kind: 'revision', head: 'head', comparison: 'direct' },
+        });
+      }).pipe(Effect.provide(ReviewApplication.layer), Effect.flip));
+      console.log(error.message);
+    `;
+    const result = execaSync(runtime, ['--input-type=module', '-e', script], {
+      cwd: installed, env, extendEnv: false, maxBuffer: 1024 * 1024,
+    });
+    expect(result.stdout).toContain('Not implemented');
+  });
+
+  it.each(['node', 'bun'])('captures a real Git change using the offline-installed %s module', async runtime => {
+    const repository = join(root, 'repository-' + runtime);
+    await mkdir(repository);
+    const gitEnv = {
+      ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+      GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@localhost',
+      GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@localhost',
+    };
+    const git = (...args: string[]): string => execaSync('git', [
+      '-C', repository, '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...args,
+    ], { env: gitEnv, extendEnv: false, maxBuffer: 1024 * 1024 }).stdout;
+    git('init', '--quiet', '--template=');
+    await writeFile(join(repository, 'example.ts'), 'before\n');
+    git('add', '.'); git('commit', '--quiet', '-m', 'base');
     const base = git('rev-parse', 'HEAD');
-    await writeFile(join(repository, 'example.ts'), 'new\n'); git('commit', '--quiet', '-am', 'head');
-    const revisions = run(['review', '--harness', 'echo', '--indexing', 'disabled', '--base', base, '--head', 'HEAD', '--max-output-tokens', '32768'], repository);
-    expect(revisions.exitCode, revisions.stderr).toBe(0); expect(revisions.stdout).toContain('Artifacts:');
-    expect(revisions.stdout).toContain('Output budget: 32768 tokens per model call');
-    const artifact = join(root, 'package-context.json');
-    await writeFile(artifact, JSON.stringify({ version: 2, repository: 'local/package', revision: git('rev-parse', 'HEAD'), baseRevision: base,
-      provider: { id: 'cgc', version: 'fixture' }, status: 'complete',
-      files: [{ changedPath: 'example.ts', status: 'complete', related: [{ path: 'caller.ts', startLine: 1, endLine: 1, reason: 'recorded caller' }] }],
-      diagnostics: [], timings: { installationMs: 0, restoreMs: 0, validationMs: 0, indexMs: 0, queryMs: 0, saveMs: null } }));
-    const importedArgs = ['review', '--harness', 'echo', '--base', base, '--head', 'HEAD', '--indexing', 'required',
-      '--code-context', artifact, '--code-context-repository', 'local/package'];
-    const indexed = run(importedArgs, repository);
-    expect(indexed.exitCode, indexed.stderr).toBe(0);
-    expect(indexed.stdout).toMatch(/Indexed context:\s+complete/u);
-    expect(indexed.stdout).toMatch(/Related source:\s+1 file with context; 1 related span/u);
-    const importedAgain = run(importedArgs, repository);
-    expect(importedAgain.exitCode, importedAgain.stderr).toBe(0);
-    expect(importedAgain.stdout).toMatch(/Related source:\s+1 file with context; 1 related span/u);
-    expect(importedAgain.stderr).not.toContain('Base index: reused');
-    await writeFile(join(repository, 'example.ts'), 'working\n');
-    const working = run(['review', '--harness', 'echo', '--indexing', 'disabled'], repository);
-    expect(working.exitCode, working.stderr).toBe(0);
-    completed('cli-validated');
-    const corpus: { method: string; params: Record<string, unknown>; code: number }[] = JSON.parse(await readFile(new URL('./fixtures/rpc/conformance.json', import.meta.url), 'utf8'));
-    for (const once of [true, false]) {
-      const client = new RpcClient(binary, [...(once ? ['--once'] : []), '--harness', 'echo', '--indexing', 'disabled', '--reuse', 'disabled'], runtimeEnv, root);
+    await writeFile(join(repository, 'example.ts'), 'after\n');
+    git('add', '.'); git('commit', '--quiet', '-m', 'head');
+    const head = git('rev-parse', 'HEAD');
+    const source = runtime === 'node' ? 'dist/revision-source/git.js' : 'src/revision-source/git.ts';
+    const request = { repository, base, target: { kind: 'revision', head, comparison: 'direct' }, outputDirectory: join(root, 'capture-' + runtime) };
+    const script = `
+      import { readFile } from 'node:fs/promises';
+      import { join } from 'node:path';
+      import { GitRevisionSource } from ${JSON.stringify('./node_modules/@dragoscirjan/redline/' + source)};
+      const captured = await new GitRevisionSource(${JSON.stringify(request)}, process.env).capture(new AbortController().signal);
       try {
-        expect((await client.call('initialize', { protocolVersion: '1.0' })).protocolVersion).toBe('1.0');
-        for (const entry of corpus) await expect(client.call(entry.method, entry.params)).rejects.toMatchObject({ code: entry.code });
-        const job = await client.call('review.start', { repository, base, head: 'HEAD' });
-        expect((await client.wait(String(job.runId))).state).toBe('completed');
-        const result = await client.call('review.result', { runId: job.runId, section: 'files' });
-        expect(result.items).toMatchObject([{ path: 'example.ts', outcome: 'clean' }]);
-        await client.call('shutdown'); client.eof(); expect((await client.exit).code).toBe(0);
-      } finally { await client.close(); }
-    }
-    completed('rpc-validated');
-    const old = execaSync(process.execPath, [legacy], {
-      extendEnv: false,
-      stripFinalNewline: false,
-      reject: false,
-      env: { ...runtimeEnv, ...cleanReviewEnvironment(fixture, 'echo') },
-      cwd: root,
-      encoding: 'utf8',
-      maxBuffer: 1024 * 1024,
+        const manifest = JSON.parse(await readFile(join(captured.reviewDirectory, 'manifest.json'), 'utf8'));
+        const source = await readFile(join(captured.sourceDirectory, 'example.ts'), 'utf8');
+        console.log(JSON.stringify({ source, base: manifest.base, head: manifest.head }));
+      } finally { await captured.dispose(); }
+    `;
+    const result = execaSync(runtime, ['--input-type=module', '-e', script], {
+      cwd: installed, env, extendEnv: false, maxBuffer: 1024 * 1024,
     });
-    expect(old.exitCode, old.stderr).toBe(0); expect(JSON.parse(old.stdout).harness).toBe('echo');
-    const legacyShim = execaSync(process.execPath, npmArguments(['exec', '--prefix', installation, '--offline', '--', 'redline-review', '--validate-only']), {
-      extendEnv: false,
-      stripFinalNewline: false,
-      reject: false,
-      env: { ...runtimeEnv, ...cleanReviewEnvironment(fixture, 'echo') },
-      cwd: root,
-      encoding: 'utf8',
-      maxBuffer: 1024 * 1024,
+    expect(JSON.parse(result.stdout)).toEqual({ source: 'after\n', base, head });
+  });
+
+  it.each([
+    ['node', 'redline.mjs', 'review'], ['node', 'redline.mjs', 'rpc'], ['node', 'redline-review.mjs'],
+    ['bun', 'redline.mjs', 'review'], ['bun', 'redline.mjs', 'rpc'], ['bun', 'redline-review.mjs'],
+  ])('rejects installed %s %s %s without a review result', (runtime, entry, command?: string) => {
+    const binary = join(installed, 'node_modules/@dragoscirjan/redline/bin', entry);
+    const result = execaSync(process.execPath, [binary, ...(command === undefined ? [] : [command])], {
+      cwd: installed, env: { ...env, REDLINE_ENV: runtime }, extendEnv: false,
+      reject: false, maxBuffer: 1024 * 1024,
     });
-    expect(legacyShim.exitCode, legacyShim.stderr).toBe(0); expect(JSON.parse(legacyShim.stdout).mode).toBe('review');
-    const installed = JSON.parse(await readFile(join(installation, 'node_modules/@dragoscirjan/redline/package.json'), 'utf8'));
-    expect(installed.dependencies).toEqual({ commander: expect.any(String), execa: expect.any(String) });
-    expect(installed.scripts.install).toBeUndefined(); expect(installed.scripts.postinstall).toBeUndefined();
-    completed('legacy-cli-validated');
-  }, 60_000);
+    expect({ exitCode: result.exitCode, stdout: result.stdout, unavailable: result.stderr.includes('execution is not implemented') })
+      .toEqual({ exitCode: 2, stdout: '', unavailable: true });
+  });
 });

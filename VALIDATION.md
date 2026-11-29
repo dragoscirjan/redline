@@ -22,8 +22,8 @@ mise run validate
 It stops on the first failure and runs, in order:
 
 1. `mise run typecheck`: TypeScript without emission.
-2. `mise run test`: vitest and bats against TypeScript source; no-emit checks
-   and the source-runtime matrix enforce Node/Bun compatibility.
+2. `mise run test`: active Vitest/Bats tests for Git capture, unavailable
+   review/RPC behavior, installed Node/Bun packages, and delivery boundaries.
 3. `mise run docs`: VitePress build.
 
 For every change, review the complete diff/status, preserve unrelated work,
@@ -36,10 +36,15 @@ and command rules. Check affected relative links, navigation, headings, and exam
 against source. Walk changed instructions from their stated start and report missing
 prerequisites/steps. Execute examples only when authorized and safe.
 
-`.github/workflows/ci.yml` separately configures deterministic benchmark evidence,
-actionlint, the harness matrix, local-CLI platform jobs, and Node/Bun source-runtime
-jobs. Configuration is not execution evidence or proof of direct-runtime delivery;
-do not conflate CI with the local gate.
+`.github/workflows/ci.yml` runs scaffold validation and builds on a GitHub-hosted
+runner with read-only repository permissions and no publication credentials.
+It does not enable production reviews, harness benchmarks, or release/docs
+publication. Configuration is not execution evidence or proof of runtime delivery.
+
+Active archive tests verify recorded snapshots and approved retained-file
+exceptions without executing archived code. Static Docker tests check the
+build-context allowlist and scaffold delivery definition, not image behavior
+or isolation. Docker build/run checks require their separate approval.
 
 ## Instruction changes
 

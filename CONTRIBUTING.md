@@ -63,11 +63,12 @@ for the affected languages and extensions.
 
 ### Status and design boundaries
 
-The checkout still contains the preceding harness-based runtime in `src/`:
-local Git capture, CLI, stdio RPC, Docker definitions, validated artifacts,
-and GitHub publication. This describes status, not a design source or proof
-of direct-runtime delivery. Replacement, evaluation, cutover, and retirement
-each require acceptance evidence and explicit owner authorization.
+The active checkout is an Initiative 4.0 scaffold. Help/status and bounded
+immutable Git capture work; model/MCP execution, review validation, RPC, and
+publication remain unimplemented. The preceding runtime is parked under
+`src.pre-v4/` and `archive/pre-v4/`, not an active fallback or proof of delivery.
+Replacement, evaluation, cutover, and retirement each require acceptance
+evidence and explicit owner authorization.
 
 Forgejo/Gitea, GitLab, Bitbucket Cloud, Azure DevOps, Neovim/LazyVim,
 VS Code/VSCodium, Zed, and IntelliJ remain planned, not delivered.
@@ -198,18 +199,21 @@ Use the branch/location rules in `AGENTS.md`, Conventional Commits, and
 relevant docs, changed-behavior tests, documentation assessment, check results,
 unsupported behavior, and gaps. Follow `AGENTS.md` for merge/publication authority.
 
-Publish a start notification into the managed summary before review; replace
-it with completion or failure. Action notification/completion steps use separate,
+When publication is restored under its separate approval, publish a start
+notification into the managed summary before review; replace it with completion
+or failure. Action notification/completion steps use separate,
 fresh tokens; review runs token-free. Start-notification failure must not abort
 review; artifacts remain guaranteed output.
 
-The npm version comes from `package.json`; follow Changesets/main-CI release
-procedures in `docs/local-cli.md#release-operations`. Keep npm, Docker, and
-Action versioning distinct; procedures/local checks grant no release authority.
+The npm version comes from `package.json`. Historical release procedures are
+in `archive/pre-v4/docs/local-cli.md#release-operations`; publication remains
+parked. Keep the version unchanged without owner approval. Keep npm, Docker,
+and Action versioning distinct; procedures/local checks grant no release authority.
 
 Published `vMAJOR.MINOR.PATCH` Action tags are immutable and consumers pin the
 full version. Move `vMAJOR` only through the Wiki's guarded manual Release
 operations flow and trusted-releaser tag rules. Release tags must contain the exact
-reviewed TypeScript source; emitted `dist/**/*.js` is not part of the runtime contract.
+reviewed TypeScript source. The scaffold package also includes compiled
+`dist/**/*.js` for Node and `src/**/*.ts` for Bun. This does not authorize release.
 Legacy runner images are references. Build and publish the Redline image to GHCR only after
 successful npm publication, using that package version; Action tags stay separate.

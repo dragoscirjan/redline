@@ -1,49 +1,61 @@
----
-layout: home
-title: Redline
-description: AI code reviews for local Git changes and GitHub pull requests.
-hero:
-  name: Redline
-  text: AI code reviews for your Git changes
-  tagline: Review local work or automate pull request reviews with Pi or OpenCode and your choice of model. Read findings in the terminal and keep JSON and Markdown reports.
-  actions:
-    - theme: brand
-      text: Get started
-      link: /get-started/
-    - theme: alt
-      text: Set up GitHub Actions
-      link: /get-started/github-actions
----
+# Check the local implementation
 
-## Quick start
+This guide is for developers working on Initiative 4.0. Git capture is implemented through a module API; the complete review engine is not. This page describes the local command, not the previously published package.
 
-[Install Redline](/get-started/) and [connect Pi or OpenCode to a model](/get-started/configuration). Then run this from a Git repository with a commit and tracked changes. Model reviews send captured source to your selected provider and can incur charges.
+## Prerequisites
+
+Use an approved isolated worktree with the pinned Node, Bun and pnpm tools and locked dependencies already installed. Follow the repository's `CONTRIBUTING.md` for setup and approval requirements. No model credentials or network services are needed for these checks.
+
+## Build and inspect status
+
+From the worktree root, build the Node distribution:
 
 ```sh
-redline review --indexing disabled
+mise run build
 ```
 
-Read findings and coverage in the terminal, then open `reviews/review.md` in the output directory printed by Redline. `--indexing disabled` keeps the first run independent of optional indexer setup.
-
-## Next steps {#what-do-you-want-to-do}
-
-- [Review staged changes, branches or commits](/commands).
-- [Run with Docker](/docker-workers) using the bundled runtimes and harnesses.
-- [Understand findings and saved reports](/results).
-- [Fix a setup or review failure](/troubleshooting).
-
-## What Redline does
-
-Redline captures your change, reviews eligible files and checks findings against the diff. It does not execute the reviewed code or apply changes. Review suggestions before acting on them.
-
-For planned integrations and upcoming work, see the [roadmap](/roadmap).
-
-## No-key setup check {#the-shortest-safe-trial}
-
-Prefer to check setup before connecting a model? After [installation](/get-started/), run:
+The build generates compiled files in `dist/`. Then inspect the local command:
 
 ```sh
-redline review --harness echo --indexing disabled
+mise exec -- node bin/redline.mjs --help
+mise exec -- node bin/redline.mjs status --json
 ```
 
-`echo` makes no model request and always returns a clean answer. It checks the workflow, not code quality. The [first-review guide](/get-started/first-review#_3-run-the-safe-review) includes a disposable example.
+Help identifies review execution as unavailable. The JSON status includes `phase: "scaffold"`, `review: "not-implemented"`, and `publication: "not-implemented"`.
+
+To use Bun's TypeScript path through the same launcher:
+
+```sh
+mise exec -- env REDLINE_ENV=bun node bin/redline.mjs status --json
+```
+
+Bun reports the same scaffold capabilities. Neither status command contacts a model, discovers MCP tools, reads review inputs or creates review artifacts. For the working revision-source adapter, see [Git capture](./capture.md).
+
+## Recognize unavailable operations
+
+```sh
+mise exec -- node bin/redline.mjs review
+mise exec -- node bin/redline.mjs rpc
+```
+
+Each command prints an unavailable diagnostic and exits with code `2`. This is intentional. There is no hidden fallback to the historical implementation and no clean-review result. The `redline-review` executable also rejects review execution.
+
+The disconnected Effect application prototype declares `review(request)` and a normal dependency layer. Its body fails with `Not implemented` until review execution is implemented. This placeholder is not a domain error contract. The proposed structure is described in the [architecture guide](./architecture.md).
+
+## Validate a change
+
+```sh
+mise run validate
+```
+
+The gate runs type checking, active Vitest/Bats tests and this site's build. Package tests stage and compile files in temporary directories, pack production dependencies locally, and install with network access disabled and scripts ignored. They check Node and Bun, including real installed-module Git capture, the unfinished review method and archive exclusion. Capture integration tests also exercise immutable snapshots, bounds, trusted-base eligibility, cancellation and cleanup.
+
+The suite also verifies the archive manifest and its approved exceptions, Docker context/image definitions, and the scaffold-only CI definition. See [archive identities and delivery checks](./architecture.md#archive-identities-and-exceptions). These are static checks, not a Docker smoke test or evidence that GitHub Actions has run.
+
+Historical tests are not part of the active suite. Passing these checks is not proof of review correctness or live model support.
+
+## Recover from setup failures
+
+If the launcher reports a missing compiled entrypoint, run `mise run build` before using Node. If a pinned tool or dependency is missing, follow the contribution setup procedure; do not switch package managers or bypass the dependency policy.
+
+For architecture and the next implementation boundaries, read [what remains unfinished](./architecture.md#unfinished-bodies).

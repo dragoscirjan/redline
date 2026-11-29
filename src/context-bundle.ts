@@ -1,21 +1,8 @@
-#!/usr/bin/env node
-/** Builds the deterministic, untrusted-data-only pull request review bundle. */
-
-import { execa } from 'execa';
-import { constants, createWriteStream } from 'node:fs';
-import {
-  mkdir,
-  open,
-  readFile,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import type { Writable } from 'node:stream';
-import { finished } from 'node:stream/promises';
+/** Deterministic context bundle builder. Git execution belongs to the revision adapter. */
+import { constants } from 'node:fs';
+import { mkdir, open, readFile, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { TextDecoder } from 'node:util';
-import { pathToFileURL } from 'node:url';
 import {
   DEFAULT_REVIEW_ELIGIBILITY_PATH,
   MAX_REVIEW_ELIGIBILITY_BYTES,
@@ -26,8 +13,7 @@ import {
   type ReviewEligibilityPolicyMetadata,
 } from './review-eligibility.ts';
 
-const MAX_CAPTURE_BYTES = 1024 * 1024;
-const MAX_DIAGNOSTIC_BYTES = 64 * 1024;
+export const MAX_CAPTURE_FILES = 20_000;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
 const LOCK_FILES = new Set([
@@ -43,7 +29,6 @@ export interface BundleArguments {
   readonly base: string;
   readonly head: string;
   readonly output: string;
-  readonly sourceDirectory: string | null;
   readonly eligibilityPolicyFile: string | null;
   /** Trusted adapter-only override, never repository- or model-selected.
    * Unstaged comparisons use an index baseline but trust the resolved committed policy. */
@@ -63,183 +48,6 @@ interface ManifestFile {
   readonly baseFile: string | null;
   readonly reviewed: boolean;
   readonly exclusionReason: string | null;
-}
-
-class UsageError extends Error {}
-
-function usage(program: string): string {
-  return `Usage: ${program} --base <commit> --head <commit> --output <review-dir> [--source <source-dir>] [--eligibility-policy-file <trusted-json-file>]`;
-}
-
-function parseArguments(values: readonly string[], program: string): BundleArguments {
-  let base = '';
-  let head = '';
-  let output = '';
-  let sourceDirectory: string | null = null;
-  let eligibilityPolicyFile: string | null = null;
-  for (let index = 0; index < values.length;) {
-    const key = values[index];
-    const value = values[index + 1];
-    if (value === undefined) throw new UsageError(usage(program));
-    if (key === '--base') base = value;
-    else if (key === '--head') head = value;
-    else if (key === '--output') output = value;
-    else if (key === '--source') sourceDirectory = value;
-    else if (key === '--eligibility-policy-file') eligibilityPolicyFile = value;
-    else throw new UsageError(usage(program));
-    index += 2;
-  }
-  if (base.length === 0 || head.length === 0 || output.length === 0) {
-    throw new UsageError(usage(program));
-  }
-  return { base, head, output, sourceDirectory, eligibilityPolicyFile };
-}
-
-function appendBounded(chunks: Buffer[], chunk: Buffer, state: { bytes: number }, maximum: number): void {
-  state.bytes += chunk.length;
-  if (state.bytes > maximum) throw new Error('subprocess output exceeded its byte limit');
-  chunks.push(chunk);
-}
-
-/** Capture bounded bytes or stream stdout with backpressure; overflow and sink errors terminate the child. */
-async function waitForProcess(
-  command: string,
-  args: readonly string[],
-  options: { readonly cwd?: string; readonly stdout?: Writable } = {},
-): Promise<{ readonly status: number; readonly stdout: Buffer; readonly stderr: string }> {
-  const child = execa(command, [...args], {
-    reject: false, buffer: false, preferLocal: false, shell: false, verbose: 'none',
-    ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const stdoutChunks: Buffer[] = [];
-  const stderrChunks: Buffer[] = [];
-  const stdoutState = { bytes: 0 };
-  const stderrState = { bytes: 0 };
-  let overflow: Error | undefined;
-  let outputError: Error | undefined;
-  options.stdout?.once('error', (error: Error) => {
-    outputError = error;
-    child.kill('SIGKILL');
-  });
-  child.stdout.on('data', (value: Buffer) => {
-    if (overflow !== undefined) return;
-    try {
-      if (options.stdout === undefined) appendBounded(stdoutChunks, value, stdoutState, MAX_CAPTURE_BYTES);
-      else if (!options.stdout.write(value)) child.stdout.pause();
-    } catch (error) {
-      overflow = error instanceof Error ? error : new Error(String(error));
-      child.kill('SIGKILL');
-    }
-  });
-  if (options.stdout !== undefined) {
-    options.stdout.on('drain', () => child.stdout.resume());
-  }
-  child.stderr.on('data', (value: Buffer) => {
-    if (overflow !== undefined) return;
-    try {
-      appendBounded(stderrChunks, value, stderrState, MAX_DIAGNOSTIC_BYTES);
-    } catch (error) {
-      overflow = error instanceof Error ? error : new Error(String(error));
-      child.kill('SIGKILL');
-    }
-  });
-  const result = await child;
-  if (result.signal !== undefined) throw new Error(`${command} terminated by ${result.signal}`);
-  if (result.exitCode === undefined) throw new Error(`${command} failed to start`);
-  const status = result.exitCode;
-  if (overflow !== undefined) throw overflow;
-  if (outputError !== undefined) throw outputError;
-  return {
-    status,
-    stdout: Buffer.concat(stdoutChunks),
-    stderr: Buffer.concat(stderrChunks).toString('utf8').trim(),
-  };
-}
-
-async function run(
-  command: string,
-  args: readonly string[],
-  options: { readonly cwd?: string } = {},
-): Promise<Buffer> {
-  const result = await waitForProcess(command, args, options);
-  if (result.status !== 0) {
-    throw new Error(`${command} ${args[0] ?? ''} failed with exit code ${result.status}${
-      result.stderr.length === 0 ? '' : `: ${result.stderr}`}`);
-  }
-  return result.stdout;
-}
-
-async function runToFile(
-  command: string,
-  args: readonly string[],
-  destination: string,
-  allowFailure = false,
-): Promise<boolean> {
-  await mkdir(dirname(destination), { recursive: true });
-  const output = createWriteStream(destination, { flags: 'w' });
-  try {
-    const result = await waitForProcess(command, args, { stdout: output });
-    output.end();
-    await finished(output);
-    if (result.status !== 0 && !allowFailure) {
-      throw new Error(`${command} ${args[0] ?? ''} failed with exit code ${result.status}${
-        result.stderr.length === 0 ? '' : `: ${result.stderr}`}`);
-    }
-    return result.status === 0;
-  } catch (error) {
-    output.destroy();
-    throw error;
-  }
-}
-
-async function runGit(repo: string, args: readonly string[]): Promise<Buffer> {
-  return run('git', ['-C', repo, ...args]);
-}
-
-async function runGitToFile(
-  repo: string,
-  args: readonly string[],
-  destination: string,
-  allowFailure = false,
-): Promise<boolean> {
-  return runToFile('git', ['-C', repo, ...args], destination, allowFailure);
-}
-
-/** Extract captured Git data, never repository scripts; reject either pipeline failure or diagnostic overflow. */
-async function extractSource(repo: string, head: string, destination: string): Promise<void> {
-  await mkdir(destination, { recursive: true });
-  const archive = execa('git', ['-C', repo, 'archive', head], { stdio: ['ignore', 'pipe', 'pipe'], reject: false, buffer: false, preferLocal: false, shell: false, verbose: 'none' });
-  const extractor = execa('tar', ['-x', '-C', destination], { stdio: ['pipe', 'ignore', 'pipe'], reject: false, buffer: false, preferLocal: false, shell: false, verbose: 'none' });
-  archive.stdout.pipe(extractor.stdin);
-
-  /** Drain one archive process with a diagnostic cap and reject unsuccessful or signalled exits. */
-  const collect = async (child: typeof archive | typeof extractor, name: string): Promise<void> => {
-    if (child.stderr === null) throw new Error(`${name} has no diagnostic stream`);
-    const stderrChunks: Buffer[] = [];
-    const state = { bytes: 0 };
-    let overflow: Error | undefined;
-    child.stderr.on('data', (value: Buffer) => {
-      if (overflow !== undefined) return;
-      try {
-        appendBounded(stderrChunks, value, state, MAX_DIAGNOSTIC_BYTES);
-      } catch (error) {
-        overflow = error instanceof Error ? error : new Error(String(error));
-        child.kill('SIGKILL');
-      }
-    });
-    const result = await child;
-    if (result.signal !== undefined) throw new Error(`${name} terminated by ${result.signal}`);
-    if (result.exitCode === undefined) throw new Error(`${name} failed to start`);
-    const status = result.exitCode;
-    if (overflow !== undefined) throw overflow;
-    if (status !== 0) {
-      const diagnostic = Buffer.concat(stderrChunks).toString('utf8').trim();
-      throw new Error(`${name} failed with exit code ${status}${diagnostic.length === 0 ? '' : `: ${diagnostic}`}`);
-    }
-  };
-
-  await Promise.all([collect(archive, 'git archive'), collect(extractor, 'tar')]);
 }
 
 function splitNul(value: Buffer): Buffer[] {
@@ -393,6 +201,14 @@ async function buildManifest(
   policy: ReviewEligibilityPolicy | undefined,
 ): Promise<ManifestFile[]> {
   const nameStatus = splitNul(await readFile(join(output, 'raw/name-status.z')));
+  // Count changes, including deletions, before requesting any per-file artifacts.
+  let changedFiles = 0;
+  for (let index = 0; index < nameStatus.length;) {
+    const status = nameStatus[index++]!.toString('ascii');
+    index += status[0] === 'R' || status[0] === 'C' ? 2 : 1;
+    if (index > nameStatus.length) throw new Error('Truncated name-status record');
+    if (++changedFiles > MAX_CAPTURE_FILES) throw new Error('bundle exceeded its file count limit');
+  }
   const numstat = splitNul(await readFile(join(output, 'raw/numstat.z')));
   const files: ManifestFile[] = [];
   let nameIndex = 0;
@@ -441,11 +257,16 @@ async function buildManifest(
     const eligibility = reviewedFile(binary, [oldPath, newPath], policy);
     let baseFile: string | null = null;
     if (status === 'D' || status === 'R' || (eligibility.reviewed && status !== 'A')) {
-      baseFile = `base-files/${id}`;
-      const path = join(output, baseFile);
-      if (!await git.write(['show', `${base}:${oldPath}`], path, true)) {
-        await rm(path, { force: true });
-        baseFile = null;
+      const entry = UTF8.decode(await git.run(['ls-tree', '-z', base, '--', oldPath]));
+      const metadata = /^(100644|100755|120000|160000) (blob|commit) [0-9a-f]{40,64}\t([\s\S]+)\0$/u.exec(entry);
+      if (metadata === null || metadata[3] !== oldPath
+        || metadata[2] !== (metadata[1] === '160000' ? 'commit' : 'blob')) {
+        throw new Error('required base entry is missing or unsupported');
+      }
+      // Gitlinks are not source files; required blob read failures must propagate.
+      if (metadata[1] !== '160000') {
+        baseFile = `base-files/${id}`;
+        await git.write(['show', `${base}:${oldPath}`], join(output, baseFile));
       }
     }
 
@@ -470,18 +291,11 @@ async function buildManifest(
 
 export interface BundleGit {
   run(args: readonly string[]): Promise<Buffer>;
-  write(args: readonly string[], destination: string, allowFailure?: boolean): Promise<boolean>;
+  write(args: readonly string[], destination: string): Promise<void>;
 }
 
-/** The legacy CLI and local revision adapter share one deterministic bundle builder. */
-export async function buildBundle(args: BundleArguments, cwd: string, commands?: BundleGit): Promise<void> {
-  const repo = commands === undefined
-    ? UTF8.decode(await run('git', ['rev-parse', '--show-toplevel'], { cwd })).trim()
-    : cwd;
-  const git: BundleGit = commands ?? {
-    run: (values) => runGit(repo, values),
-    write: (values, destination, allowFailure) => runGitToFile(repo, values, destination, allowFailure),
-  };
+/** Build authoritative artifacts through the revision adapter's bounded Git commands. */
+export async function buildBundle(args: BundleArguments, git: BundleGit): Promise<void> {
   const base = UTF8.decode(await git.run(['rev-parse', '--verify', `${args.base}^{commit}`])).trim();
   const head = UTF8.decode(await git.run(['rev-parse', '--verify', `${args.head}^{commit}`])).trim();
   await git.run(['cat-file', '-e', `${base}^{commit}`]);
@@ -494,7 +308,6 @@ export async function buildBundle(args: BundleArguments, cwd: string, commands?:
     mkdir(join(args.output, 'commits'), { recursive: true }),
     mkdir(join(args.output, 'test-results'), { recursive: true }),
   ]);
-  if (args.sourceDirectory !== null) await extractSource(repo, head, args.sourceDirectory);
 
   await writeFile(join(args.output, 'revisions.txt'), `base=${base}\nhead=${head}\n`);
   await git.write(['diff', '--name-status', '-z', '--find-renames', base, head], join(args.output, 'raw/name-status.z'));
@@ -529,24 +342,3 @@ Head: ${head}
 manifest.json is the authoritative changed-file checklist. Each file has a numbered patch under diffs/. Reviewed non-added files have their base content under base-files/; deleted and renamed paths remain captured. Binary patches are stored as bytes and marked in the manifest. No pull request scripts or builds are run while preparing this bundle.
 `);
 }
-
-export async function main(
-  values: readonly string[] = process.argv.slice(2),
-  cwd = process.cwd(),
-  program = process.argv[1] ?? 'context-bundle',
-): Promise<number> {
-  try {
-    await buildBundle(parseArguments(values, program), cwd);
-    return 0;
-  } catch (error) {
-    if (error instanceof UsageError) {
-      process.stderr.write(`${error.message}\n`);
-      return 2;
-    }
-    process.stderr.write(`redline-context-bundle: ${error instanceof Error ? error.message : String(error)}\n`);
-    return 1;
-  }
-}
-
-const invokedDirectly = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
-if (invokedDirectly) process.exitCode = await main();

@@ -1,5 +1,7 @@
 # Architecture and implementation status
 
+The diagrams on this page describe source pinned to [commit `686ccc2`](https://github.com/dragoscirjan/redline/tree/686ccc2706629ca46685771ac0fbe07f8eb76ad7). They distinguish implemented behavior from unfinished collaboration contracts. The [capture lifecycle](./capture.md#capture-lifecycle) is explained beside its module API.
+
 [Issue #234](https://github.com/dragoscirjan/redline/issues/234) defines one shared review engine for local CLI, Docker, stdio RPC and later forge/editor integrations. The source now contains both working Git capture and the approved remaining architecture prototypes. These are different delivery states.
 
 ## Working behavior
@@ -7,6 +9,14 @@
 `src/revision-source/git.ts`, `src/context-bundle.ts` and `src/review-eligibility.ts` implement bounded immutable Git capture and deterministic context bundles. See [Git capture](./capture.md) for the API, artifacts, privacy requirements and tested limits.
 
 The CLI still supports help/status and rejects review/RPC execution. No prototype has been wired into those entrypoints. Docker remains the existing unfinished definition; production review/release workflows remain parked.
+
+![Working command and module entry paths. The CLI does not call capture; the capture module reads a repository and writes artifacts.](/diagrams/scaffold-overview.svg)
+
+[Open the full-size module diagram](/diagrams/scaffold-overview.svg).
+
+The two entry paths are separate. A command caller uses the Node/Bun CLI for help/status. A module caller constructs `GitRevisionSource` and calls `capture(signal)`; this is not a capture command or stable package export. The capture module groups `GitRevisionSource` and `buildBundle`. The Git adapter groups `GitCommand` and capture's `BundleGit` callbacks. Direct repository-file reads apply only when working-tree changes are selected, not for committed revisions.
+
+Capture does not execute reviewed code. This is not an operating-system sandbox guarantee.
 
 ## Intended composition
 
@@ -32,6 +42,23 @@ CLI / stdio RPC / shared editor client
 This is the proposed dependency structure, not an executed pipeline. `ReviewDependencies` has no publisher. `PublicationDependencies` has no model drivers or MCP client. Publication replay must not rerun models or infer findings from Markdown. These declarations express the boundary; they do not implement or prove authorization.
 
 Effect `4.1.5` remains the only added dependency. It is intended to own application lifecycle, scopes, expected operational failure, bounded concurrency, deadlines and shared retry accounting. SDKs should own transport and native protocol details. Pure validators, synthesis and formatters remain ordinary functions. Do not introduce a runtime per helper or a second SDK agent loop.
+
+### Declared review class relationships
+
+::: warning Declarations, not live calls
+All concrete review, model-conversation, tool-dispatch, and MCP methods shown below currently fail with `Not implemented`. The arrows describe fields and method parameters, not live calls.
+:::
+
+![Selected review class and interface relationships. Context interfaces name dependencies; concrete methods accept those contexts but are not implemented.](/diagrams/review-collaboration.svg)
+
+[Open the full-size class diagram](/diagrams/review-collaboration.svg).
+
+- Solid association arrows name a field on the source interface. For example, `ConversationContext.tools` has type `ToolDispatcher`.
+- Dashed dependency arrows identify a method's context parameter. They do not mean asynchronous execution.
+- The context objects declare selected drivers, captured source, permissions, and budgets. Their fields do not prove that permissions or shared budgets are enforced.
+- Only selected members are shown. Parameter types and the generic error/scope arguments of `Effect.Effect` are omitted for readability.
+
+The [composition factory](https://github.com/dragoscirjan/redline/blob/686ccc2706629ca46685771ac0fbe07f8eb76ad7/src/application/composition.ts#L18-L38) accepts `ReviewDependencies` and declares a `Layer<ReviewApplication>`, but currently throws. `ReviewApplication.review` is also unimplemented. These declarations do not wire the CLI to a working engine.
 
 ## Source map
 
@@ -91,6 +118,33 @@ The RPC prototype targets JSON-RPC 2.0, Content-Length stdio and protocol 1.0 on
 The project retains Vitest 3 and tests Effects directly. No `@effect/vitest`, SDK, editor toolchain, installer or framework was added. Builds discover active `src/**/*.ts`, not the parked source. Tests still discover only active `test/**/*.test.ts` and Bats files.
 
 A passing typecheck/import/failure test is not feature completion. Native model protocols, MCP compatibility, mixed-SDK execution, model/tool cleanup, actual privacy controls, editor behavior, live forge publication, Windows behavior and Docker execution remain unverified or unimplemented as documented for their slice.
+
+## Diagram sources and regeneration
+
+Editable Archify specifications are in `docs/diagrams/`. The site uses the exported SVGs in `docs/public/diagrams/`. Local interactive HTML, browser captures, and receipts stay in ignored `.archify/` directories. The SVGs retain Archify's embedded software notices; do not strip them or edit the generated SVG by hand.
+
+Before changing a specification, inspect its cited source. Keep its credential-free repository identity and committed revision accurate. Recheck the source ranges when changing the pin. Do not cite uncommitted code as evidence for a committed revision.
+
+For example, run this POSIX-shell sequence from the approved worktree with Node, Chromium, and the pinned Git commit already available locally. Do not install tools or fetch missing history implicitly:
+
+```sh
+skill=.agents/skills/archify
+spec=docs/diagrams/scaffold-overview.json
+output="$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).meta.output)' "$spec")" &&
+review=".archify/diagram-refresh-$(date +%Y%m%d-%H%M%S)" &&
+node "$skill/bin/archify.mjs" finalize architecture "$spec" "$output" \
+  --repo-root . --quality showcase --out-dir "$review" --json &&
+node "$skill/bin/export-svg.mjs" "$output" "$review/scaffold-overview.svg" auto &&
+node scripts/docs/normalize-diagram-svg.mjs "$review/scaffold-overview.svg"
+```
+
+The export cleanup removes trailing CSS whitespace and empty layout indentation only. It preserves complete metadata, software notices, titles, descriptions, and text blocks byte-for-byte. It adds no dependency or global formatting gate.
+
+A failed command is not a successful diagram. The chained commands stop before later export steps on failure. Review the new SVG at the documentation's reading size before replacing the matching public asset. Use the specification's `diagram_type` for the sequence or class diagram. Keep browser evidence in a fresh review directory after each changed candidate.
+
+Run `mise run validate` after updating the assets and links. Archify checks source references against the committed pin during generation. The normal test suite checks SVG accessibility and notices, explicit revision metadata, current source paths/ranges, and navigation. It does not run Archify, start a browser, or fetch historical commits in CI.
+
+A documentation build, browser check, and visual review are different evidence. None proves that an unfinished runtime works.
 
 ## Reuse and preservation
 

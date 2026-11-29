@@ -1,0 +1,348 @@
+{
+  "schema_version": 1,
+  "diagram_type": "class",
+  "meta": {
+    "title": "Declared review collaborations, not runtime calls",
+    "locale": "en",
+    "output": ".archify/class-review-collaboration-20261129-022925/review-collaboration.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "git@github.com:dragoscirjan/redline.git",
+      "revision": "686ccc2706629ca46685771ac0fbe07f8eb76ad7",
+      "link_mode": "local-only"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "typeW": 210,
+    "typeMaxW": 260,
+    "gapX": 130,
+    "gapY": 110
+  },
+  "types": [
+    {
+      "id": "engine",
+      "label": "ReviewEngine",
+      "kind": "class",
+      "sublabel": "Unimplemented methods",
+      "row": 0,
+      "col": 0,
+      "methods": [
+        {
+          "name": "reviewChange",
+          "parameters": "capture, context",
+          "returns": "Effect.Effect",
+          "visibility": "public"
+        },
+        {
+          "name": "reviewFile",
+          "parameters": "input, context",
+          "returns": "Effect.Effect",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/review/engine.ts",
+          "line": 23,
+          "end_line": 33
+        }
+      ]
+    },
+    {
+      "id": "engine_context",
+      "label": "ReviewEngineContext",
+      "kind": "interface",
+      "sublabel": "Selected dependency fields",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "conversation",
+          "visibility": "public"
+        },
+        {
+          "name": "conversationContext",
+          "visibility": "public"
+        },
+        {
+          "name": "budget",
+          "type": "RunBudget",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/review/engine.ts",
+          "line": 12,
+          "end_line": 21
+        }
+      ]
+    },
+    {
+      "id": "conversation",
+      "label": "ModelConversation",
+      "kind": "class",
+      "sublabel": "Unimplemented method",
+      "row": 1,
+      "col": 0,
+      "methods": [
+        {
+          "name": "run",
+          "parameters": "binding, request, context",
+          "returns": "Effect.Effect",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/model-runtime/conversation.ts",
+          "line": 13,
+          "end_line": 19
+        }
+      ]
+    },
+    {
+      "id": "driver",
+      "label": "ModelDriver",
+      "kind": "interface",
+      "sublabel": "Native-turn contract only",
+      "row": 2,
+      "col": 1,
+      "methods": [
+        {
+          "name": "generate",
+          "parameters": "binding, request",
+          "returns": "Effect.Effect",
+          "visibility": "public"
+        },
+        {
+          "name": "capabilities",
+          "parameters": "binding",
+          "returns": "Effect.Effect",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/model-runtime/types.ts",
+          "line": 3,
+          "end_line": 21
+        }
+      ]
+    },
+    {
+      "id": "conversation_context",
+      "label": "ConversationContext",
+      "kind": "interface",
+      "sublabel": "Explicit turn dependencies",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "driver",
+          "visibility": "public"
+        },
+        {
+          "name": "tools",
+          "visibility": "public"
+        },
+        {
+          "name": "toolContext",
+          "visibility": "public"
+        },
+        {
+          "name": "budget",
+          "type": "RunBudget",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/model-runtime/conversation.ts",
+          "line": 6,
+          "end_line": 11
+        }
+      ]
+    },
+    {
+      "id": "tools",
+      "label": "ToolDispatcher",
+      "kind": "class",
+      "sublabel": "Unimplemented method",
+      "row": 2,
+      "col": 0,
+      "methods": [
+        {
+          "name": "call",
+          "parameters": "request, context",
+          "returns": "Effect.Effect",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/mcp/tools.ts",
+          "line": 17,
+          "end_line": 23
+        }
+      ]
+    },
+    {
+      "id": "tool_context",
+      "label": "ToolExecutionContext",
+      "kind": "interface",
+      "sublabel": "Captured data and permissions",
+      "row": 3,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "capture",
+          "type": "CapturedRevision",
+          "visibility": "public"
+        },
+        {
+          "name": "profile",
+          "type": "ExecutionProfile",
+          "visibility": "public"
+        },
+        {
+          "name": "budget",
+          "type": "RunBudget",
+          "visibility": "public"
+        },
+        {
+          "name": "mcp",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/mcp/tools.ts",
+          "line": 10,
+          "end_line": 15
+        }
+      ]
+    },
+    {
+      "id": "mcp",
+      "label": "McpClient",
+      "kind": "class",
+      "sublabel": "Unimplemented methods",
+      "row": 3,
+      "col": 0,
+      "methods": [
+        {
+          "name": "connect",
+          "parameters": "configuration",
+          "returns": "Effect.Effect",
+          "visibility": "public"
+        },
+        {
+          "name": "listTools",
+          "parameters": "session",
+          "returns": "Effect.Effect",
+          "visibility": "public"
+        },
+        {
+          "name": "callTool",
+          "parameters": "session, call",
+          "returns": "Effect.Effect",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/mcp/client.ts",
+          "line": 3,
+          "end_line": 25
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "engine_accepts_context",
+      "from": "engine",
+      "to": "engine_context",
+      "kind": "dependency",
+      "label": "parameter"
+    },
+    {
+      "id": "engine_declares_conversation",
+      "from": "engine_context",
+      "to": "conversation",
+      "kind": "association",
+      "label": "conversation"
+    },
+    {
+      "id": "engine_declares_turn_context",
+      "from": "engine_context",
+      "to": "conversation_context",
+      "kind": "association",
+      "label": "conversationContext"
+    },
+    {
+      "id": "conversation_accepts_context",
+      "from": "conversation",
+      "to": "conversation_context",
+      "kind": "dependency",
+      "label": "parameter"
+    },
+    {
+      "id": "turn_selects_driver",
+      "from": "conversation_context",
+      "to": "driver",
+      "kind": "association",
+      "label": "driver"
+    },
+    {
+      "id": "turn_has_tools",
+      "from": "conversation_context",
+      "to": "tools",
+      "kind": "association",
+      "label": "tools"
+    },
+    {
+      "id": "turn_has_tool_context",
+      "from": "conversation_context",
+      "to": "tool_context",
+      "kind": "association",
+      "label": "toolContext"
+    },
+    {
+      "id": "tools_accept_context",
+      "from": "tools",
+      "to": "tool_context",
+      "kind": "dependency",
+      "label": "parameter"
+    },
+    {
+      "id": "context_has_mcp",
+      "from": "tool_context",
+      "to": "mcp",
+      "kind": "association",
+      "label": "mcp"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Read the arrows as type relationships",
+      "items": [
+        "Association labels name fields on the source interface.",
+        "Dependency arrows identify a method's context parameter, not an executed call.",
+        "Only selected members are shown. Effect generic/error/scope arguments and parameter types are omitted for readability."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Declared, not connected",
+      "items": [
+        "All shown concrete review/model/MCP methods currently fail with Not implemented.",
+        "Shared budget fields describe intended coordination, not proven budget enforcement.",
+        "ReviewApplication and createReviewLayer are also unfinished. No CLI-to-engine wiring or SDK compatibility is proved here."
+      ]
+    }
+  ]
+}

@@ -97,8 +97,25 @@ A passing typecheck/import/failure test is not feature completion. Native model 
 - Working capture was adapted from the archived Git adapter, Git-only process helpers, bundle builder and eligibility policy. Its implemented bodies are unchanged by the added prototypes.
 - The offline package fixture adapts the archived package/npm dependency helpers without registry access or checkout symlinks.
 - Existing CLI bodies, launchers, build script, capture tests, container definitions and test configuration are preserved by this architecture-only follow-up.
-- Archives and owner edits remain untouched. No active module imports them or uses them as a fallback.
-- Draft-local skills/protected instructions still need separately approved reconciliation. Current-main guidance was explicitly approved for this task; this scaffold does not change those rules.
+- No active module imports archived code or uses it as a fallback. The manifest records the two owner-approved archive exceptions described below.
+- Protected instructions are reconciled with current `main` under the owner's exact-diff approval. They distinguish the active scaffold from the future runtime and retain the security, validation, and publication gates.
+
+### Archive identities and exceptions
+
+`archive/pre-v4/manifest.json` records baseline commit `8986941ea0294b6da356ec6dd6aa43bfc047ad49`, snapshot paths, original checksums, and the active paths for documented reuse. Original snapshot hashes remain unchanged.
+
+Two approved exceptions explain differences from that baseline:
+
+- `archive/pre-v4/mise.toml` retains the owner's added `[task.build]` block and validation-array formatting. The manifest records both the baseline and retained SHA-256 hashes. This historical file is not active task configuration.
+- `archive/pre-v4/github/action.yaml.old` is removed to honor `main`'s deletion and the no-`.old` policy. The manifest retains its original checksum and records that no current file remains. Its contents are still available from the recorded Git baseline.
+
+`test/archive.test.ts` reads all recorded snapshots without executing archived code. It verifies retained bytes and reconstructs baseline checksums using only the declared exceptions. The reuse map points to the actual CLI and package tests; archived-only launcher/signal and compiler-failure cases are not counted as active coverage.
+
+### Scaffold CI and Docker checks
+
+Only `.github/workflows/ci.yml` is active. It runs type checking, active tests, the documentation build, and the distribution build with pinned setup actions, read-only repository permissions, and no secret inputs or persisted checkout credentials. Production review, release, and documentation-publication workflows remain parked.
+
+`test/scaffold-delivery.test.ts` checks the Docker build-context allowlist, copied files, pinned image definitions, unprivileged status entrypoint, and restricted CI definition. These static checks do not build an image, prove container isolation, or establish a successful GitHub Actions run.
 
 ## Next implementation decisions
 

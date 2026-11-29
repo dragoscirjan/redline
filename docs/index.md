@@ -50,10 +50,12 @@ mise run validate
 
 The gate runs type checking, active Vitest/Bats tests and this site's build. Package tests stage and compile files in temporary directories, pack production dependencies locally, and install with network access disabled and scripts ignored. They check Node and Bun, including real installed-module Git capture, the unfinished review method and archive exclusion. Capture integration tests also exercise immutable snapshots, bounds, trusted-base eligibility, cancellation and cleanup.
 
+The suite also verifies the archive manifest and its approved exceptions, Docker context/image definitions, and the scaffold-only CI definition. See [archive identities and delivery checks](./architecture.md#archive-identities-and-exceptions). These are static checks, not a Docker smoke test or evidence that GitHub Actions has run.
+
 Historical tests are not part of the active suite. Passing these checks is not proof of review correctness or live model support.
 
 ## Recover from setup failures
 
 If the launcher reports a missing compiled entrypoint, run `mise run build` before using Node. If a pinned tool or dependency is missing, follow the contribution setup procedure; do not switch package managers or bypass the dependency policy.
 
-For architecture and the next implementation boundaries, read [what remains unfinished](./architecture.md#unfinished-work).
+For architecture and the next implementation boundaries, read [what remains unfinished](./architecture.md#unfinished-bodies).

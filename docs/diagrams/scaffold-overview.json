@@ -1,0 +1,221 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Working modules, separate entry paths",
+    "locale": "en",
+    "output": ".archify/architecture-scaffold-overview-20261129-022925/scaffold-overview.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "git@github.com:dragoscirjan/redline.git",
+      "revision": "686ccc2706629ca46685771ac0fbe07f8eb76ad7",
+      "link_mode": "local-only"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "cli_caller",
+      "type": "external",
+      "label": "Command caller",
+      "sublabel": "redline executable",
+      "sources": [
+        {
+          "path": "bin/redline.mjs",
+          "line": 1,
+          "end_line": 3
+        },
+        {
+          "path": "src/cli/main.ts",
+          "line": 15,
+          "end_line": 27
+        }
+      ]
+    },
+    {
+      "id": "cli",
+      "type": "frontend",
+      "label": "Node / Bun CLI",
+      "sublabel": "Help/status; review/rpc exit 2",
+      "tag": "Implemented",
+      "sources": [
+        {
+          "path": "bin/runtime.mjs",
+          "line": 35,
+          "end_line": 67
+        },
+        {
+          "path": "src/cli/main.ts",
+          "line": 15,
+          "end_line": 54
+        }
+      ]
+    },
+    {
+      "id": "module_caller",
+      "type": "external",
+      "label": "Module caller",
+      "sublabel": "Explicit capture request",
+      "sources": [
+        {
+          "path": "docs/capture.md",
+          "line": 15,
+          "end_line": 37
+        },
+        {
+          "path": "src/revision-source/types.ts",
+          "line": 3,
+          "end_line": 6
+        }
+      ]
+    },
+    {
+      "id": "capture",
+      "type": "backend",
+      "label": "Git capture module",
+      "sublabel": "GitRevisionSource + buildBundle",
+      "tag": "Implemented",
+      "sources": [
+        {
+          "path": "src/revision-source/git.ts",
+          "line": 150,
+          "end_line": 214
+        },
+        {
+          "path": "src/revision-source/git.ts",
+          "line": 232,
+          "end_line": 347
+        },
+        {
+          "path": "src/context-bundle.ts",
+          "line": 297,
+          "end_line": 344
+        }
+      ]
+    },
+    {
+      "id": "git_adapter",
+      "type": "backend",
+      "label": "Bounded Git adapter",
+      "sublabel": "GitCommand + BundleGit callbacks",
+      "sources": [
+        {
+          "path": "src/revision-source/process.ts",
+          "line": 60,
+          "end_line": 100
+        },
+        {
+          "path": "src/revision-source/git.ts",
+          "line": 309,
+          "end_line": 322
+        }
+      ]
+    },
+    {
+      "id": "repository",
+      "type": "database",
+      "label": "Reviewed repository",
+      "sublabel": "Local files and Git objects",
+      "sources": [
+        {
+          "path": "src/revision-source/git.ts",
+          "line": 160,
+          "end_line": 179
+        },
+        {
+          "path": "src/revision-source/git.ts",
+          "line": 232,
+          "end_line": 286
+        }
+      ]
+    },
+    {
+      "id": "artifacts",
+      "type": "database",
+      "label": "Capture artifacts",
+      "sublabel": "source/ + bundle/ + capture.json",
+      "sources": [
+        {
+          "path": "src/revision-source/git.ts",
+          "line": 289,
+          "end_line": 337
+        },
+        {
+          "path": "src/context-bundle.ts",
+          "line": 304,
+          "end_line": 344
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "command_entry",
+      "from": "cli_caller",
+      "to": "cli",
+      "label": "command"
+    },
+    {
+      "id": "capture_entry",
+      "from": "module_caller",
+      "to": "capture",
+      "label": "capture(signal)",
+      "variant": "emphasis"
+    },
+    {
+      "id": "capture_git",
+      "from": "capture",
+      "to": "git_adapter",
+      "label": "bounded Git calls"
+    },
+    {
+      "id": "git_reads",
+      "from": "git_adapter",
+      "to": "repository",
+      "label": "read local Git data"
+    },
+    {
+      "id": "worktree_reads",
+      "from": "capture",
+      "to": "repository",
+      "label": "worktree reads only"
+    },
+    {
+      "id": "capture_outputs",
+      "from": "capture",
+      "to": "artifacts",
+      "label": "write captured data",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Two working entry paths",
+      "items": [
+        "The CLI runs help/status and rejects review or RPC with exit code 2.",
+        "Capture is an explicit module API. The CLI does not invoke it."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Conditional reads and ownership",
+      "items": [
+        "The direct file-read edge applies only to a working-tree selection.",
+        "Git uses private scratch metadata and bounded subprocesses, not a checkout or a model.",
+        "Successful artifacts remain outside the reviewed repository. dispose() removes owned scratch only."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Not the completed review engine",
+      "items": [
+        "The capture module groups GitRevisionSource and buildBundle.",
+        "The Git adapter groups GitCommand and its bounded BundleGit callbacks.",
+        "Model, MCP, review, RPC and publication bodies remain unimplemented. This is not a sandbox guarantee."
+      ]
+    }
+  ]
+}

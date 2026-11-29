@@ -32,9 +32,21 @@ try {
 }
 ```
 
+Only PATH and the Windows system-root setting are retained from the supplied host environment. Repository-local executable paths, global Git configuration, credential helpers, executable filters and hooks are not used for capture. Git is selected outside the canonical worktree boundary. Source snapshots do not materialize symlinks or submodules.
+
+## Capture lifecycle
+
 The example applies a caller deadline of 30 seconds. Successful capture returns artifact locations and explicit coverage. `dispose()` removes owned scratch Git metadata; successful artifacts remain at the selected destination. On failure or cancellation, the adapter removes its own partial output and scratch data. It does not remove pre-existing destinations.
 
-Only PATH and the Windows system-root setting are retained from the supplied host environment. Repository-local executable paths, global Git configuration, credential helpers, executable filters and hooks are not used for capture. Git is selected outside the canonical worktree boundary. Source snapshots do not materialize symlinks or submodules.
+![Committed-revision capture resolves immutable IDs, writes source and bundle artifacts, then returns a handle whose dispose method removes scratch metadata.](/diagrams/git-capture-sequence.svg)
+
+[Open the full-size capture sequence](/diagrams/git-capture-sequence.svg).
+
+The diagram covers committed revisions only. Repeated Git operations are grouped; arrow order matters, but vertical spacing is not elapsed time. The working-tree reconstruction branch is described in the next section.
+
+`GitRevisionSource` owns capture and cleanup. Its `BundleGit` callbacks write Git-produced patches and base files. `buildBundle` loads eligibility from the committed base, then writes the authoritative manifest and bundle metadata. The result is context for future review, not findings or a clean-review verdict. No model call or publication occurs.
+
+Diagram sources are pinned to [commit `686ccc2`](https://github.com/dragoscirjan/redline/tree/686ccc2706629ca46685771ac0fbe07f8eb76ad7). See [diagram regeneration](./architecture.md#diagram-sources-and-regeneration) when updating the source or export.
 
 ## Select working-tree changes
 

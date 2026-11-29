@@ -1,0 +1,237 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Committed-revision capture and cleanup",
+    "locale": "en",
+    "output": ".archify/sequence-git-capture-sequence-20261129-022925/git-capture-sequence.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "git@github.com:dragoscirjan/redline.git",
+      "revision": "686ccc2706629ca46685771ac0fbe07f8eb76ad7",
+      "link_mode": "local-only"
+    }
+  },
+  "participants": [
+    {
+      "id": "caller",
+      "type": "external",
+      "label": "Module caller",
+      "sublabel": "Revision target",
+      "sources": [
+        {
+          "path": "docs/capture.md",
+          "line": 15,
+          "end_line": 37
+        }
+      ]
+    },
+    {
+      "id": "capture",
+      "type": "backend",
+      "label": "GitRevisionSource",
+      "sublabel": "Owns capture lifecycle",
+      "sources": [
+        {
+          "path": "src/revision-source/git.ts",
+          "line": 150,
+          "end_line": 214
+        },
+        {
+          "path": "src/revision-source/git.ts",
+          "line": 289,
+          "end_line": 347
+        }
+      ]
+    },
+    {
+      "id": "git",
+      "type": "backend",
+      "label": "Git adapter",
+      "sublabel": "Bounded reads / writes",
+      "sources": [
+        {
+          "path": "src/revision-source/process.ts",
+          "line": 60,
+          "end_line": 100
+        },
+        {
+          "path": "src/revision-source/git.ts",
+          "line": 309,
+          "end_line": 322
+        }
+      ]
+    },
+    {
+      "id": "bundle",
+      "type": "backend",
+      "label": "buildBundle",
+      "sublabel": "Base-owned eligibility",
+      "sources": [
+        {
+          "path": "src/context-bundle.ts",
+          "line": 297,
+          "end_line": 344
+        }
+      ]
+    },
+    {
+      "id": "files",
+      "type": "database",
+      "label": "Capture files",
+      "sublabel": "Outside reviewed repo",
+      "sources": [
+        {
+          "path": "src/revision-source/git.ts",
+          "line": 289,
+          "end_line": 337
+        },
+        {
+          "path": "src/context-bundle.ts",
+          "line": 304,
+          "end_line": 344
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "from": 145,
+      "to": 475,
+      "label": "Freeze and materialize source"
+    },
+    {
+      "from": 480,
+      "to": 845,
+      "label": "Build authoritative context"
+    },
+    {
+      "from": 855,
+      "to": 1160,
+      "label": "Return artifacts and dispose scratch"
+    }
+  ],
+  "messages": [
+    {
+      "id": "capture_request",
+      "from": "caller",
+      "to": "capture",
+      "y": 170,
+      "label": "capture(signal)",
+      "variant": "emphasis",
+      "note": "Revision target only. Output must be new and outside the repository."
+    },
+    {
+      "id": "freeze_revisions",
+      "from": "capture",
+      "to": "git",
+      "y": 280,
+      "label": "resolve IDs + read source",
+      "note": "Scratch Git metadata uses direct revisions or one unique merge-base."
+    },
+    {
+      "id": "source_bytes",
+      "from": "git",
+      "to": "capture",
+      "y": 385,
+      "label": "fixed IDs + bounded blobs",
+      "variant": "return"
+    },
+    {
+      "id": "source_snapshot",
+      "from": "capture",
+      "to": "files",
+      "y": 445,
+      "label": "write source/"
+    },
+    {
+      "id": "bundle_request",
+      "from": "capture",
+      "to": "bundle",
+      "y": 505,
+      "label": "buildBundle(base, head)"
+    },
+    {
+      "id": "bundle_git",
+      "from": "bundle",
+      "to": "git",
+      "y": 565,
+      "label": "read and write Git artifacts",
+      "note": "Eligibility comes from the committed base, never the head."
+    },
+    {
+      "id": "git_artifact_files",
+      "from": "git",
+      "to": "files",
+      "y": 655,
+      "label": "diffs/ + base-files/"
+    },
+    {
+      "id": "git_change_data",
+      "from": "git",
+      "to": "bundle",
+      "y": 715,
+      "label": "changed-file data",
+      "variant": "return"
+    },
+    {
+      "id": "bundle_metadata",
+      "from": "bundle",
+      "to": "files",
+      "y": 775,
+      "label": "manifest + metadata"
+    },
+    {
+      "id": "bundle_complete",
+      "from": "bundle",
+      "to": "capture",
+      "y": 835,
+      "label": "bundle complete",
+      "variant": "return"
+    },
+    {
+      "id": "capture_metadata",
+      "from": "capture",
+      "to": "files",
+      "y": 895,
+      "label": "capture.json + coverage"
+    },
+    {
+      "id": "capture_complete",
+      "from": "capture",
+      "to": "caller",
+      "y": 955,
+      "label": "CapturedRevision",
+      "variant": "return",
+      "note": "Success keeps artifacts. Failure or cancellation removes owned partial output and scratch."
+    },
+    {
+      "id": "dispose_scratch",
+      "from": "caller",
+      "to": "capture",
+      "y": 1075,
+      "label": "dispose()",
+      "note": "Remove owned scratch only. Keep successful artifacts."
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Grouped calls, not measured time",
+      "items": [
+        "This diagram covers committed revisions, not the working-tree reconstruction branch.",
+        "Repeated Git subprocesses are grouped. Arrow order is meaningful; vertical distance is not elapsed time.",
+        "The Git adapter includes capture's BundleGit callbacks that write Git-produced files."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Context is not a review result",
+      "items": [
+        "The changed-file manifest and source snapshot are inputs for future review.",
+        "There are no model requests, findings, clean-review verdicts or publication objects.",
+        "The caller disposes scratch after success. The adapter cleans its own partial output after failure."
+      ]
+    }
+  ]
+}

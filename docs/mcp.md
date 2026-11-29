@@ -71,9 +71,9 @@ Profiles are `local`, `docker` and `untrusted-ci`. Local and Docker callers can 
 
 Discovery and successful calls are different observations. `observations()` records stage and outcome, not request or result content. `readiness()` reports optional failures as connection-ID warnings and required failures as `requiredCapabilityFailure`. A false failure flag does not prove that warmup, every required capability, or a review has completed. Callers must account for every configured connection and surface warnings. No optional failure can be relabeled a complete clean review by this module.
 
-Credentials are isolated per connection and redacted from returned catalogs, result strings and property names. Redaction runs once and checks output bounds. `redacted: true` means returned content differs from the original result. Returned tool data remains untrusted. Redaction is not a public-secret finding validator.
+Credentials are isolated per connection and redacted from returned catalogs, result strings and property names. HTTP-normalized credential values, selected bearer-token payloads and JSON-escaped credential spellings are also redacted. Redaction runs once and checks output bounds. `redacted: true` means returned content differs from the original result. Returned tool data remains untrusted. Redaction is not a public-secret finding validator.
 
-The supported schema subset uses JSON Schema 2020-12 objects. It permits types, property/required/additional-property constraints, item and length bounds, numeric bounds, enums, constants and descriptive fields. References, `$id`, `$defs`, regexes, formats, combinators and executable extensions are rejected. No remote schema fetch occurs. Schema depth is at most 16; JSON depth is at most 32. This restriction is deliberate, not full MCP schema compatibility.
+The supported schema subset uses JSON Schema 2020-12 objects. It permits types, property/required/additional-property constraints, item and length bounds, numeric bounds, enums, constants and descriptive fields. References, `$id`, `$defs`, regexes, formats, combinators and executable extensions are rejected. No remote schema fetch occurs. Schema depth is at most 16; JSON depth is at most 32. Shared acyclic values are allowed; actual cycles fail before serialization. This restriction is deliberate, not full MCP schema compatibility.
 
 ## Dispatch captured-source requests
 
@@ -121,6 +121,27 @@ From the approved checkout, run the deterministic fixtures:
 mise exec -- pnpm exec vitest run test/mcp.test.ts test/captured-tools.test.ts test/package.test.ts
 ```
 
-These tests use synthetic real stdio children, loopback Streamable HTTP JSON/SSE servers, temporary captures, and offline-installed Node/Bun artifacts. They check pagination, collisions, permissions, schemas, results/errors, bytes, timeouts, cancellation, credential isolation, owned descendants and preservation of an unrelated fixture process. Installed artifacts exercise the actual stdio client under both runtimes, not imports alone. HTTP fixtures run in Vitest's Node process.
+These tests use synthetic real stdio children, loopback Streamable HTTP JSON/SSE servers, temporary captures, and offline-installed Node/Bun artifacts. They check pagination, collisions, permissions, schemas, results/errors, bytes, timeouts, cancellation, credential isolation, owned descendants and preservation of an unrelated fixture process. Installed artifacts execute the actual stdio and Streamable HTTP JSON/SSE clients under both Node and Bun, not imports alone. The synthetic HTTP servers run in Vitest's Node process.
+
+### Public behavior coverage
+
+The #242 audit uses the owner-approved `McpClient`, `ToolDispatcher` and installed-package boundaries. The table maps each implemented public operation to behavior tests. It is not a numeric line-coverage claim.
+
+| Operation or contract | Evidence |
+| --- | --- |
+| `McpClient.connect` | `test/mcp.test.ts` rejects malformed configuration, profiles, permissions, headers, credential collisions and cycles before I/O. Real children and HTTP servers verify connection, selected environments, isolated credentials and scope cleanup. |
+| `listTools` | Stdio and HTTP tests cover pagination, cursor cycles, collisions, selection, qualified names, required tools, schema dialects, task-required tools and catalog bounds. Cached catalogs remain defensive and do not repeat discovery attempts. |
+| `callTool` | Real transport tests cover supported schema constraints, invalid/over-deep arguments, missing/malformed/deep results, structured output, tool errors and recovery. |
+| Redaction | Public call tests cover bearer payloads, JSON-escaped credentials, structured keys and captured-source results. Regression tests also retain one-pass replacement and output bounds. |
+| Session ownership and dispatch | Forged, foreign and finalized sessions fail. `ToolDispatcher` routes identical tool names by separately supplied connection IDs, without inspecting the live repository. |
+| Observations, warnings and usage | Tests check warnings before connecting, defensive observations, optional failures, required-capability failures, and shared attempt, connection, byte and concurrency limits. |
+| Cancellation and cleanup | Tests interrupt connection, discovery, active stdio/HTTP calls and captured reads. Real children verify idle deadlines, descendants, TERM/KILL escalation and preservation of an unrelated fixture process. Cooperative HTTP fixtures observe cancellation of in-flight work. |
+| `list_files` | `test/captured-tools.test.ts` checks sorting, prefixes, caps, inert entries, capture omissions, symlink roots, directory depth and total-entry limits. |
+| `read_file` | Dispatcher tests check exact UTF-8/CRLF text, line ranges, empty files, EOF, nonregular files, traversal, symlinks, byte limits and cancellation. |
+| `search` | Dispatcher tests check literal queries, Unicode line numbers, caps, invalid queries, binary/non-UTF-8/oversized omissions and incomplete capture coverage. |
+| `read_diff` | Dispatcher tests check real Git-capture patches, live-checkout independence, malformed/versioned manifests, duplicate IDs, escaping paths and bundle symlinks. |
+| Installed distribution | `test/package.test.ts` checks shipped source/compiled modules and real stdio plus HTTP JSON/SSE calls under Node and Bun after an offline install. |
+
+Existing behaviors receive retrospective characterization tests. The bearer-payload, HTTP-normalization, JSON-escaped-credential and shared-acyclic-value fixes each started with a failing public regression. Future implementation follows the TDD and language-rule skills required by `CONTRIBUTING.md`.
 
 No live external MCP, paid model, forge, Docker execution or Windows stdio compatibility is established by these fixtures. Full review budgeting and finding validation remain separate work.

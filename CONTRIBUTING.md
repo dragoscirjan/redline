@@ -59,7 +59,8 @@ checks in `VALIDATION.md`.
 
 Before code design, edits, tests, or review, follow
 `.agents/skills/coding-with-rules/SKILL.md`, its requirements, and the rules
-for the affected languages and extensions.
+for the affected languages and extensions. All implementation must also follow
+`.agents/skills/tdd/SKILL.md`.
 
 ### Status and design boundaries
 

@@ -158,7 +158,11 @@ export class ToolAllowance {
     if (this.tools > this.limits.tools || this.catalog > this.limits.catalogBytes) throw new McpFailure('catalog-limit');
   }
   register(credentials: Readonly<Record<string, string>>): void {
-    for (const value of Object.values(credentials)) if (value.length > 0) this.secrets.add(value);
+    for (const value of Object.values(credentials)) {
+      if (value.length === 0) continue;
+      this.secrets.add(value);
+      this.secrets.add(JSON.stringify(value).slice(1, -1));
+    }
     this.matcher = undefined;
   }
   redact(value: unknown): unknown {

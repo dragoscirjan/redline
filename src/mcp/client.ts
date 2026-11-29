@@ -159,6 +159,13 @@ export class McpClient {
     if (this.ids.has(config.id)) throw new McpFailure('connection-collision');
     if (this.ids.size >= this.allowance.limits.connections) throw new McpFailure('connection-limit');
     this.ids.add(config.id); this.allowance.register(config.transport.credentials);
+    if (config.transport.kind === 'http') {
+      const headers = new Headers(config.transport.credentials);
+      this.allowance.register(Object.fromEntries(headers.entries()));
+      const authorization = headers.get('authorization');
+      const bearer = /^Bearer[ \t]+(.+)$/iu.exec(authorization ?? '')?.[1];
+      if (bearer !== undefined) this.allowance.register({ bearer });
+    }
     if (config.required) this.required.add(config.id);
     const abort = new AbortController();
     const lifetime = AbortSignal.any([this.lifetime.signal, abort.signal]);

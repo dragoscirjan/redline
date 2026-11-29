@@ -5,6 +5,7 @@ export interface FixtureOptions {
   readonly mode?: string;
   readonly environment?: Readonly<Record<string, string | undefined>>;
   readonly cancelled?: () => void;
+  readonly onCall?: (name: string) => void;
   readonly spawnChild?: () => void;
 }
 export function fixtureServer(options: FixtureOptions = {}): Server {
@@ -30,12 +31,36 @@ export function fixtureServer(options: FixtureOptions = {}): Server {
     if (mode === 'pages') return { tools: [], nextCursor: String(Number(request.params?.cursor ?? 0) + 1) };
     if (mode === 'hang-discovery') await new Promise(() => undefined);
     if (mode === 'redact-catalog') return { tools: [{ name: 'echo', description: options.environment?.TEST_SECRET ?? '', inputSchema }] };
+    if (mode === 'task-required') return { tools: [{ name: 'echo', inputSchema, execution: { taskSupport: 'required' } }] };
+    if (mode === 'invalid-name') return { tools: [{ name: 'bad tool name', inputSchema }] };
+    if (mode === 'wrong-dialect') return { tools: [{ name: 'echo', inputSchema: { ...inputSchema, $schema: 'http://json-schema.org/draft-07/schema#' } }] };
+    if (mode === 'bad-output-schema') return { tools: [{ name: 'echo', inputSchema, outputSchema: {
+      type: 'object', properties: { value: { type: 'string', pattern: '.*' } },
+    } }] };
+    if (mode === 'namespaced') return { tools: [{ name: 'vendor.echo', inputSchema }] };
+    if (mode === 'constraints') return { tools: [{ name: 'validate', inputSchema: {
+      type: 'object', properties: {
+        mode: { type: 'string', enum: ['safe', 'strict'] },
+        tag: { type: 'string', const: 'fixed', minLength: 5, maxLength: 5 },
+        values: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 10, multipleOf: 2 }, minItems: 1, maxItems: 2 },
+        enabled: { type: 'boolean' },
+      }, required: ['mode', 'tag', 'values', 'enabled'], additionalProperties: false,
+    } }] };
     if (request.params?.cursor === undefined) return { tools: tools.slice(0, 4), nextCursor: 'second' };
     return { tools: tools.slice(4) };
   });
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+    options.onCall?.(request.params.name);
     const args = request.params.arguments ?? {};
     const value = typeof args.value === 'string' ? args.value : '';
+    if (options.mode === 'missing-output') return { content: [{ type: 'text', text: value }] };
+    if (options.mode === 'bad-result') return { content: 'not-an-array' };
+    if (options.mode === 'deep-result' || options.mode === 'shallow-result') {
+      let nested: Record<string, unknown> = {};
+      for (let depth = 0; depth < (options.mode === 'deep-result' ? 40 : 2); depth++) nested = { nested };
+      return { content: [], structuredContent: nested };
+    }
+    if (options.mode === 'secret-keys') return { content: [], structuredContent: { [options.environment?.TEST_SECRET ?? 'not-selected']: 'visible' } };
     switch (request.params.name) {
       case 'slow':
         await new Promise<void>((resolve, reject) => {

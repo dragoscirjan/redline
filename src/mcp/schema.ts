@@ -4,20 +4,25 @@ import { McpFailure, record } from './contracts.ts';
 
 /** Reject cycles, non-JSON values and excessive depth before stringify or recursive SDK validation. */
 export function jsonBytes(value: unknown, limit: number): number {
-  const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
-  const seen = new Set<object>();
+  const stack: { value: unknown; depth: number; exit?: boolean }[] = [{ value, depth: 0 }];
+  const ancestors = new Set<object>();
   let size = 0;
   while (stack.length > 0) {
     const entry = stack.pop();
     if (entry === undefined) break;
     const item = entry.value;
+    if (entry.exit) {
+      if (typeof item === 'object' && item !== null) ancestors.delete(item);
+      continue;
+    }
     if (entry.depth > 32) throw new McpFailure('json-depth');
     if (typeof item === 'string') size += Buffer.byteLength(item) + 2;
     else if (item === null || typeof item === 'boolean') size += 5;
     else if (typeof item === 'number' && Number.isFinite(item)) size += 24;
     else if (typeof item === 'object' && item !== null) {
-      if (seen.has(item)) throw new McpFailure('invalid-json');
-      seen.add(item);
+      if (ancestors.has(item)) throw new McpFailure('invalid-json');
+      ancestors.add(item);
+      stack.push({ value: item, depth: entry.depth, exit: true });
       const proto: unknown = Object.getPrototypeOf(item);
       if (!Array.isArray(item) && proto !== Object.prototype && proto !== null) throw new McpFailure('invalid-json');
       const entries = Object.entries(item);

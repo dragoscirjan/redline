@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { execaSync } from 'execa';
-import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
+import { link, mkdtemp, mkdir, rename, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -43,6 +43,16 @@ describe('captured-source review tools', () => {
       .toMatchObject({ content: { matches: [], complete: true } });
     expect(await dispatch(captured, { kind: 'capture', name: 'read_diff', arguments: { fileId: '000001' } }))
       .toMatchObject({ content: { fileId: '000001', text: '@@ -1 +1 @@\n-old\n+new\n' } });
+  });
+  it('filters capture paths and preserves UTF-8 text with exact matching line numbers', async () => {
+    const captured = await capture();
+    await writeFile(join(captured.sourceDirectory, 'nested', 'unicode.ts'), 'π first\r\nλ needle\r\n');
+    expect(await dispatch(captured, { kind: 'capture', name: 'list_files', arguments: { prefix: 'nested/', limit: 10 } }))
+      .toMatchObject({ content: { files: ['nested/other.ts', 'nested/unicode.ts'], complete: true } });
+    expect(await dispatch(captured, { kind: 'capture', name: 'search', arguments: { query: 'λ needle', limit: 10 } }))
+      .toMatchObject({ content: { matches: [{ path: 'nested/unicode.ts', line: 2, text: 'λ needle\r\n' }], complete: true } });
+    expect(await dispatch(captured, { kind: 'capture', name: 'read_file', arguments: { path: 'nested/unicode.ts', startLine: 2, endLine: 2 } }))
+      .toMatchObject({ content: { text: 'λ needle\r\n' } });
   });
   it('reports capped lists, capped matches, binary files and capture omissions', async () => {
     const captured = await capture();
@@ -87,6 +97,96 @@ describe('captured-source review tools', () => {
     await expect(dispatch(captured, { kind: 'capture', name: 'read_file', arguments: { path: 'example.ts', startLine: 1, endLine: 1, command: 'ignored' } }))
       .rejects.toThrow('invalid-input');
   });
+  it('reads empty files and stops at EOF without inventing source lines or line endings', async () => {
+    const captured = await capture(); await writeFile(join(captured.sourceDirectory, 'empty'), '');
+    expect(await dispatch(captured, { kind: 'capture', name: 'read_file', arguments: { path: 'empty', startLine: 1, endLine: 1 } }))
+      .toMatchObject({ content: { startLine: 1, endLine: 0, text: '', complete: true } });
+    expect(await dispatch(captured, { kind: 'capture', name: 'read_file', arguments: { path: 'example.ts', startLine: 3, endLine: 1000 } }))
+      .toMatchObject({ content: { startLine: 3, endLine: 3, text: 'third needle', complete: true } });
+  });
+  it.each([
+    { name: 'list_files', arguments: { prefix: '', limit: 0 } },
+    { name: 'list_files', arguments: { prefix: '../', limit: 1 } },
+    { name: 'list_files', arguments: { prefix: '', limit: 1001 } },
+    { name: 'search', arguments: { query: '', limit: 1 } },
+    { name: 'search', arguments: { query: 'two\nlines', limit: 1 } },
+    { name: 'search', arguments: { query: 'x'.repeat(257), limit: 1 } },
+    { name: 'read_file', arguments: { path: 'nested', startLine: 1, endLine: 1 } },
+    { name: 'read_file', arguments: null },
+    { name: 'read_file', arguments: { path: 'example.ts', startLine: 1.5, endLine: 2 } },
+  ] as const)('rejects invalid captured arguments through the dispatcher: %j', async request => {
+    await expect(dispatch(await capture(), { kind: 'capture', ...request })).rejects.toThrow('MCP');
+  });
+  it.each([
+    '{broken', JSON.stringify({ version: 1, files: [] }), JSON.stringify({ version: 2, files: {} }),
+    JSON.stringify({ version: 2, files: [null] }),
+    JSON.stringify({ version: 2, files: [{ id: '000001', diffFile: '../source/example.ts' }] }),
+    JSON.stringify({ version: 2, files: [{ id: '000001', diffFile: 'diffs/000001.diff' }, { id: '000001', diffFile: 'diffs/000001.diff' }] }),
+  ])('rejects malformed, duplicated or escaping diff manifests: %s', async manifest => {
+    const captured = await capture(); await writeFile(join(captured.reviewDirectory, 'manifest.json'), manifest);
+    await expect(dispatch(captured, { kind: 'capture', name: 'read_diff', arguments: { fileId: '000001' } })).rejects.toThrow('MCP');
+  });
+  it('rejects symlink aliases for the capture root and authoritative bundle paths', async () => {
+    const captured = await capture(); const rootAlias = captured.sourceDirectory + '-alias';
+    await symlink(captured.sourceDirectory, rootAlias);
+    await expect(dispatch({ ...captured, sourceDirectory: rootAlias }, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 10 } }))
+      .rejects.toThrow('symlink-denied');
+    const manifest = join(captured.reviewDirectory, 'manifest.json');
+    await rename(manifest, manifest + '.original'); await symlink(manifest + '.original', manifest);
+    await expect(dispatch(captured, { kind: 'capture', name: 'read_diff', arguments: { fileId: '000001' } })).rejects.toThrow('MCP');
+    await rm(manifest); await rename(manifest + '.original', manifest);
+    const diffs = join(captured.reviewDirectory, 'diffs');
+    await rename(diffs, diffs + '.original'); await symlink(diffs + '.original', diffs);
+    await expect(dispatch(captured, { kind: 'capture', name: 'read_diff', arguments: { fileId: '000001' } })).rejects.toThrow('symlink-denied');
+  });
+  it('reports oversized and non-UTF-8 search files as omissions rather than a complete result', async () => {
+    const captured = await capture();
+    await writeFile(join(captured.sourceDirectory, 'oversized'), 'x'.repeat(129));
+    await writeFile(join(captured.sourceDirectory, 'non-utf8'), Buffer.from([255, 254, 253]));
+    const client = new McpClient({ profile: 'local', limits: { messageBytes: 128 } });
+    expect(await dispatch(captured, { kind: 'capture', name: 'search', arguments: { query: 'not-present', limit: 10 } }, client))
+      .toMatchObject({ content: { matches: [], omittedFiles: 2, complete: false } });
+  });
+  it('preserves explicit inert-source coverage in complete flags', async () => {
+    const captured = await capture();
+    const incomplete = { ...captured, coverage: { excludedUntrackedFiles: 0, omittedSourceFiles: 0, inertSymlinks: 1, inertSubmodules: 1 } };
+    expect(await dispatch(incomplete, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 10 } }))
+      .toMatchObject({ content: { coverage: { inertSymlinks: 1, inertSubmodules: 1 }, complete: false } });
+    expect(await dispatch(incomplete, { kind: 'capture', name: 'search', arguments: { query: 'needle', limit: 10 } }))
+      .toMatchObject({ content: { complete: false } });
+  });
+  it('charges rendered captured results to the shared byte allowance', async () => {
+    const captured = await capture(); await writeFile(join(captured.sourceDirectory, 'a'), 'a\n');
+    const client = new McpClient({ profile: 'local', limits: { transportBytes: 128 } });
+    const request = { kind: 'capture', name: 'read_file', arguments: { path: 'a', startLine: 1, endLine: 1 } } as const;
+    expect(await dispatch(captured, request, client)).toMatchObject({ status: 'success' });
+    await expect(dispatch(captured, request, client)).rejects.toThrow('byte-limit');
+  });
+  it('cancels captured-source work and releases its shared operation slot', async () => {
+    const captured = await capture(); const client = new McpClient({ profile: 'local' });
+    const controller = new AbortController();
+    const pending = Effect.runPromise(Effect.scoped(new ToolDispatcher().call({ kind: 'capture', name: 'read_file',
+      arguments: { path: 'example.ts', startLine: 1, endLine: 3 } }, { capture: captured, mcp: client, sessions: new Map() })), { signal: controller.signal });
+    void pending.catch(() => undefined);
+    try {
+      await expect.poll(() => client.usage().active).toBe(1);
+      controller.abort();
+      await expect(pending).rejects.toThrow();
+      await expect.poll(() => client.usage().active).toBe(0);
+    } finally { controller.abort(); await pending.catch(() => undefined); }
+  });
+  it('bounds capture directory depth before recursive enumeration can continue', async () => {
+    const captured = await capture();
+    await mkdir(join(captured.sourceDirectory, ...Array.from({ length: 33 }, () => 'nested')), { recursive: true });
+    await expect(dispatch(captured, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 1 } })).rejects.toThrow('source-depth');
+  });
+  it('bounds total captured entries even when listing requests only one result', async () => {
+    const captured = await capture(); const original = join(captured.sourceDirectory, 'example.ts');
+    for (let batch = 0; batch < 20_000; batch += 250) {
+      await Promise.all(Array.from({ length: 250 }, (_, index) => link(original, join(captured.sourceDirectory, `entry-${batch + index}`))));
+    }
+    await expect(dispatch(captured, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 1 } })).rejects.toThrow('source-file-limit');
+  }, 20_000);
   it('uses an actual Git capture, not the changed live checkout, for source and diff reads', async () => {
     const root = await mkdtemp(join(tmpdir(), 'redline-tools-git-')); roots.push(root);
     const repository = join(root, 'repository'); await mkdir(repository);

@@ -1,4 +1,4 @@
-import { execaSync } from 'execa';
+import { execa, execaSync } from 'execa';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fixtureHttp } from './fixtures/mcp-http.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const architectureModules = [
@@ -194,6 +195,35 @@ describe('package distribution', () => {
     });
     expect(JSON.parse(result.stdout)).toMatchObject({ count: 1, result: { status: 'success', content: [{ type: 'text', text: 'installed-mcp' }] } });
   });
+
+  it.each([['node', 'json'], ['node', 'sse'], ['bun', 'json'], ['bun', 'sse']] as const)
+    ('uses the installed %s client over loopback HTTP %s', async (runtime, responseMode) => {
+      const fixture = await fixtureHttp({}, responseMode);
+      try {
+        const source = runtime === 'node' ? 'dist/mcp/client.js' : 'src/mcp/client.ts';
+        const script = `
+          import { Effect } from 'effect';
+          import { McpClient } from ${JSON.stringify('./node_modules/@dragoscirjan/redline/' + source)};
+          const client = new McpClient({ profile: 'untrusted-ci' });
+          const result = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+            const session = yield* client.connect({ id: 'installed-http', required: true,
+              tools: [{ name: 'echo', readOnly: true }],
+              transport: { kind: 'http', url: ${JSON.stringify(fixture.url)}, headers: {}, credentials: {} },
+            });
+            const catalog = yield* client.listTools(session);
+            const result = yield* client.callTool(session, { name: 'echo', arguments: { value: 'installed-http' } });
+            return { count: catalog.length, result };
+          })));
+          console.log(JSON.stringify(result));
+        `;
+        const result = await execa(runtime, ['--input-type=module', '-e', script], {
+          cwd: installed, env, extendEnv: false, maxBuffer: 1024 * 1024, timeout: 4000,
+        });
+        expect(JSON.parse(result.stdout)).toMatchObject({ count: 1, result: { status: 'success', structuredContent: { value: 'installed-http' } } });
+      } finally {
+        await new Promise<void>(resolve => { fixture.server.close(() => resolve()); fixture.server.closeAllConnections(); });
+      }
+    });
 
   it('excludes historical and development content even when present during packing', () => {
     expect(archive.files.filter(entry => /^(?:src\.pre-v4|archive|test|node_modules|\.agents)\//u.test(entry.path))).toEqual([]);

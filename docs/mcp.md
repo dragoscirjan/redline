@@ -115,7 +115,24 @@ This allowance does not implement `src/application/budget.ts`. Future applicatio
 
 ## Verify the module
 
-From the approved checkout, run the deterministic fixtures:
+From the approved checkout, run the focused unit suites:
+
+```sh
+mise exec -- pnpm exec vitest run test/unit/mcp
+```
+
+Each suite directly tests the named module's exported API. Only external SDK, filesystem, process/signal and fetch boundaries are doubled. Redline classes remain real. These cases do not acquire subprocesses, sockets or on-disk files.
+
+| Module | Focused unit suite | Scope |
+| --- | --- | --- |
+| `contracts.ts` | `test/unit/mcp/contracts.test.ts` | Input guards, trusted configuration, shared accounting, deadlines and redaction. |
+| `schema.ts` | `test/unit/mcp/schema.test.ts` | JSON bytes/depth/cycles and supported/rejected schema constraints. |
+| `client.ts` | `test/unit/mcp/client.test.ts` | Session ownership, discovery, calls, failures, observations and cleanup through an SDK double. |
+| `tools.ts` | `test/unit/mcp/tools.test.ts` | Dispatch validation and connection/capture routing, with real Redline collaborators. |
+| `captured-source.ts` | `test/unit/mcp/captured-source.test.ts` | Reads, search, listing, manifests, mutation/cancellation and handle cleanup through an in-memory filesystem. |
+| `transports.ts` | `test/unit/mcp/transports.test.ts` | Framing, explicit process settings, signals, bounded streams, redirects and cancellation through process/fetch doubles. |
+
+Run the real-resource integration and installed-package fixtures separately:
 
 ```sh
 mise exec -- pnpm exec vitest run test/mcp.test.ts test/captured-tools.test.ts test/package.test.ts
@@ -125,7 +142,7 @@ These tests use synthetic real stdio children, loopback Streamable HTTP JSON/SSE
 
 ### Public behavior coverage
 
-The #242 audit uses the owner-approved `McpClient`, `ToolDispatcher` and installed-package boundaries. The table maps each implemented public operation to behavior tests. It is not a numeric line-coverage claim.
+The focused unit suites cover the six exported MCP module APIs. Real-resource acceptance uses the owner-approved `McpClient`, `ToolDispatcher` and installed-package boundaries. The table maps implemented public operations to retained contract/integration tests; it is separate from the unit inventory above. It is not a numeric line-coverage claim.
 
 | Operation or contract | Evidence |
 | --- | --- |
@@ -142,6 +159,6 @@ The #242 audit uses the owner-approved `McpClient`, `ToolDispatcher` and install
 | `read_diff` | Dispatcher tests check real Git-capture patches, live-checkout independence, malformed/versioned manifests, duplicate IDs, escaping paths and bundle symlinks. |
 | Installed distribution | `test/package.test.ts` checks shipped source/compiled modules and real stdio plus HTTP JSON/SSE calls under Node and Bun after an offline install. |
 
-Existing behaviors receive retrospective characterization tests. The bearer-payload, HTTP-normalization, JSON-escaped-credential and shared-acyclic-value fixes each started with a failing public regression. Future implementation follows the TDD and language-rule skills required by `CONTRIBUTING.md`.
+Existing behaviors receive retrospective characterization tests. The bearer-payload, HTTP-normalization, JSON-escaped-credential and shared-acyclic-value fixes each started with a failing public regression. The focused transport unit suite also exposed a closed-before-start lifecycle defect. Its regression failed before adding the terminal-close guard. Future implementation follows the TDD and language-rule skills required by `CONTRIBUTING.md`.
 
 No live external MCP, paid model, forge, Docker execution or Windows stdio compatibility is established by these fixtures. Full review budgeting and finding validation remain separate work.

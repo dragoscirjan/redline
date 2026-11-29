@@ -23,6 +23,7 @@ export class OwnedStdioTransport implements Transport {
     this.buffer = new ReadBuffer({ maxBufferSize: allowance.limits.messageBytes });
   }
   async start(): Promise<void> {
+    if (this.closing !== undefined) throw new McpFailure('session-closed');
     if (this.child !== undefined) throw new McpFailure('already-started');
     // Windows process-tree ownership requires a separately tested implementation, not a direct-child-only claim.
     if (process.platform === 'win32') throw new McpFailure('unsupported-stdio-platform');

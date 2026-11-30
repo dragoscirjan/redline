@@ -5,9 +5,11 @@ export type JujutsuSelection = unknown;
 
 export class JujutsuRevisionSource implements RevisionSource {
   private readonly selection: JujutsuSelection;
-  constructor(selection: JujutsuSelection) { this.selection = selection; }
+  constructor(selection: JujutsuSelection) {
+    this.selection = selection;
+  }
 
-  async capture(signal: AbortSignal): Promise<CapturedRevision> {
+  async capture(_signal: AbortSignal): Promise<CapturedRevision> {
     // Resolve native identities to immutable captured commits and detect operation/workspace movement without Git substitution.
     throw new Error('Not implemented: JujutsuRevisionSource.capture');
   }

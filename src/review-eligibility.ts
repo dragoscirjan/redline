@@ -91,10 +91,14 @@ export function parseReviewEligibilityPolicy(raw: string): ReviewEligibilityPoli
     throw new Error('review eligibility policy uses an unsupported version');
   }
   if (!Array.isArray(parsed.include) || parsed.include.length > MAX_REVIEW_ELIGIBILITY_INCLUDE_RULES) {
-    throw new Error(`review eligibility policy include must contain at most ${MAX_REVIEW_ELIGIBILITY_INCLUDE_RULES} rules`);
+    throw new Error(
+      `review eligibility policy include must contain at most ${MAX_REVIEW_ELIGIBILITY_INCLUDE_RULES} rules`,
+    );
   }
   if (!Array.isArray(parsed.exclude) || parsed.exclude.length > MAX_REVIEW_ELIGIBILITY_EXCLUDE_RULES) {
-    throw new Error(`review eligibility policy exclude must contain at most ${MAX_REVIEW_ELIGIBILITY_EXCLUDE_RULES} rules`);
+    throw new Error(
+      `review eligibility policy exclude must contain at most ${MAX_REVIEW_ELIGIBILITY_EXCLUDE_RULES} rules`,
+    );
   }
   const include = parsed.include.map((value, index) => validatePattern(value, `include[${index}]`));
   const exclude = parsed.exclude.map((value, index): ReviewEligibilityExcludeRule => {
@@ -131,12 +135,14 @@ export function matchesReviewEligibilityPattern(pattern: string, path: string): 
     if (patternIndex === patternSegments.length) {
       result = pathIndex === pathSegments.length;
     } else if (patternSegments[patternIndex] === '**') {
-      result = matches(patternIndex + 1, pathIndex)
-        || (pathIndex < pathSegments.length && matches(patternIndex, pathIndex + 1));
+      result =
+        matches(patternIndex + 1, pathIndex) ||
+        (pathIndex < pathSegments.length && matches(patternIndex, pathIndex + 1));
     } else {
-      result = pathIndex < pathSegments.length
-        && segmentPattern(patternSegments[patternIndex] as string).test(pathSegments[pathIndex] as string)
-        && matches(patternIndex + 1, pathIndex + 1);
+      result =
+        pathIndex < pathSegments.length &&
+        segmentPattern(patternSegments[patternIndex] as string).test(pathSegments[pathIndex] as string) &&
+        matches(patternIndex + 1, pathIndex + 1);
     }
     memo.set(key, result);
     return result;
@@ -156,20 +162,20 @@ export function decideReviewEligibility(
   if (paths.includes(DEFAULT_REVIEW_ELIGIBILITY_PATH)) {
     return { reviewed: true, reason: null };
   }
-  const excludedByPath = paths.map((path) => policy.exclude.find(
-    (rule) => matchesReviewEligibilityPattern(rule.pattern, path),
-  ));
+  const excludedByPath = paths.map((path) =>
+    policy.exclude.find((rule) => matchesReviewEligibilityPattern(rule.pattern, path)),
+  );
   if (excludedByPath.length > 0 && excludedByPath.every((rule) => rule !== undefined)) {
-    const reasons = [...new Set(excludedByPath.flatMap((rule) => rule === undefined ? [] : [rule.reason]))];
+    const reasons = [...new Set(excludedByPath.flatMap((rule) => (rule === undefined ? [] : [rule.reason])))];
     return {
       reviewed: false,
-      reason: reasons.length === 1
-        ? reasons[0] as string
-        : 'all old and new paths match trusted exclusion rules',
+      reason: reasons.length === 1 ? (reasons[0] as string) : 'all old and new paths match trusted exclusion rules',
     };
   }
-  if (policy.include.length > 0 && !paths.some((path) =>
-    policy.include.some((pattern) => matchesReviewEligibilityPattern(pattern, path)))) {
+  if (
+    policy.include.length > 0 &&
+    !paths.some((path) => policy.include.some((pattern) => matchesReviewEligibilityPattern(pattern, path)))
+  ) {
     return { reviewed: false, reason: 'outside trusted review include policy' };
   }
   return { reviewed: true, reason: null };

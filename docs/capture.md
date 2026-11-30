@@ -13,14 +13,17 @@ Choose an absolute output path outside the source repository. Its parent must al
 The following module example is intended to run from the Redline worktree root using Node 24 or Bun. Replace the repository and output paths. `HEAD~1` and `HEAD` are example revision choices, not application defaults. They require at least two locally available commits.
 
 ```js
-import { GitRevisionSource } from './src/revision-source/git.ts';
+import { GitRevisionSource } from "./src/revision-source/git.ts";
 
-const source = new GitRevisionSource({
-  repository: '/absolute/path/to/repository',
-  base: 'HEAD~1',
-  target: { kind: 'revision', head: 'HEAD', comparison: 'direct' },
-  outputDirectory: '/absolute/path/to/existing-parent/new-capture',
-}, process.env);
+const source = new GitRevisionSource(
+  {
+    repository: "/absolute/path/to/repository",
+    base: "HEAD~1",
+    target: { kind: "revision", head: "HEAD", comparison: "direct" },
+    outputDirectory: "/absolute/path/to/existing-parent/new-capture",
+  },
+  process.env,
+);
 
 const captured = await source.capture(AbortSignal.timeout(30_000));
 try {
@@ -50,9 +53,9 @@ Diagram sources are pinned to [commit `686ccc2`](https://github.com/dragoscirjan
 
 ## Select working-tree changes
 
-For tracked changes against the current commit, replace the selection fields with:
+For tracked changes against the current commit, replace the selection fields with this request fragment:
 
-```js
+```text
 base: 'HEAD',
 target: { kind: 'worktree', mode: 'all', untracked: false },
 ```
@@ -66,14 +69,14 @@ Concurrent changes to captured working files, index bytes or HEAD cause failure 
 
 ## Inspect artifacts
 
-| Path | Contents |
-| --- | --- |
-| `capture.json` | Requested/resolved identities, selection, index digest when applicable, inert links and coverage. |
-| `source/` | Bounded regular-file contents at captured head. No linked targets or submodule contents. |
-| `bundle/manifest.json` | Authoritative changed-file list, diff/base references and deterministic review eligibility. |
-| `bundle/diffs/` | Per-file authoritative patches. |
-| `bundle/base-files/` | Captured base content where required. |
-| `bundle/raw/`, `bundle/commits/` | Bounded Git change and history records. |
+| Path                             | Contents                                                                                          |
+| -------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `capture.json`                   | Requested/resolved identities, selection, index digest when applicable, inert links and coverage. |
+| `source/`                        | Bounded regular-file contents at captured head. No linked targets or submodule contents.          |
+| `bundle/manifest.json`           | Authoritative changed-file list, diff/base references and deterministic review eligibility.       |
+| `bundle/diffs/`                  | Per-file authoritative patches.                                                                   |
+| `bundle/base-files/`             | Captured base content where required.                                                             |
+| `bundle/raw/`, `bundle/commits/` | Bounded Git change and history records.                                                           |
 
 Eligibility uses built-in exclusions plus any valid `.redline/review-eligibility.json` from the trusted committed base. Head or working-tree policy edits cannot change their own eligibility. Binary files, lock files and generated/vendor directories are excluded deterministically. The scratch index is cleared before bundle generation so captured working-tree attributes do not become a classification policy. Required base blobs must be captured successfully; cancellation, timeouts and byte-limit failures are not converted into missing base files. Gitlink base entries remain inert rather than being treated as source blobs.
 

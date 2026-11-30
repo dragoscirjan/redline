@@ -9,13 +9,7 @@ export type ReviewDimension = FindingCategory | 'compatibility' | 'data-integrit
 export type FindingClassification = 'defect' | 'risk' | 'test-gap' | 'design-debt' | 'question';
 export type FindingSeverity = 'critical' | 'high' | 'medium' | 'low';
 export type FindingSide = 'LEFT' | 'RIGHT';
-export type EvidenceRole =
-  | 'missing-guard'
-  | 'caller-assumption'
-  | 'contract'
-  | 'schema'
-  | 'test-gap'
-  | 'impact-path';
+export type EvidenceRole = 'missing-guard' | 'caller-assumption' | 'contract' | 'schema' | 'test-gap' | 'impact-path';
 export type FindingReversibility = 'reversible' | 'partially-reversible' | 'irreversible' | 'unknown';
 export type FindingVerificationStatus = 'unverified' | 'confirmed' | 'rejected' | 'inconclusive';
 export type RemediationStatus = 'guidance' | 'proposed' | 'applicable' | 'verified' | 'rejected';
@@ -140,7 +134,6 @@ export interface ReviewSynthesis {
   readonly decisions: readonly ReviewSynthesisDecision[];
   readonly budgets: { readonly fileReviews: number; readonly inlineComments: number };
 }
-
 
 /** Aggregate driver metadata, authoritative-context payloads and report migration fields are intentionally deferred. */
 export type ReviewDocument = unknown;

@@ -6,12 +6,12 @@ export type TelemetryBatch = unknown;
 export type TelemetryConsent = unknown;
 
 export class OperationalEvents {
-  record(event: OperationalEvent): Effect.Effect<void, Error> {
+  record(_event: OperationalEvent): Effect.Effect<void, Error> {
     // Accept only an allowlisted metadata projection, never raw source, prompts, findings, SDK tracing or credentials.
     return Effect.fail(new Error('Not implemented: OperationalEvents.record'));
   }
 
-  exportTelemetry(batch: TelemetryBatch, consent: TelemetryConsent): Effect.Effect<void, Error> {
+  exportTelemetry(_batch: TelemetryBatch, _consent: TelemetryConsent): Effect.Effect<void, Error> {
     // Export content-free data only with explicit opt-in and the selected offline/network policy; no required collector.
     return Effect.fail(new Error('Not implemented: OperationalEvents.exportTelemetry'));
   }

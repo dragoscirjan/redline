@@ -4,7 +4,11 @@ import type { ConversationRequest, ConversationResult, ResolvedModelBinding } fr
 
 /** Planned custom-task executor, not a native model driver or an activated durable runtime. */
 export class PiDurableConversation implements ConversationRunner {
-  run(binding: ResolvedModelBinding, request: ConversationRequest, context: ConversationContext): Effect.Effect<ConversationResult, Error, Scope.Scope> {
+  run(
+    _binding: ResolvedModelBinding,
+    _request: ConversationRequest,
+    _context: ConversationContext,
+  ): Effect.Effect<ConversationResult, Error, Scope.Scope> {
     // Checkpoint calls to the injected native driver and dispatcher only after redaction and budget admission.
     // Scheduling, resume-state schemas and the Effect cancellation bridge require accepted implementation contracts.
     return Effect.fail(new Error('Not implemented: PiDurableConversation.run'));

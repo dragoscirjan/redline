@@ -15,8 +15,15 @@ export interface ApplicationStatus {
 
 export function applicationStatus(version: string): ApplicationStatus {
   return {
-    version, initiative: '4.0', phase: 'scaffold', review: 'not-implemented',
-    modelRuntime: 'not-implemented', mcp: 'not-implemented', publication: 'not-implemented',
-    localExecutable: 'node-or-bun', standaloneBinary: 'not-implemented', docker: 'scaffold-only',
+    version,
+    initiative: '4.0',
+    phase: 'scaffold',
+    review: 'not-implemented',
+    modelRuntime: 'not-implemented',
+    mcp: 'not-implemented',
+    publication: 'not-implemented',
+    localExecutable: 'node-or-bun',
+    standaloneBinary: 'not-implemented',
+    docker: 'scaffold-only',
   };
 }

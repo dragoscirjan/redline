@@ -20,9 +20,12 @@ export interface ReviewResult {
 }
 
 /** Coordinate one bounded review for CLI, Docker and RPC callers. */
-export class ReviewApplication extends Context.Service<ReviewApplication, {
-  readonly review: (request: ReviewRequest) => Effect.Effect<ReviewResult, Error>;
-}>()('@dragoscirjan/redline/application/ReviewApplication') {
+export class ReviewApplication extends Context.Service<
+  ReviewApplication,
+  {
+    readonly review: (request: ReviewRequest) => Effect.Effect<ReviewResult, Error>;
+  }
+>()('@dragoscirjan/redline/application/ReviewApplication') {
   static readonly layer = Layer.succeed(ReviewApplication, {
     review: (_request: ReviewRequest): Effect.Effect<ReviewResult, Error> => {
       // Capture the change, warm up model/tools, review files, validate and write artifacts.

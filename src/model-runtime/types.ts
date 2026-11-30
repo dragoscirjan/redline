@@ -1,6 +1,7 @@
 import type { Effect } from 'effect';
 
-export type ModelProtocol = 'openai-chat-completions' | 'openai-responses' | 'anthropic-messages' | 'gemini-generate-content';
+export type ModelProtocol =
+  'openai-chat-completions' | 'openai-responses' | 'anthropic-messages' | 'gemini-generate-content';
 export type DriverIdentity = 'openai' | 'anthropic' | 'gemini';
 export type ModelRole = unknown;
 export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -34,13 +35,23 @@ export interface ModelCapabilities extends BindingCapabilities {
 }
 export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 export type JsonObject = { readonly [key: string]: JsonValue };
-export type ModelMessage = { readonly role: 'system' | 'user' | 'assistant'; readonly content: string }
+export type ModelMessage =
+  | { readonly role: 'system' | 'user' | 'assistant'; readonly content: string }
   | { readonly role: 'tool'; readonly callId: string; readonly content: string };
-export interface ModelTool { readonly name: string; readonly description: string; readonly parameters: JsonObject }
-export type OutputPolicy = { readonly mode: 'text' }
+export interface ModelTool {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters: JsonObject;
+}
+export type OutputPolicy =
+  | { readonly mode: 'text' }
   | { readonly mode: 'strict-json' | 'portable-json'; readonly name: string; readonly schema: JsonObject };
 /** Opaque, bounded native state, never a public report or a source of configuration authority. */
-export interface ModelContinuation { readonly version: 1; readonly binding: string; readonly state: string }
+export interface ModelContinuation {
+  readonly version: 1;
+  readonly binding: string;
+  readonly state: string;
+}
 export interface ModelRequest {
   readonly messages: readonly ModelMessage[];
   readonly tools: readonly ModelTool[];
@@ -59,8 +70,13 @@ export interface ModelResponse {
   readonly toolCalls: readonly { readonly id: string; readonly name: string; readonly arguments: JsonObject }[];
   readonly finish: 'stop' | 'tool-calls';
   readonly nativeFinish: string;
-  readonly usage: { readonly inputTokens: number | null; readonly outputTokens: number | null; readonly totalTokens: number | null;
-    readonly cachedInputTokens: number | null; readonly reasoningTokens: number | null };
+  readonly usage: {
+    readonly inputTokens: number | null;
+    readonly outputTokens: number | null;
+    readonly totalTokens: number | null;
+    readonly cachedInputTokens: number | null;
+    readonly reasoningTokens: number | null;
+  };
   readonly continuation: ModelContinuation;
   readonly json?: JsonValue;
 }
@@ -69,14 +85,28 @@ export type ConversationResult = unknown;
 export type CredentialReference = { readonly kind: 'none' } | { readonly kind: 'api-key'; readonly reference: string };
 export type SelectedCredential = { readonly kind: 'none' } | { readonly kind: 'api-key'; readonly value: string };
 
-export type ModelFailureCode = 'invalid-binding' | 'invalid-request' | 'unsupported-control' | 'transport' | 'timeout'
-  | 'provider' | 'invalid-response' | 'output-schema' | 'refusal' | 'incomplete' | 'credential-exposure';
+export type ModelFailureCode =
+  | 'invalid-binding'
+  | 'invalid-request'
+  | 'unsupported-control'
+  | 'transport'
+  | 'timeout'
+  | 'provider'
+  | 'invalid-response'
+  | 'output-schema'
+  | 'refusal'
+  | 'incomplete'
+  | 'credential-exposure';
 export class ModelFailure extends Error {
   readonly code: ModelFailureCode;
   readonly status: number | undefined;
   readonly usage: ModelResponse['usage'] | undefined;
   readonly nativeFinish: string | undefined;
-  constructor(code: ModelFailureCode, status?: number, observed?: { readonly usage: ModelResponse['usage']; readonly nativeFinish?: string }) {
+  constructor(
+    code: ModelFailureCode,
+    status?: number,
+    observed?: { readonly usage: ModelResponse['usage']; readonly nativeFinish?: string },
+  ) {
     super(`Model ${code}`);
     this.name = 'ModelFailure';
     this.code = code;

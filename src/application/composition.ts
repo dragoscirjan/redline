@@ -31,7 +31,10 @@ export interface ReviewDependencies {
   readonly events: OperationalEvents;
 }
 
-export function createReviewLayer(configuration: ReviewConfiguration, dependencies: ReviewDependencies): Layer.Layer<ReviewApplication, Error> {
+export function createReviewLayer(
+  _configuration: ReviewConfiguration,
+  _dependencies: ReviewDependencies,
+): Layer.Layer<ReviewApplication, Error> {
   // Compose one scoped application for CLI/RPC/container callers; share the budget and preserve binding-local SDK state.
   // Publication is composed separately so its credentials cannot reach model or tool services.
   throw new Error('Not implemented: createReviewLayer');

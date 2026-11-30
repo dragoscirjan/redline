@@ -10,8 +10,11 @@ if (!/^(?:<\?xml[^>]*\?>\s*)?<svg\b/u.test(svg) || !svg.includes('id="archify-so
 }
 
 function normalizeLayout(fragment) {
-  return fragment.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gu,
-    (_match, open, css, close) => open + css.replace(/[ \t]+$/gmu, '') + close)
+  return fragment
+    .replace(
+      /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gu,
+      (_match, open, css, close) => open + css.replace(/[ \t]+$/gmu, '') + close,
+    )
     .replace(/^[ \t]+$/gmu, '');
 }
 

@@ -3,9 +3,13 @@ import { compileSchema, jsonBytes } from './schema.ts';
 
 describe('bounded JSON, unit', () => {
   it.each([
-    { value: null, bytes: 4 }, { value: true, bytes: 4 }, { value: 12, bytes: 2 },
-    { value: 'π', bytes: 4 }, { value: '"\\\n', bytes: 8 },
-    { value: [true, null, 1], bytes: 13 }, { value: { a: 1, b: 'x' }, bytes: 15 },
+    { value: null, bytes: 4 },
+    { value: true, bytes: 4 },
+    { value: 12, bytes: 2 },
+    { value: 'π', bytes: 4 },
+    { value: '"\\\n', bytes: 8 },
+    { value: [true, null, 1], bytes: 13 },
+    { value: { a: 1, b: 'x' }, bytes: 15 },
   ])('returns the UTF-8 serialization size for $value', ({ value, bytes }) => {
     expect(jsonBytes(value, 1000)).toBe(bytes);
   });
@@ -27,17 +31,24 @@ describe('bounded JSON, unit', () => {
       expect(serialize).not.toHaveBeenCalled();
       expect(() => jsonBytes(new Array(3), 100)).toThrow('invalid-json');
       expect(jsonBytes([0, 1, 2], 7)).toBe(7);
-    } finally { serialize.mockRestore(); }
+    } finally {
+      serialize.mockRestore();
+    }
   });
   it('rejects true cycles rather than overflowing recursion', () => {
-    const value: Record<string, unknown> = {}; value.self = value;
+    const value: Record<string, unknown> = {};
+    value.self = value;
     expect(() => jsonBytes(value, 1000)).toThrow('invalid-json');
   });
-  it.each([undefined, NaN, Infinity, 1n, Symbol('not-json'), () => undefined, new Date(), new Map()])('rejects non-JSON values: %s', value => {
-    expect(() => jsonBytes(value, 1000)).toThrow('invalid-json');
-  });
+  it.each([undefined, NaN, Infinity, 1n, Symbol('not-json'), () => undefined, new Date(), new Map()])(
+    'rejects non-JSON values: %s',
+    (value) => {
+      expect(() => jsonBytes(value, 1000)).toThrow('invalid-json');
+    },
+  );
   it('rejects over-deep JSON before serialization', () => {
-    let value: unknown = 'leaf'; for (let depth = 0; depth < 34; depth++) value = { value };
+    let value: unknown = 'leaf';
+    for (let depth = 0; depth < 34; depth++) value = { value };
     expect(() => jsonBytes(value, 100_000)).toThrow('json-depth');
   });
   it('checks escaped byte expansion as well as raw text size', () => {
@@ -47,13 +58,22 @@ describe('bounded JSON, unit', () => {
 
 describe('finite JSON Schema compiler, unit', () => {
   const schema = {
-    $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', title: 'Unit input',
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    type: 'object',
+    title: 'Unit input',
     properties: {
       mode: { type: 'string', enum: ['safe', 'strict'] },
       tag: { type: 'string', const: 'fixed', minLength: 5, maxLength: 5 },
-      values: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 10, multipleOf: 2 }, minItems: 1, maxItems: 2 },
+      values: {
+        type: 'array',
+        items: { type: 'integer', minimum: 0, maximum: 10, multipleOf: 2 },
+        minItems: 1,
+        maxItems: 2,
+      },
       enabled: { type: 'boolean', description: 'Explicit choice', default: false, examples: [true] },
-    }, required: ['mode', 'tag', 'values', 'enabled'], additionalProperties: false,
+    },
+    required: ['mode', 'tag', 'values', 'enabled'],
+    additionalProperties: false,
   };
   it('validates object, enum, constant, array, boolean and numeric constraints without mutating inputs', () => {
     const validate = compileSchema(schema, 65_536);
@@ -63,30 +83,51 @@ describe('finite JSON Schema compiler, unit', () => {
     expect(validate({ mode: 'safe', tag: 'fixed', values: [2] })).toBe(false);
   });
   it.each([
-    { mode: 'other' }, { tag: 'longer' }, { values: [] }, { values: [-2] }, { values: [12] },
-    { values: [1] }, { values: [0, 2, 4] }, { enabled: 'true' }, { extra: true },
-  ])('rejects values outside the declared constraints: %j', override => {
+    { mode: 'other' },
+    { tag: 'longer' },
+    { values: [] },
+    { values: [-2] },
+    { values: [12] },
+    { values: [1] },
+    { values: [0, 2, 4] },
+    { enabled: 'true' },
+    { extra: true },
+  ])('rejects values outside the declared constraints: %j', (override) => {
     const validate = compileSchema(schema, 65_536);
     expect(validate({ mode: 'safe', tag: 'fixed', values: [2], enabled: true, ...override })).toBe(false);
   });
   it('validates schema-valued additional properties and exclusive number bounds', () => {
-    const validate = compileSchema({ type: 'object', additionalProperties: { type: 'number', exclusiveMinimum: 0, exclusiveMaximum: 2 } }, 4096);
+    const validate = compileSchema(
+      { type: 'object', additionalProperties: { type: 'number', exclusiveMinimum: 0, exclusiveMaximum: 2 } },
+      4096,
+    );
     expect(validate({ value: 1 })).toBe(true);
     expect(validate({ value: 0 })).toBe(false);
     expect(validate({ value: 2 })).toBe(false);
   });
   it('does not accept inherited properties as required source data', () => {
-    const validate = compileSchema({ type: 'object', properties: { value: { type: 'string' } }, required: ['value'] }, 4096);
+    const validate = compileSchema(
+      { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] },
+      4096,
+    );
     expect(validate(Object.create({ value: 'inherited' }))).toBe(false);
   });
-  it.each(['$ref', '$defs', '$id', 'pattern', 'patternProperties', 'format', 'oneOf', 'anyOf', 'allOf'])
-    ('rejects unsupported keywords without resolving them: %s', keyword => {
-      expect(() => compileSchema({ type: 'object', [keyword]: 'https://never-fetch.invalid/schema' }, 4096)).toThrow('unsupported-schema');
-    });
+  it.each(['$ref', '$defs', '$id', 'pattern', 'patternProperties', 'format', 'oneOf', 'anyOf', 'allOf'])(
+    'rejects unsupported keywords without resolving them: %s',
+    (keyword) => {
+      expect(() => compileSchema({ type: 'object', [keyword]: 'https://never-fetch.invalid/schema' }, 4096)).toThrow(
+        'unsupported-schema',
+      );
+    },
+  );
   it.each([
-    true, [], { type: 'object', properties: [] }, { type: 'object', required: 'not-an-array' },
-    { type: 'string', minLength: -1 }, { type: 'object', $schema: 'http://json-schema.org/draft-07/schema#' },
-  ])('rejects invalid schemas or unsupported dialects: %j', value => {
+    true,
+    [],
+    { type: 'object', properties: [] },
+    { type: 'object', required: 'not-an-array' },
+    { type: 'string', minLength: -1 },
+    { type: 'object', $schema: 'http://json-schema.org/draft-07/schema#' },
+  ])('rejects invalid schemas or unsupported dialects: %j', (value) => {
     expect(() => compileSchema(value, 4096)).toThrow('MCP');
   });
   it('bounds schema bytes and the number of schema nodes', () => {

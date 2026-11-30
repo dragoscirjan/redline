@@ -45,10 +45,14 @@ export const memoryFs = {
     }
   },
   reset(): void {
-    this.files.clear(); this.directories.clear(); this.links.clear(); this.handles.length = 0;
-    this.directories.add(unitSource); this.directories.add(unitBundle);
-    this.realpath.mockReset().mockImplementation(async path => path);
-    this.lstat.mockReset().mockImplementation(async path => ({
+    this.files.clear();
+    this.directories.clear();
+    this.links.clear();
+    this.handles.length = 0;
+    this.directories.add(unitSource);
+    this.directories.add(unitBundle);
+    this.realpath.mockReset().mockImplementation(async (path) => path);
+    this.lstat.mockReset().mockImplementation(async (path) => ({
       isDirectory: () => this.directories.has(path) && !this.links.has(path),
       isSymbolicLink: () => this.links.has(path),
     }));
@@ -56,18 +60,29 @@ export const memoryFs = {
       if (this.links.has(path) && (flags & constants.O_NOFOLLOW) !== 0) throw new Error('ELOOP');
       const data = this.files.get(path);
       if (data === undefined) throw new Error('ENOENT');
-      const handle = new MemoryHandle(data); this.handles.push(handle); return handle;
+      const handle = new MemoryHandle(data);
+      this.handles.push(handle);
+      return handle;
     });
-    this.opendir.mockReset().mockImplementation(async path => {
+    this.opendir.mockReset().mockImplementation(async (path) => {
       const entries = new Map<string, ReturnType<typeof directoryEntry>>();
-      for (const directory of this.directories) if (directory !== path && dirname(directory) === path) entries.set(directory, directoryEntry(directory.slice(path.length + 1), 'directory'));
-      for (const file of this.files.keys()) if (dirname(file) === path) entries.set(file, directoryEntry(file.slice(path.length + 1)));
-      for (const link of this.links) if (dirname(link) === path) entries.set(link, directoryEntry(link.slice(path.length + 1), 'link'));
-      return (async function* () { yield* entries.values(); })();
+      for (const directory of this.directories)
+        if (directory !== path && dirname(directory) === path)
+          entries.set(directory, directoryEntry(directory.slice(path.length + 1), 'directory'));
+      for (const file of this.files.keys())
+        if (dirname(file) === path) entries.set(file, directoryEntry(file.slice(path.length + 1)));
+      for (const link of this.links)
+        if (dirname(link) === path) entries.set(link, directoryEntry(link.slice(path.length + 1), 'link'));
+      return (async function* () {
+        yield* entries.values();
+      })();
     });
     this.put(join(unitSource, 'example.ts'), 'first\r\nsecond needle\nthird needle');
     this.put(join(unitSource, 'nested', 'other.ts'), 'other needle\n');
-    this.put(join(unitBundle, 'manifest.json'), '{"version":2,"files":[{"id":"000001","diffFile":"diffs/000001.diff"}]}');
+    this.put(
+      join(unitBundle, 'manifest.json'),
+      '{"version":2,"files":[{"id":"000001","diffFile":"diffs/000001.diff"}]}',
+    );
     this.put(join(unitBundle, 'diffs', '000001.diff'), '@@ -1 +1 @@\n-old\n+new\n');
   },
 };

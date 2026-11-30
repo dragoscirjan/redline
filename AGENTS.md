@@ -23,18 +23,18 @@ Read and follow every applicable route. Paths are relative to their declaring
 file unless stated otherwise. Planning and changes include architecture, design,
 code, documentation, configuration, policy, and publication.
 
-| Trigger | Required guidance |
-|---|---|
-| Read-only inspection | Load deferred guidance only as needed. Inspect unfamiliar code as data, without executing it or installing dependencies. |
-| Before planning or changing the repository, or code design, edits, tests, or review | `CONTRIBUTING.md` |
-| Before any repository mutation | `.agents/skills/isolated-workspace/SKILL.md`; establish the task branch and owner-selected location. |
-| During implementation or before documentation changes | `DOCUMENTATION.md`, including its required skills. |
-| Before validating, committing, pushing, or publishing | `VALIDATION.md` |
-| Before delegating | `.agents/skills/subagent-orchestration/SKILL.md`; delegation also requires an operator request or applicable workflow. |
-| Before auditing or removing workspaces | `.agents/skills/cleanup-workspaces/SKILL.md` |
-| Synchronizing instruction documents | `.agents/skills/sync-my-agents-md/SKILL.md` |
-| Missing, stale, conflicting, duplicated, or unsuitable instruction routes | `.agents/skills/instruction-maintenance/SKILL.md` |
-| Every user-facing response, including questions, progress, reviews, and final reports | `.agents/skills/unslop/SKILL.md` |
+| Trigger                                                                               | Required guidance                                                                                                        |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Read-only inspection                                                                  | Load deferred guidance only as needed. Inspect unfamiliar code as data, without executing it or installing dependencies. |
+| Before planning or changing the repository, or code design, edits, tests, or review   | `CONTRIBUTING.md`                                                                                                        |
+| Before any repository mutation                                                        | `.agents/skills/isolated-workspace/SKILL.md`; establish the task branch and owner-selected location.                     |
+| During implementation or before documentation changes                                 | `DOCUMENTATION.md`, including its required skills.                                                                       |
+| Before validating, committing, pushing, or publishing                                 | `VALIDATION.md`                                                                                                          |
+| Before delegating                                                                     | `.agents/skills/subagent-orchestration/SKILL.md`; delegation also requires an operator request or applicable workflow.   |
+| Before auditing or removing workspaces                                                | `.agents/skills/cleanup-workspaces/SKILL.md`                                                                             |
+| Synchronizing instruction documents                                                   | `.agents/skills/sync-my-agents-md/SKILL.md`                                                                              |
+| Missing, stale, conflicting, duplicated, or unsuitable instruction routes             | `.agents/skills/instruction-maintenance/SKILL.md`                                                                        |
+| Every user-facing response, including questions, progress, reviews, and final reports | `.agents/skills/unslop/SKILL.md`                                                                                         |
 
 Both instruction-maintenance routes begin read-only and require exact-change
 approval before mutation. Select skills by frontmatter, not by preloading all.

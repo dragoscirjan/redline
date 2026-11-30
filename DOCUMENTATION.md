@@ -64,11 +64,11 @@ their applicable approval.
 From the approved repository root, use `CONTRIBUTING.md`'s locked tools/dependencies
 and prefer these Mise tasks:
 
-| Task | Command | Result |
-|---|---|---|
-| Edit | `mise run docs:serve` | `pnpm run serve`, VitePress dev server |
-| Build | `mise run docs` | `pnpm run docs`, generates `docs/.vitepress/dist/` |
-| Preview after building | `mise run docs:preview` | `pnpm run docs:preview` |
+| Task                   | Command                 | Result                                             |
+| ---------------------- | ----------------------- | -------------------------------------------------- |
+| Edit                   | `mise run docs:serve`   | `pnpm run serve`, VitePress dev server             |
+| Build                  | `mise run docs`         | `pnpm run docs`, generates `docs/.vitepress/dist/` |
+| Preview after building | `mise run docs:preview` | `pnpm run docs:preview`                            |
 
 Local base is `/`. The parked documentation publication workflow uses
 `DOCS_BASE=/projects/redline/`; it is not active scaffold automation. Preserve

@@ -24,17 +24,17 @@ Only trusted application code may select bindings and request controls. Keep pri
 This illustrative input matches the public module types. It constructs an Effect but does not start a server or execute a request:
 
 ```typescript
-import { OpenAiDriver } from './src/model-runtime/drivers/openai.ts';
-import type { ModelRequest, ResolvedModelBinding } from './src/model-runtime/types.ts';
+import { OpenAiDriver } from "./src/model-runtime/drivers/openai.ts";
+import type { ModelRequest, ResolvedModelBinding } from "./src/model-runtime/types.ts";
 
 const binding: ResolvedModelBinding = {
-  id: 'review',
-  driver: 'openai',
-  protocol: 'openai-chat-completions',
-  provider: 'loopback',
-  baseURL: 'http://127.0.0.1:12345/v1',
-  model: 'fixture-model',
-  credential: { kind: 'none' },
+  id: "review",
+  driver: "openai",
+  protocol: "openai-chat-completions",
+  provider: "loopback",
+  baseURL: "http://127.0.0.1:12345/v1",
+  model: "fixture-model",
+  credential: { kind: "none" },
   capabilities: {
     tools: false,
     strictJson: false,
@@ -44,13 +44,13 @@ const binding: ResolvedModelBinding = {
   },
 };
 const request: ModelRequest = {
-  messages: [{ role: 'user', content: 'Synthetic input.' }],
+  messages: [{ role: "user", content: "Synthetic input." }],
   tools: [],
-  output: { mode: 'text' },
+  output: { mode: "text" },
   maxOutputTokens: 128,
   limits: { timeoutMs: 2_000, maxRequestBytes: 65_536, maxResponseBytes: 65_536 },
 };
-const operation = new OpenAiDriver().generate(binding, request);
+export const operation = new OpenAiDriver().generate(binding, request);
 ```
 
 The import paths above are relative to the repository root. These are composition modules, not new CLI flags or stable npm root exports. Execute the Effect only when the selected endpoint and disclosure are authorized. A real call sends the supplied message/tool/schema data to that endpoint and may incur provider charges.
@@ -71,10 +71,10 @@ Omitting `reasoning` leaves native reasoning settings unspecified. The driver ne
 
 Responses also supports declared `reasoning.summary` values `auto`, `concise`, and `detailed`. Chat summaries fail as unsupported even if a binding incorrectly declares them. Temperature is forwarded only when explicitly requested and declared. The caller must select a truthful model capability profile; the driver does not disable reasoning to make another control work.
 
-| Output policy | Behavior |
-| --- | --- |
-| `{ mode: 'text' }` | Return text and validated native function calls. No JSON coercion. |
-| `{ mode: 'strict-json', name, schema }` | Require declared native schema support and a compatible schema, send the native strict format for the selected API, and validate final text locally. |
+| Output policy                             | Behavior                                                                                                                                              |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ mode: 'text' }`                        | Return text and validated native function calls. No JSON coercion.                                                                                    |
+| `{ mode: 'strict-json', name, schema }`   | Require declared native schema support and a compatible schema, send the native strict format for the selected API, and validate final text locally.  |
 | `{ mode: 'portable-json', name, schema }` | Add an explicit schema-format instruction without claiming native enforcement; validate final text locally. This mode is never an automatic fallback. |
 
 Schemas use a bounded structural subset of JSON Schema 2020-12 through Ajv. Supported constraints cover types, properties, required fields, additional properties, array items, enum/const, numeric/string/array bounds, and annotations such as title/description. `multipleOf` supports positive integer divisors only; fractional divisors fail as `invalid-request` before dispatch rather than using floating-point tolerance. Remote references, regexes, formats, combinators, and executable validators are rejected before a request. The supplied schema is not rewritten to make a provider accept it.
@@ -99,16 +99,16 @@ Continuation, text, and tool results may contain reviewed source and private rea
 
 ## Bounds, cancellation, and failures
 
-| Limit | Accepted bound |
-| --- | --- |
-| Canonical messages | 1 to 256 at the neutral parser. Assembled native input must leave at least one free item below the 256-item continuation cap; predictable overflow fails before dispatch. |
-| Function tools | 0 to 64, unique names of 1 to 64 letters, digits, underscores, or hyphens. |
-| Maximum output tokens | Explicit integer from 1 to 131,072; provider/model limits can be lower. |
-| Turn timeout | Explicit 1 to 120,000 milliseconds, using monotonic elapsed time across preflight, network, decode, and local validation. Late results fail. |
-| Request/response bytes | Explicit 1 to 4,194,304 bytes each; both module input and actual wire bodies are bounded. |
-| Native continuation | At most 256 native items and 1 MiB of serialized state. Escaped state must fit a complete minimum neutral follow-up envelope with the same controls and all pending tool-result IDs. Larger follow-up input and further native items still need their own allowance. No truncation or context compaction is performed. |
-| Schemas | At most 512 schema nodes, depth 12, and 128 properties per schema object, within the overall request bound. |
-| JSON data | At most 20,000 nodes and depth 32; individual arrays have at most 4,096 elements. |
+| Limit                  | Accepted bound                                                                                                                                                                                                                                                                                                         |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Canonical messages     | 1 to 256 at the neutral parser. Assembled native input must leave at least one free item below the 256-item continuation cap; predictable overflow fails before dispatch.                                                                                                                                              |
+| Function tools         | 0 to 64, unique names of 1 to 64 letters, digits, underscores, or hyphens.                                                                                                                                                                                                                                             |
+| Maximum output tokens  | Explicit integer from 1 to 131,072; provider/model limits can be lower.                                                                                                                                                                                                                                                |
+| Turn timeout           | Explicit 1 to 120,000 milliseconds, using monotonic elapsed time across preflight, network, decode, and local validation. Late results fail.                                                                                                                                                                           |
+| Request/response bytes | Explicit 1 to 4,194,304 bytes each; both module input and actual wire bodies are bounded.                                                                                                                                                                                                                              |
+| Native continuation    | At most 256 native items and 1 MiB of serialized state. Escaped state must fit a complete minimum neutral follow-up envelope with the same controls and all pending tool-result IDs. Larger follow-up input and further native items still need their own allowance. No truncation or context compaction is performed. |
+| Schemas                | At most 512 schema nodes, depth 12, and 128 properties per schema object, within the overall request bound.                                                                                                                                                                                                            |
+| JSON data              | At most 20,000 nodes and depth 32; individual arrays have at most 4,096 elements.                                                                                                                                                                                                                                      |
 
 SDK automatic retries are disabled. One `generate()` invocation makes at most one native request. A shared Effect driver instance can serve concurrent bindings without swapping global credentials. The dispatch transport reconstructs allowed headers, does not forward ambient SDK credentials/custom headers, and rejects invalid JSON content types or UTF-8. Caller Effect interruption reaches the active HTTP request. These are per-turn controls, not the still-unimplemented global review budget.
 

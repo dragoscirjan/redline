@@ -5,94 +5,216 @@ import { OpenAiDriver } from '../openai.ts';
 import { chatReply, responsesReply, wireFixture } from './wire.fixture.ts';
 
 const releases: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const close of releases.splice(0).reverse()) await close(); });
+afterEach(async () => {
+  for (const close of releases.splice(0).reverse()) await close();
+});
 async function wire(...args: Parameters<typeof wireFixture>) {
-  const fixture = await wireFixture(...args); releases.push(fixture.close); return fixture;
+  const fixture = await wireFixture(...args);
+  releases.push(fixture.close);
+  return fixture;
 }
 
 it('uses the real SDK native Chat endpoint and returns normalized text, usage, and finish metadata', async () => {
   const server = await wire('chat');
   const result = await Effect.runPromise(new OpenAiDriver().generate(fixtureBinding(server.baseURL), fixtureRequest()));
-  expect(result).toMatchObject({ bindingId: 'review', id: 'chat-fixture', model: 'fixture-model', text: 'Synthetic answer.',
-    toolCalls: [], finish: 'stop', nativeFinish: 'stop', usage: { inputTokens: 11, outputTokens: 7, totalTokens: 18,
-      cachedInputTokens: null, reasoningTokens: null } });
-  expect(server.requests[0]?.body).toEqual({ model: 'fixture-model', messages: [{ role: 'user', content: 'Synthetic review input.' }],
-    max_completion_tokens: 128, stream: false, store: false });
+  expect(result).toMatchObject({
+    bindingId: 'review',
+    id: 'chat-fixture',
+    model: 'fixture-model',
+    text: 'Synthetic answer.',
+    toolCalls: [],
+    finish: 'stop',
+    nativeFinish: 'stop',
+    usage: { inputTokens: 11, outputTokens: 7, totalTokens: 18, cachedInputTokens: null, reasoningTokens: null },
+  });
+  expect(server.requests[0]?.body).toEqual({
+    model: 'fixture-model',
+    messages: [{ role: 'user', content: 'Synthetic review input.' }],
+    max_completion_tokens: 128,
+    stream: false,
+    store: false,
+  });
   expect(server.requests[0]?.headers.authorization).toBeUndefined();
 });
 
 it('uses the distinct native Responses endpoint without implicit server-side storage', async () => {
   const server = await wire('responses');
-  const result = await Effect.runPromise(new OpenAiDriver().generate(fixtureBinding(server.baseURL, 'openai-responses'), fixtureRequest()));
-  expect(result).toMatchObject({ text: 'Synthetic answer.', finish: 'stop', nativeFinish: 'completed',
-    usage: { inputTokens: 13, outputTokens: 9, totalTokens: 22 } });
-  expect(server.requests[0]?.body).toEqual({ model: 'fixture-model', input: [{ role: 'user', content: 'Synthetic review input.' }],
-    max_output_tokens: 128, stream: false, store: false, include: ['reasoning.encrypted_content'] });
+  const result = await Effect.runPromise(
+    new OpenAiDriver().generate(fixtureBinding(server.baseURL, 'openai-responses'), fixtureRequest()),
+  );
+  expect(result).toMatchObject({
+    text: 'Synthetic answer.',
+    finish: 'stop',
+    nativeFinish: 'completed',
+    usage: { inputTokens: 13, outputTokens: 9, totalTokens: 22 },
+  });
+  expect(server.requests[0]?.body).toEqual({
+    model: 'fixture-model',
+    input: [{ role: 'user', content: 'Synthetic review input.' }],
+    max_output_tokens: 128,
+    stream: false,
+    store: false,
+    include: ['reasoning.encrypted_content'],
+  });
 });
 
 it('reports declared capabilities without probing a provider or claiming verified model support', async () => {
   const binding = fixtureBinding();
   const capabilities = await Effect.runPromise(new OpenAiDriver().capabilities(binding));
-  expect(capabilities).toEqual({ ...binding.capabilities, driver: 'openai', protocol: 'openai-chat-completions',
-    source: 'declared', streaming: false, continuation: true });
+  expect(capabilities).toEqual({
+    ...binding.capabilities,
+    driver: 'openai',
+    protocol: 'openai-chat-completions',
+    source: 'declared',
+    streaming: false,
+    continuation: true,
+  });
 });
 
-it.each(['chat', 'responses'] as const)('preserves selected reasoning controls on the native %s wire', async api => {
+it.each(['chat', 'responses'] as const)('preserves selected reasoning controls on the native %s wire', async (api) => {
   const server = await wire(api);
   const binding = fixtureBinding(server.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses');
-  const reasoning = api === 'chat' ? { effort: 'high' as const } : { effort: 'high' as const, summary: 'detailed' as const };
+  const reasoning =
+    api === 'chat' ? { effort: 'high' as const } : { effort: 'high' as const, summary: 'detailed' as const };
   await Effect.runPromise(new OpenAiDriver().generate(binding, { ...fixtureRequest(), reasoning, temperature: 0.2 }));
-  expect(server.requests[0]?.body).toMatchObject(api === 'chat' ? { reasoning_effort: 'high', temperature: 0.2 }
-    : { reasoning: { effort: 'high', summary: 'detailed' }, temperature: 0.2 });
+  expect(server.requests[0]?.body).toMatchObject(
+    api === 'chat'
+      ? { reasoning_effort: 'high', temperature: 0.2 }
+      : { reasoning: { effort: 'high', summary: 'detailed' }, temperature: 0.2 },
+  );
 });
 
-const answerSchema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false };
-it.each([['chat', 'strict-json'], ['responses', 'strict-json'], ['chat', 'portable-json'], ['responses', 'portable-json']] as const)
-  ('uses explicit %s %s output and validates it locally', async (api, mode) => {
-    const server = await wire(api, (_input, response) => response.end(JSON.stringify(api === 'chat' ? chatReply('{"ok":true}') : responsesReply('{"ok":true}'))));
-    const binding = fixtureBinding(server.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses');
-    const result = await Effect.runPromise(new OpenAiDriver().generate(binding, { ...fixtureRequest(), output: { mode, name: 'answer', schema: answerSchema } }));
-    expect(result.json).toEqual({ ok: true });
-    const body = server.requests[0]?.body;
-    if (mode === 'strict-json') expect(body).toMatchObject(api === 'chat'
-      ? { response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: answerSchema } } }
-      : { text: { format: { type: 'json_schema', name: 'answer', strict: true, schema: answerSchema } } });
-    else { expect(body?.response_format).toBeUndefined(); expect(body?.text).toBeUndefined(); expect(JSON.stringify(body)).toContain('matching this schema'); }
-  });
-
-const lookup = { name: 'lookup', description: 'Read synthetic data.', parameters: {
-  type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false } };
-it.each(['chat', 'responses'] as const)('round-trips native %s tool results and reasoning without an SDK agent loop', async api => {
-  let turn = 0;
-  const server = await wire(api, (_input, response) => {
-    if (++turn > 1) { response.end(JSON.stringify(api === 'chat' ? chatReply() : responsesReply())); return; }
-    response.end(JSON.stringify(api === 'chat' ? { ...chatReply(), choices: [{ index: 0, finish_reason: 'tool_calls', message: {
-      role: 'assistant', content: null, reasoning_content: 'native-reasoning', tool_calls: [{ id: 'call-fixture', type: 'function',
-        function: { name: 'lookup', arguments: '{"path":"file.ts"}' } }] } }] }
-      : { ...responsesReply(), output: [
-        { type: 'reasoning', id: 'reasoning-fixture', summary: [], encrypted_content: 'encrypted-fixture' },
-        { type: 'function_call', id: 'function-fixture', call_id: 'call-fixture', name: 'lookup', arguments: '{"path":"file.ts"}' },
-      ] }));
-  });
+const answerSchema = {
+  type: 'object',
+  properties: { ok: { type: 'boolean' } },
+  required: ['ok'],
+  additionalProperties: false,
+};
+async function outputTurn(api: 'chat' | 'responses', mode: 'strict-json' | 'portable-json') {
+  const server = await wire(api, (_input, response) =>
+    response.end(JSON.stringify(api === 'chat' ? chatReply('{"ok":true}') : responsesReply('{"ok":true}'))),
+  );
   const binding = fixtureBinding(server.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses');
-  const driver = new OpenAiDriver();
-  const first = await Effect.runPromise(driver.generate(binding, { ...fixtureRequest(), tools: [lookup] }));
-  expect(first).toMatchObject({ finish: 'tool-calls', toolCalls: [{ id: 'call-fixture', name: 'lookup', arguments: { path: 'file.ts' } }] });
-  expect(server.requests).toHaveLength(1);
-  expect(server.requests[0]?.body.tools).toEqual(api === 'chat'
-    ? [{ type: 'function', function: { ...lookup, strict: false } }]
-    : [{ type: 'function', ...lookup, strict: false }]);
-  const second = await Effect.runPromise(driver.generate(binding, { ...fixtureRequest(), tools: [lookup], continuation: first.continuation,
-    messages: [{ role: 'tool', callId: 'call-fixture', content: '{"ok":true}' }] }));
-  expect(second.text).toBe('Synthetic answer.');
-  const next = server.requests[1]?.body;
-  expect(next?.previous_response_id).toBeUndefined();
-  if (api === 'chat') expect(next?.messages).toEqual(expect.arrayContaining([
-    expect.objectContaining({ role: 'assistant', reasoning_content: 'native-reasoning' }),
-    { role: 'tool', tool_call_id: 'call-fixture', content: '{"ok":true}' },
-  ]));
-  else expect(next?.input).toEqual(expect.arrayContaining([
-    { type: 'reasoning', id: 'reasoning-fixture', summary: [], encrypted_content: 'encrypted-fixture' },
-    { type: 'function_call_output', call_id: 'call-fixture', output: '{"ok":true}' },
-  ]));
+  const result = await Effect.runPromise(
+    new OpenAiDriver().generate(binding, {
+      ...fixtureRequest(),
+      output: { mode, name: 'answer', schema: answerSchema },
+    }),
+  );
+  return { result, body: server.requests[0]?.body };
+}
+
+it.each(['chat', 'responses'] as const)('uses native %s strict JSON and validates it locally', async (api) => {
+  const { result, body } = await outputTurn(api, 'strict-json');
+  expect(result.json).toEqual({ ok: true });
+  expect(body).toMatchObject(
+    api === 'chat'
+      ? {
+          response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: answerSchema } },
+        }
+      : { text: { format: { type: 'json_schema', name: 'answer', strict: true, schema: answerSchema } } },
+  );
 });
+
+it.each(['chat', 'responses'] as const)('uses explicit %s portable JSON and validates it locally', async (api) => {
+  const { result, body } = await outputTurn(api, 'portable-json');
+  expect(result.json).toEqual({ ok: true });
+  expect(body?.response_format).toBeUndefined();
+  expect(body?.text).toBeUndefined();
+  expect(JSON.stringify(body)).toContain('matching this schema');
+});
+
+const lookup = {
+  name: 'lookup',
+  description: 'Read synthetic data.',
+  parameters: {
+    type: 'object',
+    properties: { path: { type: 'string' } },
+    required: ['path'],
+    additionalProperties: false,
+  },
+};
+it.each(['chat', 'responses'] as const)(
+  'round-trips native %s tool results and reasoning without an SDK agent loop',
+  async (api) => {
+    let turn = 0;
+    const server = await wire(api, (_input, response) => {
+      if (++turn > 1) {
+        response.end(JSON.stringify(api === 'chat' ? chatReply() : responsesReply()));
+        return;
+      }
+      response.end(
+        JSON.stringify(
+          api === 'chat'
+            ? {
+                ...chatReply(),
+                choices: [
+                  {
+                    index: 0,
+                    finish_reason: 'tool_calls',
+                    message: {
+                      role: 'assistant',
+                      content: null,
+                      reasoning_content: 'native-reasoning',
+                      tool_calls: [
+                        {
+                          id: 'call-fixture',
+                          type: 'function',
+                          function: { name: 'lookup', arguments: '{"path":"file.ts"}' },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }
+            : {
+                ...responsesReply(),
+                output: [
+                  { type: 'reasoning', id: 'reasoning-fixture', summary: [], encrypted_content: 'encrypted-fixture' },
+                  {
+                    type: 'function_call',
+                    id: 'function-fixture',
+                    call_id: 'call-fixture',
+                    name: 'lookup',
+                    arguments: '{"path":"file.ts"}',
+                  },
+                ],
+              },
+        ),
+      );
+    });
+    const binding = fixtureBinding(server.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses');
+    const driver = new OpenAiDriver();
+    const first = await Effect.runPromise(driver.generate(binding, { ...fixtureRequest(), tools: [lookup] }));
+    expect(first).toMatchObject({
+      finish: 'tool-calls',
+      toolCalls: [{ id: 'call-fixture', name: 'lookup', arguments: { path: 'file.ts' } }],
+    });
+    expect(server.requests).toHaveLength(1);
+    expect(server.requests[0]?.body.tools).toEqual(
+      api === 'chat'
+        ? [{ type: 'function', function: { ...lookup, strict: false } }]
+        : [{ type: 'function', ...lookup, strict: false }],
+    );
+    const second = await Effect.runPromise(
+      driver.generate(binding, {
+        ...fixtureRequest(),
+        tools: [lookup],
+        continuation: first.continuation,
+        messages: [{ role: 'tool', callId: 'call-fixture', content: '{"ok":true}' }],
+      }),
+    );
+    expect(second.text).toBe('Synthetic answer.');
+    const next = server.requests[1]?.body;
+    expect(next?.previous_response_id).toBeUndefined();
+    const assistant = expect.objectContaining({ role: 'assistant', reasoning_content: 'native-reasoning' });
+    const expectedItems =
+      api === 'chat'
+        ? [assistant, { role: 'tool', tool_call_id: 'call-fixture', content: '{"ok":true}' }]
+        : [
+            { type: 'reasoning', id: 'reasoning-fixture', summary: [], encrypted_content: 'encrypted-fixture' },
+            { type: 'function_call_output', call_id: 'call-fixture', output: '{"ok":true}' },
+          ];
+    expect(api === 'chat' ? next?.messages : next?.input).toEqual(expect.arrayContaining(expectedItems));
+  },
+);

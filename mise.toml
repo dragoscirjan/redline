@@ -4,6 +4,22 @@ node = "24"
 bun = "1.4.4"
 python = "3.12"
 
+[tasks.format]
+description = "Format supported active first-party files"
+run = "pnpm run format"
+
+[tasks."format:check"]
+description = "Check active first-party formatting"
+run = "pnpm run format:check"
+
+[tasks.lint]
+description = "Lint active first-party files with zero warnings"
+run = "pnpm run lint"
+
+[tasks.commitlint]
+description = "Check Conventional Commits in the selected Git range"
+run = "pnpm run commitlint"
+
 [tasks.typecheck]
 description = "Check active scaffold TypeScript"
 run = "pnpm run typecheck"
@@ -17,8 +33,15 @@ description = "Run active Vitest and Bats scaffold tests"
 run = "pnpm test"
 
 [tasks.validate]
-description = "Check types, test the active scaffold, and build its docs"
-run = ["mise run typecheck", "mise run test", "mise run docs"]
+description = "Check formatting, types, lint, tests, docs, and commit messages"
+run = [
+  "mise run format:check",
+  "mise run typecheck",
+  "mise run lint",
+  "mise run test",
+  "mise run docs",
+  "mise run commitlint",
+]
 
 [tasks.docs]
 description = "Build the active VitePress documentation site"

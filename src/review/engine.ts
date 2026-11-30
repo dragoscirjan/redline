@@ -21,12 +21,18 @@ export interface ReviewEngineContext {
 }
 
 export class ReviewEngine {
-  reviewFile(input: FileReviewInput, context: ReviewEngineContext): Effect.Effect<CandidateValidationResult, Error, Scope.Scope> {
+  reviewFile(
+    _input: FileReviewInput,
+    _context: ReviewEngineContext,
+  ): Effect.Effect<CandidateValidationResult, Error, Scope.Scope> {
     // Run the fixed per-file prompt through its selected binding, then validate every candidate against authoritative evidence.
     return Effect.fail(new Error('Not implemented: ReviewEngine.reviewFile'));
   }
 
-  reviewChange(capture: CapturedRevision, context: ReviewEngineContext): Effect.Effect<ReviewDocument, Error, Scope.Scope> {
+  reviewChange(
+    _capture: CapturedRevision,
+    _context: ReviewEngineContext,
+  ): Effect.Effect<ReviewDocument, Error, Scope.Scope> {
     // Bound file concurrency and retries, preserve omissions/coverage and synthesize one coherent JSON result across mixed drivers.
     return Effect.fail(new Error('Not implemented: ReviewEngine.reviewChange'));
   }

@@ -55,25 +55,32 @@ function snapshotFiles(snapshot: Snapshot): Map<string, string> {
 describe('parked baseline inventory', () => {
   it('records only the owner-approved retained edit and obsolete-file deletion', () => {
     expect(manifest.baseline).toBe('8986941ea0294b6da356ec6dd6aa43bfc047ad49');
-    expect(exceptions.map(entry => [entry.path, entry.decision])).toEqual([
+    expect(exceptions.map((entry) => [entry.path, entry.decision])).toEqual([
       ['archive/pre-v4/mise.toml', 'preserve-owner-edit'],
       ['archive/pre-v4/github/action.yaml.old', 'retire-old-file'],
     ]);
     for (const entry of exceptions) {
       expect(entry.baselineSha256).toMatch(/^[a-f0-9]{64}$/u);
       expect(entry.reason.length).toBeGreaterThan(0);
-      expect(entry.retainedSha256 === null ? existsSync(join(project, entry.path)) : sha256(join(project, entry.path)))
-        .toBe(entry.retainedSha256 === null ? false : entry.retainedSha256);
-      expect(manifest.snapshots.filter(snapshot => entry.path === snapshot.archived
-        || snapshot.kind === 'directory' && entry.path.startsWith(snapshot.archived + '/'))).toHaveLength(1);
+      expect(
+        entry.retainedSha256 === null ? existsSync(join(project, entry.path)) : sha256(join(project, entry.path)),
+      ).toBe(entry.retainedSha256 === null ? false : entry.retainedSha256);
+      expect(
+        manifest.snapshots.filter(
+          (snapshot) =>
+            entry.path === snapshot.archived ||
+            (snapshot.kind === 'directory' && entry.path.startsWith(snapshot.archived + '/')),
+        ),
+      ).toHaveLength(1);
     }
   });
 
-  it.each(manifest.snapshots)('verifies $archived against its recorded identity and exceptions', snapshot => {
+  it.each(manifest.snapshots)('verifies $archived against its recorded identity and exceptions', (snapshot) => {
     const files = snapshotFiles(snapshot);
     for (const entry of exceptions) {
-      const belongs = entry.path === snapshot.archived
-        || snapshot.kind === 'directory' && entry.path.startsWith(snapshot.archived + '/');
+      const belongs =
+        entry.path === snapshot.archived ||
+        (snapshot.kind === 'directory' && entry.path.startsWith(snapshot.archived + '/'));
       if (!belongs) continue;
       const path = snapshot.kind === 'file' ? '' : entry.path.slice(snapshot.archived.length + 1);
       expect(files.get(path)).toBe(entry.retainedSha256 ?? undefined);
@@ -81,21 +88,29 @@ describe('parked baseline inventory', () => {
       files.set(path, entry.baselineSha256);
     }
     expect(files.size).toBe(snapshot.files);
-    const hash = snapshot.kind === 'file' ? files.get('') : createHash('sha256').update(
-      [...files].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
-        .map(([path, digest]) => path + '\\0' + digest + '\\n').join(''),
-    ).digest('hex');
+    const hash =
+      snapshot.kind === 'file'
+        ? files.get('')
+        : createHash('sha256')
+            .update(
+              [...files]
+                .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+                .map(([path, digest]) => path + '\\0' + digest + '\\n')
+                .join(''),
+            )
+            .digest('hex');
     expect(hash).toBe(snapshot.sha256);
   });
 
-  it.each(manifest.reuse)('resolves the historical and active paths for $active', entry => {
+  it.each(manifest.reuse)('resolves the historical and active paths for $active', (entry) => {
     expect(existsSync(join(project, entry.source))).toBe(true);
     expect(existsSync(join(project, entry.active))).toBe(true);
   });
 
   it('keeps historical project instructions in reference-named snapshots', () => {
-    const instructions = manifest.snapshots.filter(snapshot =>
-      ['AGENTS.md', 'CONTRIBUTING.md', 'VALIDATION.md'].includes(snapshot.original));
+    const instructions = manifest.snapshots.filter((snapshot) =>
+      ['AGENTS.md', 'CONTRIBUTING.md', 'VALIDATION.md'].includes(snapshot.original),
+    );
     expect(instructions).toHaveLength(3);
     for (const snapshot of instructions) expect(snapshot.archived).toMatch(/\.reference\.md$/u);
   });

@@ -10,10 +10,10 @@ The earlier standalone recovery probe has been removed with its development depe
 
 ## Separate the two boundaries
 
-| Boundary | Responsibility | Current declaration |
-| --- | --- | --- |
-| Native model driver | Execute one native model turn and report the selected binding's capabilities. Do not run a tool loop or silently switch bindings. | `ModelDriver` in `src/model-runtime/types.ts`; the [OpenAI module](./model-drivers.md) implements native Chat/Responses. Anthropic and Gemini remain scaffolds. |
-| Conversation executor | Own the bounded sequence of model turns and approved tool calls for one binding, using the supplied tools and run budget. | `ConversationRunner` in `src/model-runtime/conversation.ts`. |
+| Boundary              | Responsibility                                                                                                                    | Current declaration                                                                                                                                             |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Native model driver   | Execute one native model turn and report the selected binding's capabilities. Do not run a tool loop or silently switch bindings. | `ModelDriver` in `src/model-runtime/types.ts`; the [OpenAI module](./model-drivers.md) implements native Chat/Responses. Anthropic and Gemini remain scaffolds. |
+| Conversation executor | Own the bounded sequence of model turns and approved tool calls for one binding, using the supplied tools and run budget.         | `ConversationRunner` in `src/model-runtime/conversation.ts`.                                                                                                    |
 
 Pi Durable is a conversation-execution candidate, not another provider-specific driver. Persisting a single `generate()` call is technically possible, but would not by itself restore its caller's conversation or the overall review workflow. A separate pi-ai driver is not required for the proposed custom-task integration.
 
@@ -33,10 +33,10 @@ export interface ConversationRunner {
 
 `ConversationContext` supplies the selected `ModelDriver`, `ToolDispatcher`, trusted `ToolExecutionContext`, and `RunBudget`. `ReviewDependencies.conversation` and `ReviewEngineContext.conversation` depend on `ConversationRunner`, not a concrete class. The context remains live application state, not a serialization format.
 
-| Implementation | Location | Status |
-| --- | --- | --- |
-| `ModelConversation` | `src/model-runtime/conversation.ts` | Direct-SDK/Effect baseline scaffold. `run()` fails explicitly. |
-| `PiDurableConversation` | `src/model-runtime/pi-durable.ts` | Planned custom-task executor behind the same contract. `run()` fails explicitly without importing Pi Durable. |
+| Implementation          | Location                            | Status                                                                                                        |
+| ----------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `ModelConversation`     | `src/model-runtime/conversation.ts` | Direct-SDK/Effect baseline scaffold. `run()` fails explicitly.                                                |
+| `PiDurableConversation` | `src/model-runtime/pi-durable.ts`   | Planned custom-task executor behind the same contract. `run()` fails explicitly without importing Pi Durable. |
 
 `ConversationRequest`, `ConversationResult`, and shared budget snapshots still have undecided payload schemas. The [single-turn OpenAI contract](./model-drivers.md) now defines model bindings, requests, responses, failures and opaque native continuation independently. None of those types is a durable run/persistence schema. The conversation interface preserves the integration point; it does not yet specify a restart API or durable state schema.
 
@@ -59,13 +59,13 @@ This is a target design, not a working call chain. Trusted application compositi
 
 ### Execution ownership
 
-| Area | Current direct-SDK/Effect target | Proposed durable executor, subject to implementation approval |
-| --- | --- | --- |
-| Model protocols | Native drivers preserve API-specific reasoning, continuation, usage, failures, and selected credentials. | Custom phases call those same drivers. Do not replace the #255 boundary with pi-ai types. |
-| Model/tool progress | Redline owns the conversation; Effect manages lifecycle and retries. | Redline defines the conversation phases; Pi Durable schedules and checkpoints them. Effect manages the outer application scope and owned resources, with an explicit cancellation bridge. |
-| Tool access | The scoped MCP client and captured-source dispatcher enforce trusted profile permissions and bounded calls. | Reuse that dispatcher and reconnect through trusted configuration after restart. Do not enable package-provided shell, codemode, or extra MCP tools. |
-| Budgets and retries | One application allowance includes all stages, SDK attempts, and transport retries. | Preserve the same allowance and original deadline in durable accounting. Reserve attempts before effects. Neither Effect nor a driver may independently retry the same operation outside that accounting. |
-| Results and publication | Redline validates captured-byte evidence and coverage before authoritative output. Publication is a separate authorized operation. | Keep the same checks after recovery. A checkpoint or terminal task result is not a validated finding or publication authorization. |
+| Area                    | Current direct-SDK/Effect target                                                                                                   | Proposed durable executor, subject to implementation approval                                                                                                                                             |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model protocols         | Native drivers preserve API-specific reasoning, continuation, usage, failures, and selected credentials.                           | Custom phases call those same drivers. Do not replace the #255 boundary with pi-ai types.                                                                                                                 |
+| Model/tool progress     | Redline owns the conversation; Effect manages lifecycle and retries.                                                               | Redline defines the conversation phases; Pi Durable schedules and checkpoints them. Effect manages the outer application scope and owned resources, with an explicit cancellation bridge.                 |
+| Tool access             | The scoped MCP client and captured-source dispatcher enforce trusted profile permissions and bounded calls.                        | Reuse that dispatcher and reconnect through trusted configuration after restart. Do not enable package-provided shell, codemode, or extra MCP tools.                                                      |
+| Budgets and retries     | One application allowance includes all stages, SDK attempts, and transport retries.                                                | Preserve the same allowance and original deadline in durable accounting. Reserve attempts before effects. Neither Effect nor a driver may independently retry the same operation outside that accounting. |
+| Results and publication | Redline validates captured-byte evidence and coverage before authoritative output. Publication is a separate authorized operation. | Keep the same checks after recovery. A checkpoint or terminal task result is not a validated finding or publication authorization.                                                                        |
 
 These future scheduling responsibilities differ from the current Effect-only policy. Production adoption still requires explicit owner approval of exact affected instruction diffs, capability contracts, dependencies, and security decisions. The scaffold grants none of that authority.
 
@@ -101,11 +101,11 @@ mise exec -- pnpm exec vitest run src/model-runtime/conversation.test.ts src/app
 
 The expected result is successful type checking and passing scaffold/package tests, not a completed review. The agreed test boundaries are:
 
-| Test boundary | Evidence | Does not establish |
-| --- | --- | --- |
-| Shared `ConversationRunner.run()` | Each scaffold has the scoped Effect signature and rejects execution with its own explicit `Not implemented` failure. | Model requests, tool execution, persistence, recovery, or successful reviews. |
-| Application/review-engine injection | Type checking verifies dependencies use the shared interface. Vitest alone does not check these erased TypeScript contracts. | Working application composition or review orchestration. |
-| Installed Node/Bun packages | The shared modules and new scaffold ship and import safely without installing Pi Durable, pi-ai, or Chord as runtime dependencies. | Durable Bun support, native API compatibility, Docker execution, or sandboxing. |
+| Test boundary                       | Evidence                                                                                                                           | Does not establish                                                              |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Shared `ConversationRunner.run()`   | Each scaffold has the scoped Effect signature and rejects execution with its own explicit `Not implemented` failure.               | Model requests, tool execution, persistence, recovery, or successful reviews.   |
+| Application/review-engine injection | Type checking verifies dependencies use the shared interface. Vitest alone does not check these erased TypeScript contracts.       | Working application composition or review orchestration.                        |
+| Installed Node/Bun packages         | The shared modules and new scaffold ship and import safely without installing Pi Durable, pi-ai, or Chord as runtime dependencies. | Durable Bun support, native API compatibility, Docker execution, or sandboxing. |
 
 The new public boundaries were checked in red/green slices. These are contract/scaffold tests, not a substitute for the future runtime conformance suite. Conversation-integrated crash/restart, model/MCP loops, durable redaction/cancellation, storage failure/contention, installed durable-runtime, and artifact validation scenarios remain unimplemented and unverified. OpenAI single-turn loopbacks and MCP module checks have their own separate evidence. Live/paid models, actual forge publication, Docker build/run, and performance/quality comparisons retain separate approvals.
 

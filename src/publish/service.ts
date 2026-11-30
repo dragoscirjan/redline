@@ -10,7 +10,12 @@ export interface PublicationDependencies {
 }
 
 export class PublicationService {
-  publish(artifact: ArtifactReference, scope: PublicationScope, authorization: PublicationAuthorization, dependencies: PublicationDependencies): Effect.Effect<PublicationReceipt, Error> {
+  publish(
+    _artifact: ArtifactReference,
+    _scope: PublicationScope,
+    _authorization: PublicationAuthorization,
+    _dependencies: PublicationDependencies,
+  ): Effect.Effect<PublicationReceipt, Error> {
     // Replay only authorized validated JSON, check stale head/ownership and enforce caps with bounded partial-failure receipts.
     // Never rerun models or accept parseable contributor JSON as permission to publish.
     return Effect.fail(new Error('Not implemented: PublicationService.publish'));

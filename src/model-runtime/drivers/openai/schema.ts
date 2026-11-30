@@ -11,9 +11,14 @@ export function validateStrictSchema(schema: JsonObject): void {
       const properties = object(node.properties, 'invalid-request');
       const names = Object.keys(properties);
       const required = node.required;
-      if (node.additionalProperties !== false || !Array.isArray(required)
-        || required.length !== names.length || new Set(required).size !== names.length
-        || names.some(name => !required.includes(name))) throw new ModelFailure('invalid-request');
+      if (
+        node.additionalProperties !== false ||
+        !Array.isArray(required) ||
+        required.length !== names.length ||
+        new Set(required).size !== names.length ||
+        names.some((name) => !required.includes(name))
+      )
+        throw new ModelFailure('invalid-request');
       for (const child of Object.values(properties)) visit(child);
     }
     if (types.includes('array') && (node.items === undefined || typeof node.items === 'boolean')) {

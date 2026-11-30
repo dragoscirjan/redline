@@ -37,9 +37,12 @@ mise run deps:sync
 Use `mise tasks` to list tasks and `mise run <task>` when one exists.
 Installation does not configure Git hooks; run validation before pushing.
 
-Keep the pnpm, TypeScript, Node, Bun, vitest, bats, and VitePress stack.
-Adding a package manager, task runner, formatter, or test framework requires
-an accepted design change. Follow `package.json`, `pnpm-lock.yaml`,
+Keep the pnpm, TypeScript, Node, Bun, Vitest, Bats, and VitePress stack.
+The approved quality baseline uses `@tempel/vitest` with Vitest 4 and matching
+V8 coverage, plus `@tempel/eslint`, `@tempel/prettier`, and `@tempel/commitlint`.
+Keep project-owned TypeScript configurations. Adding or replacing a package
+manager, task runner, formatter, or test framework still requires an accepted
+design change. Follow `package.json`, `pnpm-lock.yaml`,
 `pnpm-workspace.yaml`, and `mise.toml`. Keep product guidance and design
 decisions under `docs/`; follow `DOCUMENTATION.md` for its ownership and commands.
 
@@ -106,14 +109,14 @@ CLI / RPC / CI / approved editor
 All entrypoints share one application/validation pipeline. Docker packages it.
 Publish validated output without rerunning models or reconstructing prose findings.
 
-| Boundary | Responsibility |
-|---|---|
-| Capture and policy | Immutable Git inputs without repository changes; bounded source/context, versioned policy, finding/replacement checks, coverage and omissions. |
-| Model drivers | Provider-neutral SDK/wire boundary. Distinguish driver, native API, endpoint, binding, and role; preserve reasoning, continuation state, selected credentials, capabilities, usage, and local output checks. |
-| MCP/context | One selected trusted stdio/HTTP client strategy; bounded discovery/dispatch, schemas, permissions, cancellation, owned cleanup, and explicit captured-source tools, not a coding-agent platform. |
-| Orchestration | Redline owns one bounded model/tool conversation; Effect owns lifecycle, typed failures, concurrency, deadlines, cancellation, and retries; maintained libraries own protocols. |
-| Results/projections | Core validation, redaction, and authoritative JSON; terminal/Markdown/editor projections consume validated results. Forge publishers own authorization, managed updates, and stale-revision checks, not reasoning. |
-| Entrypoints/adapters | CLI, RPC, Docker, CI, forges, and thin editors compose that application without duplicating policy or taking model/publication authority from reviewed content. |
+| Boundary                  | Responsibility                                                                                                                                                                                                                   |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Capture and policy        | Immutable Git inputs without repository changes; bounded source/context, versioned policy, finding/replacement checks, coverage and omissions.                                                                                   |
+| Model drivers             | Provider-neutral SDK/wire boundary. Distinguish driver, native API, endpoint, binding, and role; preserve reasoning, continuation state, selected credentials, capabilities, usage, and local output checks.                     |
+| MCP/context               | One selected trusted stdio/HTTP client strategy; bounded discovery/dispatch, schemas, permissions, cancellation, owned cleanup, and explicit captured-source tools, not a coding-agent platform.                                 |
+| Orchestration             | Redline owns one bounded model/tool conversation; Effect owns lifecycle, typed failures, concurrency, deadlines, cancellation, and retries; maintained libraries own protocols.                                                  |
+| Results/projections       | Core validation, redaction, and authoritative JSON; terminal/Markdown/editor projections consume validated results. Forge publishers own authorization, managed updates, and stale-revision checks, not reasoning.               |
+| Entrypoints/adapters      | CLI, RPC, Docker, CI, forges, and thin editors compose that application without duplicating policy or taking model/publication authority from reviewed content.                                                                  |
 | Persistence/observability | Separate index state, validated-result caches, artifacts, and telemetry. Revalidate eligible cached evidence; OpenTelemetry is default-off and content-free, without a required database, collector, gateway, or hosted service. |
 
 Use adapters only for real variation and direct calls for pure helpers.

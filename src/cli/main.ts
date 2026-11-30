@@ -5,15 +5,22 @@ import { applicationStatus } from '../application/status.ts';
 /** The package metadata is local distribution input, not model or repository content. */
 async function packageVersion(): Promise<string> {
   const metadata: unknown = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
-  if (metadata === null || typeof metadata !== 'object'
-    || !('version' in metadata) || typeof metadata.version !== 'string') {
+  if (
+    metadata === null ||
+    typeof metadata !== 'object' ||
+    !('version' in metadata) ||
+    typeof metadata.version !== 'string'
+  ) {
     throw new Error('Invalid package metadata');
   }
   return metadata.version;
 }
 
 /** No review/configuration/model/tool work is performed by this scaffold entrypoint. */
-export async function main(args: readonly string[] = process.argv.slice(2), _environment: NodeJS.ProcessEnv = process.env): Promise<number> {
+export async function main(
+  args: readonly string[] = process.argv.slice(2),
+  _environment: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
   let exitCode = 0;
   try {
     const version = await packageVersion();
@@ -25,16 +32,20 @@ export async function main(args: readonly string[] = process.argv.slice(2), _env
       .configureOutput({
         outputError: (_message, write) => write('redline: invalid command or option; run redline --help\n'),
       });
-    command.command('status')
+    command
+      .command('status')
       .description('Show implemented and unavailable capabilities')
       .option('--json', 'Print machine-readable scaffold status')
       .action((options: { json?: boolean }) => {
-        process.stdout.write(options.json === true
-          ? JSON.stringify(applicationStatus(version)) + '\n'
-          : 'Redline Initiative 4.0: scaffold\nReview, model, MCP and publication execution are not implemented.\nLocal execution uses Node or Bun; a standalone binary is not implemented.\nDocker delivery is scaffold-only.\n');
+        process.stdout.write(
+          options.json === true
+            ? JSON.stringify(applicationStatus(version)) + '\n'
+            : 'Redline Initiative 4.0: scaffold\nReview, model, MCP and publication execution are not implemented.\nLocal execution uses Node or Bun; a standalone binary is not implemented.\nDocker delivery is scaffold-only.\n',
+        );
       });
     for (const name of ['review', 'rpc']) {
-      command.command(name)
+      command
+        .command(name)
         .description('Unavailable during Initiative 4.0 scaffolding')
         .allowUnknownOption()
         .allowExcessArguments()
@@ -43,7 +54,9 @@ export async function main(args: readonly string[] = process.argv.slice(2), _env
           exitCode = 2;
         });
     }
-    command.action(() => { command.outputHelp(); });
+    command.action(() => {
+      command.outputHelp();
+    });
     await command.parseAsync([...args], { from: 'user' });
     return exitCode;
   } catch (error) {

@@ -1,0 +1,35 @@
+import { Ajv2020 } from 'ajv/dist/2020.js';
+import type { ValidateFunction } from 'ajv';
+import { json, object } from './contracts.ts';
+import { ModelFailure, type JsonObject, type JsonValue } from './types.ts';
+
+const keywords = new Set(['$schema', 'type', 'title', 'description', 'default', 'examples', 'enum', 'const', 'properties', 'required',
+  'additionalProperties', 'items', 'minItems', 'maxItems', 'minLength', 'maxLength', 'minimum', 'maximum',
+  'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf']);
+
+/** Bounded structural schemas only: no remote references, regexes, formats or executable validators. */
+export function compileModelSchema(schema: JsonObject): ValidateFunction {
+  let nodes = 0;
+  const visit = (value: unknown, depth: number): void => {
+    if (++nodes > 512 || depth > 12) throw new ModelFailure('invalid-request');
+    const input = object(value, 'invalid-request');
+    if (Object.keys(input).some(key => !keywords.has(key))) throw new ModelFailure('invalid-request');
+    if (input.properties !== undefined) {
+      const properties = object(input.properties, 'invalid-request');
+      if (Object.keys(properties).length > 128) throw new ModelFailure('invalid-request');
+      for (const child of Object.values(properties)) visit(child, depth + 1);
+    }
+    for (const child of [input.items, input.additionalProperties]) {
+      if (child !== undefined && typeof child !== 'boolean') visit(child, depth + 1);
+    }
+  };
+  visit(schema, 0);
+  try { return new Ajv2020({ strict: true, allErrors: false, validateFormats: false, ownProperties: true }).compile(schema); }
+  catch { throw new ModelFailure('invalid-request'); }
+}
+export function parseModelJson(text: string, validate: ValidateFunction): JsonValue {
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { throw new ModelFailure('output-schema'); }
+  if (!validate(value)) throw new ModelFailure('output-schema');
+  return json(value, 'output-schema');
+}

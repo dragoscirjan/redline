@@ -8,6 +8,7 @@ import { McpClient } from '../mcp/client.ts';
 import { ToolDispatcher } from '../mcp/tools.ts';
 import { ModelConversation, type ConversationContext, type ConversationRunner } from './conversation.ts';
 import { OpenAiDriver } from './drivers/openai.ts';
+import { fixtureBinding } from './model.fixture.ts';
 import { PiDurableConversation } from './pi-durable.ts';
 import type { ConversationResult } from './types.ts';
 
@@ -34,13 +35,13 @@ async function fixtureContext(): Promise<ConversationContext> {
 it('keeps the direct conversation scoped and explicitly unavailable through the shared contract', async () => {
   const runner: ConversationRunner = new ModelConversation();
   expectTypeOf(runner.run).returns.toEqualTypeOf<Effect.Effect<ConversationResult, Error, Scope.Scope>>();
-  const operation = runner.run(undefined, undefined, await fixtureContext());
+  const operation = runner.run(fixtureBinding(), undefined, await fixtureContext());
   await expect(Effect.runPromise(Effect.scoped(operation))).rejects.toThrow('Not implemented: ModelConversation.run');
 });
 
 it('keeps the Pi Durable scaffold scoped and explicitly unavailable through the same contract', async () => {
   const runner: ConversationRunner = new PiDurableConversation();
   expectTypeOf(runner.run).returns.toEqualTypeOf<Effect.Effect<ConversationResult, Error, Scope.Scope>>();
-  const operation = runner.run(undefined, undefined, await fixtureContext());
+  const operation = runner.run(fixtureBinding(), undefined, await fixtureContext());
   await expect(Effect.runPromise(Effect.scoped(operation))).rejects.toThrow('Not implemented: PiDurableConversation.run');
 });

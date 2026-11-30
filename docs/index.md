@@ -1,6 +1,6 @@
 # Check the local implementation
 
-This guide is for developers working on Initiative 4.0. Git capture is implemented through a module API; the complete review engine is not. This page describes the local command, not the previously published package.
+This guide is for developers working on Initiative 4.0. Git capture, bounded MCP/tools and native OpenAI turns work through module APIs; the complete review engine does not. This page describes the local command, not the previously published package.
 
 ## Prerequisites
 
@@ -29,7 +29,7 @@ To use Bun's TypeScript path through the same launcher:
 mise exec -- env REDLINE_ENV=bun node bin/redline.mjs status --json
 ```
 
-Bun reports the same scaffold capabilities. Neither status command contacts a model, discovers MCP tools, reads review inputs or creates review artifacts. For working module APIs, see [Git capture](./capture.md) and [bounded MCP/tools](./mcp.md). The `mcp` status field still describes unavailable CLI integration, not those module APIs.
+Bun reports the same scaffold capabilities. Neither status command contacts a model, discovers MCP tools, reads review inputs or creates review artifacts. For working module APIs, see [Git capture](./capture.md), [bounded MCP/tools](./mcp.md), and [native OpenAI turns](./model-drivers.md). The `mcp` and `modelRuntime` status fields still describe unavailable application/CLI integration, not those module APIs.
 
 ## Recognize unavailable operations
 

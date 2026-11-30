@@ -6,6 +6,7 @@ import { GeminiDriver } from '../model-runtime/drivers/gemini.ts';
 import { loadConfiguration, parseConfiguration, validateOfflineProfile } from './configuration.ts';
 import { RunBudget } from './budget.ts';
 import { ModelBindings } from '../model-runtime/bindings.ts';
+import { fixtureBinding, fixtureRequest } from '../model-runtime/model.fixture.ts';
 import { McpClient } from '../mcp/client.ts';
 import { ToolDispatcher, type ReviewToolResult } from '../mcp/tools.ts';
 import { ModelConversation, type ConversationRunner } from '../model-runtime/conversation.ts';
@@ -151,7 +152,7 @@ describe('architecture prototypes', () => {
     ['configuration loading', () => loadConfiguration(undefined)],
     ['offline provisioning', () => validateOfflineProfile(undefined)],
     ['binding resolution', () => new ModelBindings().resolve(undefined, undefined, [new OpenAiDriver()])],
-    ['credential selection', () => new ModelBindings().resolveCredential(undefined)],
+    ['credential selection', () => new ModelBindings().resolveCredential({ kind: 'none' })],
     ['budget enforcement', () => new RunBudget().check()],
     ['usage accounting', () => new RunBudget().record(undefined)],
     ['remaining-budget reporting', () => new RunBudget().snapshot()],
@@ -160,12 +161,12 @@ describe('architecture prototypes', () => {
   });
 
   const drivers = [
-    ['OpenAI', new OpenAiDriver()], ['Anthropic', new AnthropicDriver()], ['Gemini', new GeminiDriver()],
+    ['Anthropic', new AnthropicDriver()], ['Gemini', new GeminiDriver()],
   ] as const;
   it.each(drivers)('keeps %s generation unfinished instead of returning a fake response', async (_name, driver) => {
-    await expect(Effect.runPromise(driver.generate(undefined, undefined))).rejects.toThrow('Not implemented');
+    await expect(Effect.runPromise(driver.generate(fixtureBinding(), fixtureRequest()))).rejects.toThrow('Not implemented');
   });
   it.each(drivers)('does not advertise %s capabilities before implementation', async (_name, driver) => {
-    await expect(Effect.runPromise(driver.capabilities(undefined))).rejects.toThrow('Not implemented');
+    await expect(Effect.runPromise(driver.capabilities(fixtureBinding()))).rejects.toThrow('Not implemented');
   });
 });

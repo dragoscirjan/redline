@@ -1,0 +1,119 @@
+# Native OpenAI driver module
+
+Use the module API to execute one native OpenAI model turn. [#255](https://github.com/dragoscirjan/redline/issues/255) implements Chat Completions and Responses with the official `openai@7.65.0` SDK. SDK and wire types stay inside `src/model-runtime/drivers/`.
+
+::: warning Not a review command
+The CLI still supports help/status and rejects review/RPC execution. `OpenAiDriver` does not execute tools, run a conversation, validate findings against Git evidence, or publish a report. Both conversation executors and application composition remain unimplemented. This is one SDK family, not the concurrent mixed-family review required by #258.
+:::
+
+## Verify the module without credentials
+
+Use the approved [contributor setup](https://github.com/dragoscirjan/redline/blob/main/CONTRIBUTING.md#setup-and-development). From the repository root, run:
+
+```bash
+mise run typecheck
+mise exec -- pnpm exec vitest run src/model-runtime package.integration.test.ts --coverage.enabled=false
+```
+
+The expected result is passing module and installed-package tests. They start owned loopback HTTP servers and use the real SDK against distinct Chat and Responses routes. Installed Node and Bun packages execute both protocols and cancel active HTTP work. No live model, paid service, real credential, or contributor repository is used as a review target.
+
+## Construct an explicit binding and request
+
+Only trusted application code may select bindings and request controls. Keep private configuration outside reviewed repositories and resolve only the selected credential at that boundary. Do not derive models, endpoints, capabilities, credentials, limits, or output policy from reviewed source, tool output, or model text.
+
+This illustrative input matches the public module types. It constructs an Effect but does not start a server or execute a request:
+
+```typescript
+import { OpenAiDriver } from './src/model-runtime/drivers/openai.ts';
+import type { ModelRequest, ResolvedModelBinding } from './src/model-runtime/types.ts';
+
+const binding: ResolvedModelBinding = {
+  id: 'review',
+  driver: 'openai',
+  protocol: 'openai-chat-completions',
+  provider: 'loopback',
+  baseURL: 'http://127.0.0.1:12345/v1',
+  model: 'fixture-model',
+  credential: { kind: 'none' },
+  capabilities: {
+    tools: false,
+    strictJson: false,
+    temperature: false,
+    reasoningEfforts: [],
+    reasoningSummaries: [],
+  },
+};
+const request: ModelRequest = {
+  messages: [{ role: 'user', content: 'Synthetic input.' }],
+  tools: [],
+  output: { mode: 'text' },
+  maxOutputTokens: 128,
+  limits: { timeoutMs: 2_000, maxRequestBytes: 65_536, maxResponseBytes: 65_536 },
+};
+const operation = new OpenAiDriver().generate(binding, request);
+```
+
+The import paths above are relative to the repository root. These are composition modules, not new CLI flags or stable npm root exports. Execute the Effect only when the selected endpoint and disclosure are authorized. A real call sends the supplied message/tool/schema data to that endpoint and may incur provider charges.
+
+`parseModelBinding()` and `parseModelRequest()` in `src/model-runtime/contracts.ts` validate runtime data. The driver validates inputs again before dispatch. Required settings have no inferred defaults; unknown fields fail rather than becoming arbitrary SDK options. `ModelBindings.resolve()`, credential-reference resolution, and the global configuration loader remain unimplemented.
+
+### Binding and capability rules
+
+- Choose `openai-chat-completions` or `openai-responses` explicitly. `provider` is a trusted service identifier, not a different SDK or an automatic API selector. The driver does not move a conversation to another binding after a failure.
+- Supply an explicit HTTP/HTTPS API root. Local/private endpoints are permitted when selected by trusted configuration. URLs containing user information, query credentials, or fragments are rejected. Requests may reach only the exact derived native resource URL; redirects are not followed.
+- `credential: { kind: 'none' }` sends no authorization header. API-key mode uses `{ kind: 'api-key', value: selectedSecret }` and sends Bearer authentication only to that selected destination. Never use publication credentials here or put secrets in URL paths, binding metadata, source files, or CLI arguments.
+- `capabilities()` returns `source: 'declared'`. It reports trusted declarations within the adapter's supported controls, not a provider probe or proof of model support. Undeclared requested controls fail before dispatch. A provider can still reject a declared control, which remains a failed turn rather than a silent downgrade.
+- Streaming, hosted tools, arbitrary SDK options, alternate auth schemes, background/deferred polling, and multimodal input are not implemented. Native function tools carry object parameter schemas; the driver returns validated calls for the caller to dispatch, without executing them.
+
+## Preserve reasoning and structured output
+
+Omitting `reasoning` leaves native reasoning settings unspecified. The driver never forces reasoning off to fit a token budget. An explicitly selected effort is forwarded unchanged as Chat `reasoning_effort` or Responses `reasoning.effort`, provided the binding declares it. Supported effort values are `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`; this list is not a claim that every model accepts them.
+
+Responses also supports declared `reasoning.summary` values `auto`, `concise`, and `detailed`. Chat summaries fail as unsupported even if a binding incorrectly declares them. Temperature is forwarded only when explicitly requested and declared. The caller must select a truthful model capability profile; the driver does not disable reasoning to make another control work.
+
+| Output policy | Behavior |
+| --- | --- |
+| `{ mode: 'text' }` | Return text and validated native function calls. No JSON coercion. |
+| `{ mode: 'strict-json', name, schema }` | Require declared native schema support, send the native strict format for the selected API, and validate final text locally. |
+| `{ mode: 'portable-json', name, schema }` | Add an explicit schema-format instruction without claiming native enforcement; validate final text locally. This mode is never an automatic fallback. |
+
+Schemas use a bounded structural subset of JSON Schema 2020-12 through Ajv. Supported constraints cover types, properties, required fields, additional properties, array items, enum/const, numeric/string/array bounds, and annotations such as title/description. Remote references, regexes, formats, combinators, and executable validators are rejected before a request. The supplied schema is not rewritten to make a provider accept it.
+
+Final JSON must parse and satisfy the schema exactly. Fenced JSON, missing/wrong fields, and disallowed additional fields fail without repair. Native function declarations explicitly use `strict: false`; native strict-function enforcement is not an advertised control. Function-call arguments must still parse, match an offered tool, and satisfy the full parameter schema locally. A tool-call turn is not final JSON output and does not trigger another model call automatically.
+
+## Continue one binding without losing native state
+
+A response contains normalized text, tool calls, native finish metadata, usage, and an opaque `ModelContinuation`. Pass that continuation back unchanged with only the new messages or tool results. Tool-result messages have `role: 'tool'`, `callId`, and string `content`. All pending call IDs must be answered exactly once before the next model turn.
+
+The continuation is bound to the selected binding identity, endpoint, protocol, model, provider, credential mode, and declared capabilities. The actual secret is not part of its fingerprint or state. A mismatched binding or invalid state fails before dispatch. There is no silent protocol switch or cross-binding state transfer.
+
+Responses explicitly uses `store: false` and requests encrypted reasoning content. This is the requested API setting, not an independently verified provider retention guarantee. It carries native output items forward rather than relying on `previous_response_id`. Supported state preserves encrypted reasoning, reasoning summaries/content, function call IDs, and assistant `phase`. Chat carries assistant function calls and the supported `reasoning_content` extension forward. Unsupported native content, including non-empty annotations or multimodal output, fails rather than being silently discarded.
+
+::: warning Sensitive internal state
+Continuation, text, and tool results may contain reviewed source and private reasoning data. They are not public reports, telemetry, or durable run authorization. The driver does not persist them. A future writer must apply the broader redaction and provenance rules before persistence or publication. Recovery and Pi Durable storage are not implemented here.
+:::
+
+## Bounds, cancellation, and failures
+
+| Limit | Accepted bound |
+| --- | --- |
+| Canonical messages | 1 to 256 per request. |
+| Function tools | 0 to 64, unique names of 1 to 64 letters, digits, underscores, or hyphens. |
+| Maximum output tokens | Explicit integer from 1 to 131,072; provider/model limits can be lower. |
+| Turn timeout | Explicit 1 to 120,000 milliseconds, using monotonic elapsed time across preflight, network, decode, and local validation. Late results fail. |
+| Request/response bytes | Explicit 1 to 4,194,304 bytes each; both module input and actual wire bodies are bounded. |
+| Native continuation | At most 256 native items and 1 MiB of serialized state, also bounded by the caller's request-byte allowance. New follow-up input must fit its next allowance too. No truncation or context compaction is performed. |
+| Schemas | At most 512 schema nodes, depth 12, and 128 properties per schema object, within the overall request bound. |
+| JSON data | At most 20,000 nodes and depth 32; individual arrays have at most 4,096 elements. |
+
+SDK automatic retries are disabled. One `generate()` invocation makes at most one native request. A shared Effect driver instance can serve concurrent bindings without swapping global credentials. The dispatch transport reconstructs allowed headers, does not forward ambient SDK credentials/custom headers, and rejects invalid JSON content types or UTF-8. Caller Effect interruption reaches the active HTTP request. These are per-turn controls, not the still-unimplemented global review budget.
+
+`ModelFailure` exposes a bounded code, optional numeric HTTP status, and any already-observed normalized usage/native finish metadata. Refused, incomplete, schema-invalid, and late turns must not lose known billed usage. If usage was omitted or no valid envelope was received, counters remain unknown, not zero or estimates. The future conversation coordinator must charge attempts and unknown usage truthfully and must not reset the overall run allowance between turns.
+
+Codes distinguish `invalid-binding`, `invalid-request`, `unsupported-control`, `provider`, `transport`, `timeout`, `invalid-response`, `output-schema`, `refusal`, `incomplete`, and `credential-exposure`. Errors do not expose raw SDK bodies, headers, messages, or causes. Requests/responses that contain the selected API key in model data fail instead of modifying native text or continuation data. Source evidence validation remains a separate core responsibility.
+
+## Configuration migration and remaining evidence
+
+The owner approved a module-only deliverable. No configuration file shape, CLI flag, environment-variable precedence, or legacy flag migration is introduced. Those migration decisions are explicitly deferred; no mapping is invented and no old behavior is claimed preserved by an unimplemented loader. CLI status fields continue to describe the unavailable application integration, not these working module APIs.
+
+Tests prove deterministic native SDK loopback behavior, failure/byte/cancellation controls, and real installed Node/Bun calls. They do not prove live-provider support for a model profile, provider billing, review quality, working conversations, shared review budgeting, mixed SDK families, Docker execution, RPC, publication, or Pi Durable recovery. Live/paid checks and broader runtime activation require separate approval.

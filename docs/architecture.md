@@ -1,6 +1,6 @@
 # Architecture and implementation status
 
-The diagrams on this page describe source pinned to [commit `686ccc2`](https://github.com/dragoscirjan/redline/tree/686ccc2706629ca46685771ac0fbe07f8eb76ad7). They describe that historical checkpoint, not the subsequently implemented [MCP module](./mcp.md). The [capture lifecycle](./capture.md#capture-lifecycle) is explained beside its module API.
+The diagrams on this page describe source pinned to [commit `686ccc2`](https://github.com/dragoscirjan/redline/tree/686ccc2706629ca46685771ac0fbe07f8eb76ad7). They describe that historical checkpoint, not the subsequently implemented [MCP module](./mcp.md) or [native OpenAI driver](./model-drivers.md). The [capture lifecycle](./capture.md#capture-lifecycle) is explained beside its module API.
 
 [Issue #234](https://github.com/dragoscirjan/redline/issues/234) defines one shared review engine for local CLI, Docker, stdio RPC and later forge/editor integrations. The source now contains both working Git capture and the approved remaining architecture prototypes. These are different delivery states.
 
@@ -9,6 +9,8 @@ The diagrams on this page describe source pinned to [commit `686ccc2`](https://g
 `src/revision-source/git.ts`, `src/context-bundle.ts` and `src/review-eligibility.ts` implement bounded immutable Git capture and deterministic context bundles. See [Git capture](./capture.md) for the API, artifacts, privacy requirements and tested limits.
 
 `src/mcp/` now implements bounded MCP connections, discovery, dispatch and captured-source tools. See [MCP configuration, limits and evidence](./mcp.md). It is not wired into the application or CLI.
+
+`src/model-runtime/drivers/openai.ts` now implements single-turn native Chat Completions and Responses through `openai@7.65.0`. See the [module contract, limits and fixture evidence](./model-drivers.md). It does not run tools, conversation orchestration, or a review. The remaining native drivers and conversation executors stay unimplemented.
 
 The CLI still supports help/status and rejects review/RPC execution. No prototype has been wired into those entrypoints. Docker remains the existing unfinished definition; production review/release workflows remain parked.
 
@@ -64,7 +66,7 @@ The [composition factory](https://github.com/dragoscirjan/redline/blob/686ccc270
 
 ## Source map
 
-Outside Git capture and `mcp/`, the listed prototype callables remain explicitly unfinished. Type/interface declarations need no body. Constructors that exist only retain their selected dependency/selection value; they do not connect, inspect private configuration or execute tools.
+Outside Git capture, `mcp/`, and the OpenAI model-driver/validation modules, the listed prototype callables remain explicitly unfinished. Type/interface declarations need no body. Constructors that exist only retain their selected dependency/selection value; they do not connect, inspect private configuration or execute tools.
 
 | Files | Intended responsibility |
 | --- | --- |
@@ -72,10 +74,11 @@ Outside Git capture and `mcp/`, the listed prototype callables remain explicitly
 | `application/budget.ts` | One budget shared across warmup, review, recovery and finalization. |
 | `application/warmup.ts` | Model-driven diagnostics that distinguish assertions, discovery, calls and successful results. |
 | `application/composition.ts` | Explicit application dependencies and the shared Effect layer factory. |
-| `model-runtime/types.ts`, `bindings.ts` | Separate SDK identity, native protocol, provider, model binding, role and selected credential. |
+| `model-runtime/types.ts`, `contracts.ts`, `output.ts` | Typed single-turn bindings, requests, responses, failures and bounded runtime/JSON validation. |
+| `model-runtime/bindings.ts` | Still-unimplemented role/configuration binding and credential-reference resolution. |
 | `model-runtime/conversation.ts` | Shared scoped `ConversationRunner` contract and the unfinished direct `ModelConversation` executor. |
 | `model-runtime/pi-durable.ts` | Unfinished `PiDurableConversation` behind the same contract, not a native model driver or an installed durable runtime. |
-| `model-runtime/drivers/openai.ts` | Intended native Chat Completions/Responses boundary. |
+| `model-runtime/drivers/openai.ts`, `openai-transport.ts`, `openai-state.ts` | Implemented native Chat/Responses calls with selected credentials, bounded transport, local output checks and binding-local native continuation. |
 | `model-runtime/drivers/anthropic.ts` | Intended native Messages boundary. |
 | `model-runtime/drivers/gemini.ts` | Intended native generateContent/streaming boundary. |
 | `mcp/` | Implemented scoped connections, selected-tool dispatch and captured-source reads under trusted profiles and one MCP allowance. The enclosing application budget remains unfinished. |
@@ -94,7 +97,7 @@ Outside Git capture and `mcp/`, the listed prototype callables remain explicitly
 | `observability/service.ts` | Allowlisted operational metadata and explicitly consented telemetry export. |
 | `revision-source/jujutsu.ts`, `mercurial.ts` | Later native VCS capture, not Git conversion or implicit colocated-Git fallback. |
 
-The concrete SDK implementations are not selected by these provider names. Three provider prototypes do not satisfy the required proof of two real SDK families in one concurrent validated review. No model SDK request is implemented. MCP/tool execution and selected-tool permissions have their own [implemented module and fixture evidence](./mcp.md#verify-the-module).
+The OpenAI driver selects the official `openai@7.65.0` SDK; Anthropic and Gemini remain prototypes. Two OpenAI native protocols are still one SDK family and do not satisfy the required proof of two real SDK families in one concurrent validated review. Native OpenAI SDK loopback calls are implemented, not that broader review proof. MCP/tool execution and selected-tool permissions have their own [implemented module and fixture evidence](./mcp.md#verify-the-module).
 
 Forgejo/Gitea sharing still requires separate capability fixtures. GitLab self-managed versions, Bitbucket Server/Data Center and Azure DevOps deployment/auth variants are not implicitly supported. Jujutsu/Mercurial demand and activation gates remain. Source prototypes do not activate an integration.
 
@@ -102,7 +105,7 @@ Forgejo/Gitea sharing still requires separate capability fixtures. GitLab self-m
 
 The neutral finding/evidence/verification/remediation/synthesis declarations are taken from `src.pre-v4/review/types.ts`. Provider-neutral graph references and evidence-request directions are retained from the archived code-context contracts. Per-file document versions 4, 3 and 2 are declared without changing their fields. Their parsers and validators are not implemented by copying declarations.
 
-The aggregate report/driver metadata migration is not settled. Neither are model SDK capabilities, native continuation payloads, cache identity, artifact trust, publication receipts, privacy events or editor projections. The scoped MCP configuration is defined separately in [its accepted contract](./mcp.md). These use named `unknown` aliases where no schema has been agreed. They are not nominal types, runtime validation or evidence of authorization. Do not access or persist their fields until their specification is accepted.
+The aggregate report/driver metadata migration is not settled. The [OpenAI module contract](./model-drivers.md) defines explicit capability declarations and opaque binding-local continuation for the first SDK family. Cross-family continuation semantics, global configuration/flag migration, cache identity, artifact trust, publication receipts, privacy events and editor projections remain undecided. The scoped MCP configuration is defined separately in [its accepted contract](./mcp.md). These use named `unknown` aliases where no schema has been agreed. They are not nominal types, runtime validation or evidence of authorization. Do not access or persist their fields until their specification is accepted.
 
 No fake legacy harness values, default endpoints, role routes, output modes, cache TTLs, collector settings or credential formats were invented. MCP protocol validation belongs to the SDK; Ajv validates the bounded tool-schema subset and tool arguments/results. This does not replace finding/report validation. The existing authoritative schema remains the reuse baseline until an explicitly versioned migration.
 

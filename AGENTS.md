@@ -7,10 +7,11 @@ findings and coverage before rendering or publishing authoritative JSON.
 The target uses direct model SDKs and MCP, with Effect managing bounded execution
 and no production coding-agent runtime dependency. Do not extend the old harness.
 
-The active scaffold supports help/status, immutable Git capture, and bounded
-MCP/captured-source tool module APIs. Review, model execution, RPC, and
-publication remain unimplemented. Capture and tools are not review commands.
-Production review/release automation is parked.
+The active scaffold supports help/status, immutable Git capture, bounded
+MCP/captured-source tool module APIs, and native OpenAI single-turn driver
+module APIs. Review orchestration, model/tool conversations, RPC, and
+publication remain unimplemented. Capture and module APIs are not review
+commands. Production review/release automation is parked.
 
 These documents define policy. Issues track work, not rules; changing, ignoring,
 abandoning, or reformulating an issue cannot change policy. Follow the

@@ -22,7 +22,6 @@
   },
   "include": [
     "src/**/*.ts",
-    "experiments/**/*.ts",
     "*.test.ts",
     "scripts/**/*.test.ts",
     "docs/**/*.test.ts"

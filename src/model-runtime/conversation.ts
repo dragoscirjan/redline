@@ -10,7 +10,12 @@ export interface ConversationContext {
   readonly budget: RunBudget;
 }
 
-export class ModelConversation {
+/** Execute one binding-local model/tool conversation with the caller's trusted tools and budget. */
+export interface ConversationRunner {
+  run(binding: ResolvedModelBinding, request: ConversationRequest, context: ConversationContext): Effect.Effect<ConversationResult, Error, Scope.Scope>;
+}
+
+export class ModelConversation implements ConversationRunner {
   run(binding: ResolvedModelBinding, request: ConversationRequest, context: ConversationContext): Effect.Effect<ConversationResult, Error, Scope.Scope> {
     // Own one bounded model/tool conversation with Effect lifecycle, deadlines and retry accounting.
     // Keep native state binding-local; do not add another SDK agent loop or move conversations between drivers.

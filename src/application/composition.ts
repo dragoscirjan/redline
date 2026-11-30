@@ -3,7 +3,7 @@ import type { CodeContextProvider } from '../code-context/provider.ts';
 import type { McpClient } from '../mcp/client.ts';
 import type { ToolDispatcher } from '../mcp/tools.ts';
 import type { ModelBindings } from '../model-runtime/bindings.ts';
-import type { ModelConversation } from '../model-runtime/conversation.ts';
+import type { ConversationRunner } from '../model-runtime/conversation.ts';
 import type { ModelDriver } from '../model-runtime/types.ts';
 import type { OperationalEvents } from '../observability/service.ts';
 import type { ReviewEngine } from '../review/engine.ts';
@@ -19,7 +19,7 @@ export interface ReviewDependencies {
   readonly source: RevisionSource;
   readonly drivers: readonly ModelDriver[];
   readonly bindings: ModelBindings;
-  readonly conversation: ModelConversation;
+  readonly conversation: ConversationRunner;
   readonly mcp: McpClient;
   readonly tools: ToolDispatcher;
   readonly warmup: WarmupService;

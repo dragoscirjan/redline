@@ -11,7 +11,7 @@ import { fixtureHttp } from './src/mcp/http.fixture.ts';
 const project = fileURLToPath(new URL('./', import.meta.url));
 const architectureModules = [
   'application/configuration', 'application/budget', 'application/warmup', 'application/composition',
-  'model-runtime/types', 'model-runtime/bindings', 'model-runtime/conversation',
+  'model-runtime/types', 'model-runtime/bindings', 'model-runtime/conversation', 'model-runtime/pi-durable',
   'model-runtime/drivers/openai', 'model-runtime/drivers/anthropic', 'model-runtime/drivers/gemini',
   'mcp/client', 'mcp/tools', 'mcp/contracts', 'mcp/schema', 'mcp/transports', 'mcp/captured-source', 'code-context/provider',
   'review/types', 'review/engine', 'review/report', 'review/remediation', 'review/synthesis',
@@ -89,11 +89,11 @@ describe('package distribution', () => {
       npm_config_cache: join(root, 'cache'), npm_config_userconfig: join(root, 'absent-npmrc'),
       npm_config_offline: 'true', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false',
     };
-    for (const name of ['package.json', 'README.md', 'LICENSE', 'bin', 'src', 'experiments']) {
+    for (const name of ['package.json', 'README.md', 'LICENSE', 'bin', 'src']) {
       await cp(join(project, name), join(staged, name), { recursive: true });
     }
     // Exercise the actual package allowlist with historical content present.
-    for (const path of ['src.pre-v4', 'archive/pre-v4', 'test', '.agents', 'experiments/pi-durable']) {
+    for (const path of ['src.pre-v4', 'archive/pre-v4', 'test', '.agents', 'experiments']) {
       await mkdir(join(staged, path), { recursive: true });
       await writeFile(join(staged, path, 'must-not-ship.txt'), 'historical or development content\n');
     }
@@ -231,7 +231,7 @@ describe('package distribution', () => {
   });
 
   it.each(['@earendil-works/pi-durable', '@earendil-works/pi-ai', '@earendil-works/chord'])
-    ('does not install the development experiment dependency %s', name => {
+    ('does not install the unimplemented Pi Durable runtime dependency %s', name => {
       expect(existsSync(join(installed, 'node_modules', name))).toBe(false);
     });
 

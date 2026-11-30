@@ -8,7 +8,7 @@ import { RunBudget } from './budget.ts';
 import { ModelBindings } from '../model-runtime/bindings.ts';
 import { McpClient } from '../mcp/client.ts';
 import { ToolDispatcher, type ReviewToolResult } from '../mcp/tools.ts';
-import { ModelConversation } from '../model-runtime/conversation.ts';
+import { ModelConversation, type ConversationRunner } from '../model-runtime/conversation.ts';
 import type { ConversationResult } from '../model-runtime/types.ts';
 import { CodeContextProvider, type CodeContextResult } from '../code-context/provider.ts';
 import { FileReviewValidator, parseFileReviewDocument, type FileReviewDocument } from '../review/report.ts';
@@ -19,7 +19,7 @@ import { ReviewWriter } from '../review/writer.ts';
 import { ReviewReuseStore } from '../review/reuse.ts';
 import { buildReviewPrompt } from '../review/policy.ts';
 import { DiagnosticImporter, type ImportedDiagnostics } from '../review/diagnostics.ts';
-import { ReviewEngine } from '../review/engine.ts';
+import { ReviewEngine, type ReviewEngineContext } from '../review/engine.ts';
 import { WarmupService, type WarmupReport } from './warmup.ts';
 import { createReviewLayer } from './composition.ts';
 import type { ReviewApplication } from './review.ts';
@@ -138,6 +138,9 @@ describe('architecture prototypes', () => {
   it('keeps tool and conversation lifecycles scoped and context resolution provider-neutral', () => {
     expectTypeOf<ToolDispatcher['call']>().returns.toEqualTypeOf<Effect.Effect<ReviewToolResult, Error, Scope.Scope>>();
     expectTypeOf<ModelConversation['run']>().returns.toEqualTypeOf<Effect.Effect<ConversationResult, Error, Scope.Scope>>();
+    expectTypeOf<ConversationRunner['run']>().returns.toEqualTypeOf<Effect.Effect<ConversationResult, Error, Scope.Scope>>();
+    expectTypeOf<ReviewDependencies['conversation']>().toEqualTypeOf<ConversationRunner>();
+    expectTypeOf<ReviewEngineContext['conversation']>().toEqualTypeOf<ConversationRunner>();
     expectTypeOf<CodeContextProvider['resolve']>().returns.toEqualTypeOf<Effect.Effect<CodeContextResult, Error>>();
   });
 

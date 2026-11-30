@@ -48,7 +48,7 @@ The implemented MCP slice adds SDK `1.32.2` and Ajv `8.20.0` alongside Effect `4
 ### Declared review class relationships
 
 ::: warning Declarations, not live calls
-At the diagram's pinned checkpoint, concrete review, model-conversation, tool-dispatch and MCP methods failed with `Not implemented`. MCP and tool dispatch are now implemented separately; review and model conversations remain unfinished. The historical arrows describe declarations, not a working review pipeline.
+At the diagram's pinned checkpoint, concrete review, model-conversation, tool-dispatch and MCP methods failed with `Not implemented`. MCP and tool dispatch are now implemented separately; review and model conversations remain unfinished. The current conversation injection contract is `ConversationRunner`; the pinned diagram still names the earlier concrete `ModelConversation`. The historical arrows describe declarations, not a working review pipeline.
 :::
 
 ![Selected review class and interface relationships. Context interfaces name dependencies; concrete methods accept those contexts but are not implemented.](/diagrams/review-collaboration.svg)
@@ -73,7 +73,8 @@ Outside Git capture and `mcp/`, the listed prototype callables remain explicitly
 | `application/warmup.ts` | Model-driven diagnostics that distinguish assertions, discovery, calls and successful results. |
 | `application/composition.ts` | Explicit application dependencies and the shared Effect layer factory. |
 | `model-runtime/types.ts`, `bindings.ts` | Separate SDK identity, native protocol, provider, model binding, role and selected credential. |
-| `model-runtime/conversation.ts` | One scoped bounded model/tool conversation with binding-local state. |
+| `model-runtime/conversation.ts` | Shared scoped `ConversationRunner` contract and the unfinished direct `ModelConversation` executor. |
+| `model-runtime/pi-durable.ts` | Unfinished `PiDurableConversation` behind the same contract, not a native model driver or an installed durable runtime. |
 | `model-runtime/drivers/openai.ts` | Intended native Chat Completions/Responses boundary. |
 | `model-runtime/drivers/anthropic.ts` | Intended native Messages boundary. |
 | `model-runtime/drivers/gemini.ts` | Intended native generateContent/streaming boundary. |
@@ -175,7 +176,7 @@ Only `.github/workflows/ci.yml` is active. It runs type checking, active tests, 
 
 ## Next implementation decisions
 
-The [draft runtime comparison](./runtime-contracts.md) evaluates direct SDKs plus Effect against the owner-requested Pi Durable alternative for #241. It records evidence gaps and owner decisions, not a selected dependency or a change to the current architecture policy.
+The [shared conversation contract and Pi Durable integration record](./runtime-contracts.md) extend #241 through #277. `ModelConversation` and `PiDurableConversation` implement `ConversationRunner` and both fail explicitly as unimplemented. Application and review-engine dependencies use that interface. The proposed durable executor would checkpoint custom phases that call the existing native drivers and tool dispatcher, not introduce another provider driver or a competing agent loop. The standalone experiment and its dependencies have been removed. Production runtime selection, Effect ownership policy, and #255's native-driver scope remain unchanged; durable execution is not activated.
 
 Use the [existing task plan](https://github.com/dragoscirjan/redline/issues/234#issuecomment-7054237458) to resolve native SDK families/versions, binding and error semantics, budget limits, configuration/output migration, and the temporary warmup-stop replacement before implementing dependent bodies. Then port authoritative behavior and regression tests in bounded TDD slices.
 

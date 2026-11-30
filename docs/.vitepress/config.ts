@@ -10,14 +10,14 @@ export default defineConfig({
       { text: 'Git capture', link: '/capture' },
       { text: 'MCP tools', link: '/mcp' },
       { text: 'Architecture', link: '/architecture' },
-      { text: 'Runtime proposal', link: '/runtime-contracts' },
+      { text: 'Conversation contract', link: '/runtime-contracts' },
     ],
     sidebar: [
       { text: 'Local command', link: '/' },
       { text: 'Git capture', link: '/capture' },
       { text: 'MCP and captured-source tools', link: '/mcp' },
       { text: 'Architecture and limits', link: '/architecture' },
-      { text: 'Compare runtime approaches, draft', link: '/runtime-contracts' },
+      { text: 'Conversation contract and Pi Durable', link: '/runtime-contracts' },
     ],
   },
 });

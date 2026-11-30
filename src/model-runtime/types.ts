@@ -1,4 +1,6 @@
 import type { Effect } from 'effect';
+import type { BudgetSnapshot } from '../application/budget.ts';
+import type { ReviewToolCall } from '../mcp/tools.ts';
 
 export type ModelProtocol =
   'openai-chat-completions' | 'openai-responses' | 'anthropic-messages' | 'gemini-generate-content';
@@ -80,8 +82,46 @@ export interface ModelResponse {
   readonly continuation: ModelContinuation;
   readonly json?: JsonValue;
 }
-export type ConversationRequest = unknown;
-export type ConversationResult = unknown;
+export type ConversationToolRoute =
+  | Omit<Extract<ReviewToolCall, { kind: 'capture' }>, 'arguments'>
+  | Omit<Extract<ReviewToolCall, { kind: 'mcp' }>, 'arguments'>;
+export interface ConversationTool {
+  readonly definition: ModelTool;
+  readonly route: ConversationToolRoute;
+}
+export type ConversationFailureCode =
+  'invalid-request' | 'invalid-response' | 'model' | 'tool' | 'tool-timeout' | 'tool-result-bytes';
+export class ConversationFailure extends Error {
+  readonly code: ConversationFailureCode;
+  constructor(code: ConversationFailureCode) {
+    super(`Conversation ${code}`);
+    this.name = 'ConversationFailure';
+    this.code = code;
+  }
+}
+export interface ConversationRequest {
+  readonly version: 1;
+  readonly messages: readonly ModelMessage[];
+  readonly tools: readonly ConversationTool[];
+  readonly output: Exclude<OutputPolicy, { mode: 'text' }>;
+  readonly maxOutputTokens: number;
+  readonly limits: ModelRequest['limits'] & { readonly toolTimeoutMs: number; readonly maxToolResultBytes: number };
+  readonly reasoning?: ModelRequest['reasoning'];
+  readonly temperature?: number;
+}
+export interface ConversationResult {
+  readonly version: 1;
+  readonly kind: 'candidate';
+  readonly candidate: JsonValue;
+  readonly bindingId: string;
+  readonly model: string;
+  readonly nativeFinish: string;
+  readonly turns: number;
+  readonly toolCalls: number;
+  readonly toolErrors: number;
+  readonly requiredCapabilityFailure: boolean;
+  readonly budget: BudgetSnapshot;
+}
 export type CredentialReference = { readonly kind: 'none' } | { readonly kind: 'api-key'; readonly reference: string };
 export type SelectedCredential = { readonly kind: 'none' } | { readonly kind: 'api-key'; readonly value: string };
 

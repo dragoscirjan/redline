@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { execa, execaSync } from 'execa';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fixtureHttp } from './src/mcp/http.fixture.ts';
-import { wireFixture } from './src/model-runtime/drivers/openai/wire.fixture.ts';
+import { conversationLimits, conversationRequest } from './src/model-runtime/conversation.fixture.ts';
+import { chatReply, responsesReply, wireFixture } from './src/model-runtime/drivers/openai/wire.fixture.ts';
 import { fixtureBinding, fixtureRequest } from './src/model-runtime/model.fixture.ts';
 
 const project = fileURLToPath(new URL('./', import.meta.url));
@@ -21,6 +22,7 @@ const architectureModules = [
   'model-runtime/output',
   'model-runtime/bindings',
   'model-runtime/conversation',
+  'model-runtime/conversation/contracts',
   'model-runtime/pi-durable',
   'model-runtime/drivers/openai',
   'model-runtime/drivers/openai/state',
@@ -440,6 +442,123 @@ describe('package distribution', () => {
       await expect.poll(() => closed, { timeout: 1000 }).toBe(true);
     } finally {
       await fixture.close();
+    }
+  });
+
+  it.each([
+    ['node', 'chat'],
+    ['node', 'responses'],
+    ['bun', 'chat'],
+    ['bun', 'responses'],
+  ] as const)('runs an installed %s conversation through native %s and real MCP', async (runtime, api) => {
+    let turns = 0;
+    const model = await wireFixture(api, (_request, response) => {
+      turns++;
+      const args = JSON.stringify({ value: 'synthetic' });
+      const call =
+        api === 'chat'
+          ? {
+              ...chatReply(),
+              choices: [
+                {
+                  index: 0,
+                  finish_reason: 'tool_calls',
+                  message: {
+                    role: 'assistant',
+                    content: null,
+                    tool_calls: [
+                      { id: 'installed-call', type: 'function', function: { name: 'lookup', arguments: args } },
+                    ],
+                  },
+                },
+              ],
+            }
+          : {
+              ...responsesReply(),
+              output: [
+                {
+                  type: 'function_call',
+                  id: 'installed-native',
+                  call_id: 'installed-call',
+                  name: 'lookup',
+                  arguments: args,
+                },
+              ],
+            };
+      response.end(
+        JSON.stringify(
+          turns === 1
+            ? call
+            : api === 'chat'
+              ? chatReply('{"answer":"installed"}')
+              : responsesReply('{"answer":"installed"}'),
+        ),
+      );
+    });
+    const tool = await fixtureHttp();
+    try {
+      const extension = runtime === 'node' ? 'js' : 'ts';
+      const directory = runtime === 'node' ? 'dist' : 'src';
+      const module = (name: string): string =>
+        JSON.stringify(`./node_modules/@dragoscirjan/redline/${directory}/${name}.${extension}`);
+      const request = {
+        ...conversationRequest(),
+        tools: [
+          {
+            definition: {
+              name: 'lookup',
+              description: 'Read synthetic data.',
+              parameters: {
+                type: 'object',
+                properties: { value: { type: 'string' } },
+                required: ['value'],
+                additionalProperties: false,
+              },
+            },
+            route: { kind: 'mcp', connectionId: 'fixture', name: 'echo' },
+          },
+        ],
+      };
+      const script = `
+        import { Effect } from 'effect';
+        import { RunBudget } from ${module('application/budget')};
+        import { McpClient } from ${module('mcp/client')};
+        import { ToolDispatcher } from ${module('mcp/tools')};
+        import { ModelConversation } from ${module('model-runtime/conversation')};
+        import { OpenAiDriver } from ${module('model-runtime/drivers/openai')};
+        const mcp = new McpClient({ profile: 'local' });
+        const result = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+          const session = yield* mcp.connect(${JSON.stringify({ id: 'fixture', required: true, tools: [{ name: 'echo', readOnly: true }], transport: { kind: 'http', url: tool.url, headers: {}, credentials: {} } })});
+          yield* mcp.listTools(session);
+          return yield* new ModelConversation().run(
+            ${JSON.stringify(fixtureBinding(model.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses'))},
+            ${JSON.stringify(request)}, {
+              driver: new OpenAiDriver(), tools: new ToolDispatcher(), budget: new RunBudget(${JSON.stringify(conversationLimits)}),
+              toolContext: { mcp, sessions: new Map([['fixture', session]]), capture: {
+                sourceDirectory: '/unused', reviewDirectory: '/unused', dispose: async () => undefined,
+              } },
+            });
+        })));
+        console.log(JSON.stringify({ kind: result.kind, candidate: result.candidate, turns: result.turns, toolCalls: result.toolCalls, active: mcp.usage().active }));
+      `;
+      const result = await execa(runtime, ['--input-type=module', '-e', script], {
+        cwd: installed,
+        env,
+        extendEnv: false,
+        timeout: 10_000,
+        maxBuffer: 1024 * 1024,
+      });
+      expect(JSON.parse(result.stdout)).toEqual({
+        kind: 'candidate',
+        candidate: { answer: 'installed' },
+        turns: 2,
+        toolCalls: 1,
+        active: 0,
+      });
+    } finally {
+      await model.close();
+      tool.server.closeAllConnections();
+      await new Promise<void>((resolve) => tool.server.close(() => resolve()));
     }
   });
 

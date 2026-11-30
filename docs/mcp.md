@@ -4,7 +4,7 @@ The owner accepted this scoped contract for [#242](https://github.com/dragoscirj
 
 `src/mcp/client.ts` implements connections and discovery through `@modelcontextprotocol/sdk` `1.32.2`. `src/mcp/tools.ts` dispatches selected MCP tools and read-only captured-source tools. Ajv `8.20.0` validates schemas, arguments and structured results. These are module APIs, not stable package exports or new CLI commands.
 
-The CLI still cannot review changes or execute MCP tools. Its `mcp: "not-implemented"` status describes entrypoint integration. Model execution, the complete application budget, warmup, RPC and publication remain unfinished. This module does not select a model runtime, make paid calls, or produce a validated review.
+The CLI still cannot review changes or execute MCP tools. Its `mcp: "not-implemented"` status describes entrypoint integration. The [direct-SDK/Effect conversation module](./conversations.md) now composes native model turns with these tools and a shared run allowance. The complete review application, warmup, RPC and publication remain unfinished. This module does not select a model runtime, make paid calls, or produce a validated review.
 
 ## Approve access before connecting
 
@@ -112,7 +112,7 @@ Attempts count acquisition, each discovery page, and external or captured-tool c
 
 The runtime lifetime starts when the client is constructed and does not reset between connections. Idle sessions close at its deadline. Stdout, discarded stderr, HTTP bodies, source reads and captured-result bytes share aggregate accounting. Wire bounds apply before SDK parsing. Stdio message limits apply per newline-delimited frame, not per stdout chunk. The connect deadline covers the complete HTTP handshake, including the initialized notification. Completed operations clear their timers and detach cancellation listeners. Entire HTTP streams are bounded, even if each SSE event is small. Finalized sessions clear owned timers and close their transports. Cleanup failures fail the scope rather than silently pass.
 
-This allowance does not implement `src/application/budget.ts`. Future application integration must charge the enclosing run budget, including model, warmup, retry and finalization work, and may only reduce the remaining allowance. No separate agent loop or retry scheduler is added here.
+This MCP allowance remains independent of `src/application/budget.ts`. The [conversation module](./conversations.md#budget-semantics) now charges model/dispatcher attempts and serialized module data to an injected `RunBudget`. Connection/discovery traffic retains this MCP allowance; those byte counters are not part of the conversation envelope totals. Complete application integration must preserve the original deadline and account for every review stage without refreshing allowances. No retry scheduler is added here.
 
 ## Verify the module
 

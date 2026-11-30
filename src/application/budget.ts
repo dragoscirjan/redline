@@ -10,7 +10,7 @@ export class RunBudget {
     return Effect.fail(new Error('Not implemented: RunBudget.check'));
   }
 
-  record(usage: RunUsage): Effect.Effect<void, Error> {
+  record(_usage: RunUsage): Effect.Effect<void, Error> {
     // Account for application attempts and SDK/transport retries without multiplying hidden retry policies.
     return Effect.fail(new Error('Not implemented: RunBudget.record'));
   }

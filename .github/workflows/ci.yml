@@ -3,8 +3,7 @@ name: Scaffold CI
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
+  pull_request: {}
   workflow_dispatch: {}
 
 permissions:
@@ -24,6 +23,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.0
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.0.0
@@ -40,13 +40,19 @@ jobs:
         with:
           telemetry-label: scaffold
 
-      - name: Check types, active tests, and documentation
+      - name: Check quality, active tests, documentation, and commit messages
         shell: bash
+        env:
+          COMMITLINT_FROM: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
+          COMMITLINT_TO: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
+          pnpm run format:check
           pnpm run typecheck
+          pnpm run lint
           pnpm test
           pnpm run docs
+          pnpm run commitlint
 
       - name: Build the scaffold distribution
         shell: bash

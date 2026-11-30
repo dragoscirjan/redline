@@ -1,29 +1,64 @@
-import { execa, execaSync } from 'execa';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execa, execaSync } from 'execa';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fixtureHttp } from './src/mcp/http.fixture.ts';
-import { fixtureBinding, fixtureRequest } from './src/model-runtime/model.fixture.ts';
 import { wireFixture } from './src/model-runtime/drivers/openai/wire.fixture.ts';
+import { fixtureBinding, fixtureRequest } from './src/model-runtime/model.fixture.ts';
 
 const project = fileURLToPath(new URL('./', import.meta.url));
 const architectureModules = [
-  'application/configuration', 'application/budget', 'application/warmup', 'application/composition',
-  'model-runtime/types', 'model-runtime/contracts', 'model-runtime/output', 'model-runtime/bindings', 'model-runtime/conversation', 'model-runtime/pi-durable',
-  'model-runtime/drivers/openai', 'model-runtime/drivers/openai/state', 'model-runtime/drivers/openai/transport', 'model-runtime/drivers/openai/schema',
-  'model-runtime/drivers/anthropic', 'model-runtime/drivers/gemini',
-  'mcp/client', 'mcp/tools', 'mcp/contracts', 'mcp/schema', 'mcp/transports', 'mcp/captured-source', 'code-context/provider',
-  'review/types', 'review/engine', 'review/report', 'review/remediation', 'review/synthesis',
-  'review/writer', 'review/policy', 'review/diagnostics', 'review/reuse',
-  'reporter/cli/format', 'reporter/file/format', 'reporter/github/format',
-  'publish/types', 'publish/service', 'publish/github', 'publish/forgejo-gitea',
-  'publish/gitlab', 'publish/bitbucket-cloud', 'publish/azure-devops',
-  'rpc/service', 'editor/client', 'observability/service',
-  'revision-source/jujutsu', 'revision-source/mercurial',
+  'application/configuration',
+  'application/budget',
+  'application/warmup',
+  'application/composition',
+  'model-runtime/types',
+  'model-runtime/contracts',
+  'model-runtime/output',
+  'model-runtime/bindings',
+  'model-runtime/conversation',
+  'model-runtime/pi-durable',
+  'model-runtime/drivers/openai',
+  'model-runtime/drivers/openai/state',
+  'model-runtime/drivers/openai/transport',
+  'model-runtime/drivers/openai/schema',
+  'model-runtime/drivers/anthropic',
+  'model-runtime/drivers/gemini',
+  'mcp/client',
+  'mcp/tools',
+  'mcp/contracts',
+  'mcp/schema',
+  'mcp/transports',
+  'mcp/captured-source',
+  'code-context/provider',
+  'review/types',
+  'review/engine',
+  'review/report',
+  'review/remediation',
+  'review/synthesis',
+  'review/writer',
+  'review/policy',
+  'review/diagnostics',
+  'review/reuse',
+  'reporter/cli/format',
+  'reporter/file/format',
+  'reporter/github/format',
+  'publish/types',
+  'publish/service',
+  'publish/github',
+  'publish/forgejo-gitea',
+  'publish/gitlab',
+  'publish/bitbucket-cloud',
+  'publish/azure-devops',
+  'rpc/service',
+  'editor/client',
+  'observability/service',
+  'revision-source/jujutsu',
+  'revision-source/mercurial',
 ] as const;
 interface PackedPackage {
   readonly name: string;
@@ -45,7 +80,7 @@ function npmArguments(args: readonly string[]): string[] {
       if (existsSync(executable)) candidates.push(realpathSync(executable));
     }
   }
-  const cli = candidates.find(path => existsSync(path) && path.endsWith('npm-cli.js'));
+  const cli = candidates.find((path) => existsSync(path) && path.endsWith('npm-cli.js'));
   if (cli === undefined) throw new Error('Node must include npm for installed-package checks');
   return [cli, ...args];
 }
@@ -58,13 +93,15 @@ interface PackageMetadata {
 // Adapt the archived offline fixture rather than fetch dependencies during tests.
 function productionDirectories(): readonly string[] {
   const manifest: PackageMetadata = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'));
-  const pending = Object.keys(manifest.dependencies ?? {}).map(name => ({ name, from: project }));
+  const pending = Object.keys(manifest.dependencies ?? {}).map((name) => ({ name, from: project }));
   const directories = new Set<string>();
   while (pending.length > 0) {
     const dependency = pending.pop();
     if (dependency === undefined) break;
     const search = createRequire(join(dependency.from, 'package.json')).resolve.paths(dependency.name) ?? [];
-    const location = search.map(path => join(path, dependency.name)).find(path => existsSync(join(path, 'package.json')));
+    const location = search
+      .map((path) => join(path, dependency.name))
+      .find((path) => existsSync(join(path, 'package.json')));
     if (location === undefined) throw new Error('Cannot locate production dependency metadata');
     const directory = realpathSync(location);
     if (directories.has(directory)) continue;
@@ -87,10 +124,18 @@ describe('package distribution', () => {
     staged = join(root, 'package');
     await mkdir(staged);
     env = {
-      PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: root,
-      TEMP: root, TMP: root, TMPDIR: root,
-      npm_config_cache: join(root, 'cache'), npm_config_userconfig: join(root, 'absent-npmrc'),
-      npm_config_offline: 'true', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false',
+      PATH: process.env.PATH,
+      SystemRoot: process.env.SystemRoot,
+      HOME: root,
+      TEMP: root,
+      TMP: root,
+      TMPDIR: root,
+      npm_config_cache: join(root, 'cache'),
+      npm_config_userconfig: join(root, 'absent-npmrc'),
+      npm_config_offline: 'true',
+      npm_config_audit: 'false',
+      npm_config_fund: 'false',
+      npm_config_update_notifier: 'false',
     };
     for (const name of ['package.json', 'README.md', 'LICENSE', 'bin', 'src']) {
       await cp(join(project, name), join(staged, name), { recursive: true });
@@ -101,7 +146,10 @@ describe('package distribution', () => {
       await writeFile(join(staged, path, 'must-not-ship.txt'), 'historical or development content\n');
     }
     execaSync(process.execPath, [join(project, 'scripts/build.js'), join(staged, 'dist')], {
-      cwd: project, env, extendEnv: false, maxBuffer: 1024 * 1024,
+      cwd: project,
+      env,
+      extendEnv: false,
+      maxBuffer: 1024 * 1024,
     });
     // npm pack fails on installed Ajv inside pnpm's linked tree. Copy unchanged package files into the private fixture.
     const dependencies: string[] = [];
@@ -110,24 +158,53 @@ describe('package distribution', () => {
       await cp(directory, destination, { recursive: true });
       dependencies.push(destination);
     }
-    const packed: readonly PackedPackage[] = JSON.parse(execaSync(process.execPath,
-      npmArguments(['pack', staged, ...dependencies, '--ignore-scripts', '--json', '--pack-destination', root]), {
-        cwd: root, env, extendEnv: false, maxBuffer: 8 * 1024 * 1024,
-      }).stdout);
-    const candidate = packed.find(entry => entry.name === '@dragoscirjan/redline');
+    const packed: readonly PackedPackage[] = JSON.parse(
+      execaSync(
+        process.execPath,
+        npmArguments(['pack', staged, ...dependencies, '--ignore-scripts', '--json', '--pack-destination', root]),
+        {
+          cwd: root,
+          env,
+          extendEnv: false,
+          maxBuffer: 8 * 1024 * 1024,
+        },
+      ).stdout,
+    );
+    const candidate = packed.find((entry) => entry.name === '@dragoscirjan/redline');
     if (candidate === undefined) throw new Error('Redline package archive is missing');
     archive = candidate;
     installed = join(root, 'installed');
     await mkdir(installed);
     // Multiple major versions need explicit local resolution; tarball arguments alone leave npm requesting registry metadata.
-    await writeFile(join(installed, 'package.json'), JSON.stringify({ private: true, overrides: Object.fromEntries(
-      packed.filter(entry => entry !== archive).map(entry => [`${entry.name}@${entry.version}`, `file:${join(root, entry.filename)}`]),
-    ) }));
-    execaSync(process.execPath, npmArguments([
-      'install', '--prefix', installed, '--offline', '--ignore-scripts', '--no-audit', '--no-fund',
-      '--package-lock=false', join(root, archive.filename),
-    ]), { cwd: installed, env, extendEnv: false, maxBuffer: 1024 * 1024 });
-    await writeFile(join(installed, 'mcp-server.mjs'), `
+    await writeFile(
+      join(installed, 'package.json'),
+      JSON.stringify({
+        private: true,
+        overrides: Object.fromEntries(
+          packed
+            .filter((entry) => entry !== archive)
+            .map((entry) => [`${entry.name}@${entry.version}`, `file:${join(root, entry.filename)}`]),
+        ),
+      }),
+    );
+    execaSync(
+      process.execPath,
+      npmArguments([
+        'install',
+        '--prefix',
+        installed,
+        '--offline',
+        '--ignore-scripts',
+        '--no-audit',
+        '--no-fund',
+        '--package-lock=false',
+        join(root, archive.filename),
+      ]),
+      { cwd: installed, env, extendEnv: false, maxBuffer: 1024 * 1024 },
+    );
+    await writeFile(
+      join(installed, 'mcp-server.mjs'),
+      `
       import { Server } from '@modelcontextprotocol/sdk/server/index.js';
       import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
       import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -137,7 +214,8 @@ describe('package distribution', () => {
       }] }));
       server.setRequestHandler(CallToolRequestSchema, async request => ({ content: [{ type: 'text', text: request.params.arguments.value }] }));
       await server.connect(new StdioServerTransport());
-    `);
+    `,
+    );
   }, 60_000);
 
   afterAll(async () => {
@@ -145,43 +223,55 @@ describe('package distribution', () => {
   });
 
   it('ships the compiled Effect boundary without requiring a checkout build', () => {
-    expect(archive.files.map(entry => entry.path)).toContain('dist/application/review.js');
+    expect(archive.files.map((entry) => entry.path)).toContain('dist/application/review.js');
   });
 
   it('ships Git capture and its source dependencies for both runtime paths', () => {
-    expect(archive.files.map(entry => entry.path)).toEqual(expect.arrayContaining([
-      'dist/revision-source/git.js', 'dist/context-bundle.js', 'dist/review-eligibility.js',
-      'src/revision-source/git.ts', 'src/revision-source/process.ts', 'src/revision-source/types.ts',
-      'src/context-bundle.ts', 'src/review-eligibility.ts',
-    ]));
+    expect(archive.files.map((entry) => entry.path)).toEqual(
+      expect.arrayContaining([
+        'dist/revision-source/git.js',
+        'dist/context-bundle.js',
+        'dist/review-eligibility.js',
+        'src/revision-source/git.ts',
+        'src/revision-source/process.ts',
+        'src/revision-source/types.ts',
+        'src/context-bundle.ts',
+        'src/review-eligibility.ts',
+      ]),
+    );
   });
 
   it('ships each approved architecture module for both runtime paths', () => {
-    const paths = archive.files.map(entry => entry.path);
-    expect(paths).toEqual(expect.arrayContaining(
-      architectureModules.flatMap(module => [`dist/${module}.js`, `src/${module}.ts`]),
-    ));
+    const paths = archive.files.map((entry) => entry.path);
+    expect(paths).toEqual(
+      expect.arrayContaining(architectureModules.flatMap((module) => [`dist/${module}.js`, `src/${module}.ts`])),
+    );
     for (const helper of ['openai-state', 'openai-transport']) {
       expect(paths).not.toContain(`src/model-runtime/drivers/${helper}.ts`);
       expect(paths).not.toContain(`dist/model-runtime/drivers/${helper}.js`);
     }
   });
 
-  it.each(['node', 'bun'])('imports all installed architecture prototypes safely using %s', runtime => {
+  it.each(['node', 'bun'])('imports all installed architecture prototypes safely using %s', (runtime) => {
     const directory = runtime === 'node' ? 'dist' : 'src';
     const extension = runtime === 'node' ? '.js' : '.ts';
-    const paths = architectureModules.map(module => './node_modules/@dragoscirjan/redline/' + directory + '/' + module + extension);
+    const paths = architectureModules.map(
+      (module) => './node_modules/@dragoscirjan/redline/' + directory + '/' + module + extension,
+    );
     const script = `
       for (const path of ${JSON.stringify(paths)}) await import(path);
       console.log('architecture-imports-ready');
     `;
     const result = execaSync(runtime, ['--input-type=module', '-e', script], {
-      cwd: installed, env, extendEnv: false, maxBuffer: 1024 * 1024,
+      cwd: installed,
+      env,
+      extendEnv: false,
+      maxBuffer: 1024 * 1024,
     });
     expect(result.stdout).toBe('architecture-imports-ready');
   });
 
-  it.each(['node', 'bun'])('uses the installed bounded MCP client with a real child under %s', runtime => {
+  it.each(['node', 'bun'])('uses the installed bounded MCP client with a real child under %s', (runtime) => {
     const source = runtime === 'node' ? 'dist/mcp/client.js' : 'src/mcp/client.ts';
     const script = `
       import { Effect } from 'effect';
@@ -199,17 +289,27 @@ describe('package distribution', () => {
       console.log(JSON.stringify(result));
     `;
     const result = execaSync(runtime, ['--input-type=module', '-e', script], {
-      cwd: installed, env, extendEnv: false, maxBuffer: 1024 * 1024,
+      cwd: installed,
+      env,
+      extendEnv: false,
+      maxBuffer: 1024 * 1024,
     });
-    expect(JSON.parse(result.stdout)).toMatchObject({ count: 1, result: { status: 'success', content: [{ type: 'text', text: 'installed-mcp' }] } });
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      count: 1,
+      result: { status: 'success', content: [{ type: 'text', text: 'installed-mcp' }] },
+    });
   });
 
-  it.each([['node', 'json'], ['node', 'sse'], ['bun', 'json'], ['bun', 'sse']] as const)
-    ('uses the installed %s client over loopback HTTP %s', async (runtime, responseMode) => {
-      const fixture = await fixtureHttp({}, responseMode);
-      try {
-        const source = runtime === 'node' ? 'dist/mcp/client.js' : 'src/mcp/client.ts';
-        const script = `
+  it.each([
+    ['node', 'json'],
+    ['node', 'sse'],
+    ['bun', 'json'],
+    ['bun', 'sse'],
+  ] as const)('uses the installed %s client over loopback HTTP %s', async (runtime, responseMode) => {
+    const fixture = await fixtureHttp({}, responseMode);
+    try {
+      const source = runtime === 'node' ? 'dist/mcp/client.js' : 'src/mcp/client.ts';
+      const script = `
           import { Effect } from 'effect';
           import { McpClient } from ${JSON.stringify('./node_modules/@dragoscirjan/redline/' + source)};
           const client = new McpClient({ profile: 'untrusted-ci' });
@@ -224,31 +324,54 @@ describe('package distribution', () => {
           })));
           console.log(JSON.stringify(result));
         `;
-        const result = await execa(runtime, ['--input-type=module', '-e', script], {
-          cwd: installed, env, extendEnv: false, maxBuffer: 1024 * 1024, timeout: 4000,
-        });
-        expect(JSON.parse(result.stdout)).toMatchObject({ count: 1, result: { status: 'success', structuredContent: { value: 'installed-http' } } });
-      } finally {
-        await new Promise<void>(resolve => { fixture.server.close(() => resolve()); fixture.server.closeAllConnections(); });
-      }
-    });
-
-  it('excludes historical and development content even when present during packing', () => {
-    expect(archive.files.filter(entry => /^(?:src\.pre-v4|archive|test|node_modules|\.agents|experiments)\//u.test(entry.path)
-      || /\.(?:test|fixture)\.[cm]?[jt]s$/u.test(entry.path) || entry.path.endsWith('.bats'))).toEqual([]);
+      const result = await execa(runtime, ['--input-type=module', '-e', script], {
+        cwd: installed,
+        env,
+        extendEnv: false,
+        maxBuffer: 1024 * 1024,
+        timeout: 4000,
+      });
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        count: 1,
+        result: { status: 'success', structuredContent: { value: 'installed-http' } },
+      });
+    } finally {
+      await new Promise<void>((resolve) => {
+        fixture.server.close(() => resolve());
+        fixture.server.closeAllConnections();
+      });
+    }
   });
 
-  it.each(['@earendil-works/pi-durable', '@earendil-works/pi-ai', '@earendil-works/chord'])
-    ('does not install the unimplemented Pi Durable runtime dependency %s', name => {
-      expect(existsSync(join(installed, 'node_modules', name))).toBe(false);
-    });
+  it('excludes historical and development content even when present during packing', () => {
+    expect(
+      archive.files.filter(
+        (entry) =>
+          /^(?:src\.pre-v4|archive|test|node_modules|\.agents|experiments)\//u.test(entry.path) ||
+          /\.(?:test|fixture)\.[cm]?[jt]s$/u.test(entry.path) ||
+          entry.path.endsWith('.bats'),
+      ),
+    ).toEqual([]);
+  });
 
-  it.each([['node', 'chat'], ['node', 'responses'], ['bun', 'chat'], ['bun', 'responses']] as const)
-    ('uses the installed native OpenAI %s driver over loopback %s', async (runtime, api) => {
-      const fixture = await wireFixture(api);
-      try {
-        const source = runtime === 'node' ? 'dist/model-runtime/drivers/openai.js' : 'src/model-runtime/drivers/openai.ts';
-        const script = `
+  it.each(['@earendil-works/pi-durable', '@earendil-works/pi-ai', '@earendil-works/chord'])(
+    'does not install the unimplemented Pi Durable runtime dependency %s',
+    (name) => {
+      expect(existsSync(join(installed, 'node_modules', name))).toBe(false);
+    },
+  );
+
+  it.each([
+    ['node', 'chat'],
+    ['node', 'responses'],
+    ['bun', 'chat'],
+    ['bun', 'responses'],
+  ] as const)('uses the installed native OpenAI %s driver over loopback %s', async (runtime, api) => {
+    const fixture = await wireFixture(api);
+    try {
+      const source =
+        runtime === 'node' ? 'dist/model-runtime/drivers/openai.js' : 'src/model-runtime/drivers/openai.ts';
+      const script = `
           import { Effect } from 'effect';
           import { OpenAiDriver } from ${JSON.stringify('./node_modules/@dragoscirjan/redline/' + source)};
           const result = await Effect.runPromise(new OpenAiDriver().generate(
@@ -256,23 +379,41 @@ describe('package distribution', () => {
             ${JSON.stringify(fixtureRequest())}));
           console.log(JSON.stringify({ text: result.text, finish: result.finish, usage: result.usage }));
         `;
-        const result = await execa(runtime, ['--input-type=module', '-e', script], {
-          cwd: installed, env, extendEnv: false, timeout: 10_000, maxBuffer: 1024 * 1024,
-        });
-        expect(JSON.parse(result.stdout)).toMatchObject({ text: 'Synthetic answer.', finish: 'stop',
-          usage: { inputTokens: api === 'chat' ? 11 : 13 } });
-        expect(fixture.requests).toHaveLength(1);
-      } finally { await fixture.close(); }
-    });
+      const result = await execa(runtime, ['--input-type=module', '-e', script], {
+        cwd: installed,
+        env,
+        extendEnv: false,
+        timeout: 10_000,
+        maxBuffer: 1024 * 1024,
+      });
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        text: 'Synthetic answer.',
+        finish: 'stop',
+        usage: { inputTokens: api === 'chat' ? 11 : 13 },
+      });
+      expect(fixture.requests).toHaveLength(1);
+    } finally {
+      await fixture.close();
+    }
+  });
 
-  it.each([['node', 'chat'], ['node', 'responses'], ['bun', 'chat'], ['bun', 'responses']] as const)
-    ('cancels an installed %s SDK request while native %s HTTP work is active', async (runtime, api) => {
-      let closed = false;
-      const fixture = await wireFixture(api, (_input, response) => { response.once('close', () => { closed = true; }); });
-      try {
-        const source = runtime === 'node' ? 'dist/model-runtime/drivers/openai.js' : 'src/model-runtime/drivers/openai.ts';
-        const request = fixtureRequest();
-        const script = `
+  it.each([
+    ['node', 'chat'],
+    ['node', 'responses'],
+    ['bun', 'chat'],
+    ['bun', 'responses'],
+  ] as const)('cancels an installed %s SDK request while native %s HTTP work is active', async (runtime, api) => {
+    let closed = false;
+    const fixture = await wireFixture(api, (_input, response) => {
+      response.once('close', () => {
+        closed = true;
+      });
+    });
+    try {
+      const source =
+        runtime === 'node' ? 'dist/model-runtime/drivers/openai.js' : 'src/model-runtime/drivers/openai.ts';
+      const request = fixtureRequest();
+      const script = `
           import { Effect } from 'effect';
           import { OpenAiDriver } from ${JSON.stringify('./node_modules/@dragoscirjan/redline/' + source)};
           const controller = new AbortController();
@@ -287,29 +428,44 @@ describe('package distribution', () => {
             console.log('cancelled');
           } finally { clearTimeout(timer); }
         `;
-        const result = await execa(runtime, ['--input-type=module', '-e', script], {
-          cwd: installed, env, extendEnv: false, timeout: 5_000, maxBuffer: 1024 * 1024,
-        });
-        expect(result.stdout).toBe('cancelled');
-        expect(fixture.requests).toHaveLength(1);
-        await expect.poll(() => closed, { timeout: 1000 }).toBe(true);
-      } finally { await fixture.close(); }
-    });
+      const result = await execa(runtime, ['--input-type=module', '-e', script], {
+        cwd: installed,
+        env,
+        extendEnv: false,
+        timeout: 5_000,
+        maxBuffer: 1024 * 1024,
+      });
+      expect(result.stdout).toBe('cancelled');
+      expect(fixture.requests).toHaveLength(1);
+      await expect.poll(() => closed, { timeout: 1000 }).toBe(true);
+    } finally {
+      await fixture.close();
+    }
+  });
 
-  it.each(['node', 'bun'])('reports honest installed-package status using %s', runtime => {
+  it.each(['node', 'bun'])('reports honest installed-package status using %s', (runtime) => {
     const entry = join(installed, 'node_modules/@dragoscirjan/redline/bin/redline.mjs');
     const result = execaSync(process.execPath, [entry, 'status', '--json'], {
-      cwd: installed, env: { ...env, REDLINE_ENV: runtime }, extendEnv: false, maxBuffer: 1024 * 1024,
+      cwd: installed,
+      env: { ...env, REDLINE_ENV: runtime },
+      extendEnv: false,
+      maxBuffer: 1024 * 1024,
     });
     expect(JSON.parse(result.stdout)).toMatchObject({
-      phase: 'scaffold', review: 'not-implemented', modelRuntime: 'not-implemented',
-      mcp: 'not-implemented', publication: 'not-implemented', docker: 'scaffold-only',
+      phase: 'scaffold',
+      review: 'not-implemented',
+      modelRuntime: 'not-implemented',
+      mcp: 'not-implemented',
+      publication: 'not-implemented',
+      docker: 'scaffold-only',
     });
   });
 
-  it.each(['node', 'bun'])('loads the installed review prototype with %s and rejects its unimplemented body', runtime => {
-    const source = runtime === 'node' ? 'dist/application/review.js' : 'src/application/review.ts';
-    const script = `
+  it.each(['node', 'bun'])(
+    'loads the installed review prototype with %s and rejects its unimplemented body',
+    (runtime) => {
+      const source = runtime === 'node' ? 'dist/application/review.js' : 'src/application/review.ts';
+      const script = `
       import { Effect } from 'effect';
       import { ReviewApplication } from ${JSON.stringify('./node_modules/@dragoscirjan/redline/' + source)};
       const error = await Effect.runPromise(Effect.gen(function* () {
@@ -321,32 +477,50 @@ describe('package distribution', () => {
       }).pipe(Effect.provide(ReviewApplication.layer), Effect.flip));
       console.log(error.message);
     `;
-    const result = execaSync(runtime, ['--input-type=module', '-e', script], {
-      cwd: installed, env, extendEnv: false, maxBuffer: 1024 * 1024,
-    });
-    expect(result.stdout).toContain('Not implemented');
-  });
+      const result = execaSync(runtime, ['--input-type=module', '-e', script], {
+        cwd: installed,
+        env,
+        extendEnv: false,
+        maxBuffer: 1024 * 1024,
+      });
+      expect(result.stdout).toContain('Not implemented');
+    },
+  );
 
-  it.each(['node', 'bun'])('captures a real Git change using the offline-installed %s module', async runtime => {
+  it.each(['node', 'bun'])('captures a real Git change using the offline-installed %s module', async (runtime) => {
     const repository = join(root, 'repository-' + runtime);
     await mkdir(repository);
     const gitEnv = {
-      ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
-      GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@localhost',
-      GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@localhost',
+      ...env,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+      GIT_AUTHOR_NAME: 'Test',
+      GIT_AUTHOR_EMAIL: 'test@localhost',
+      GIT_COMMITTER_NAME: 'Test',
+      GIT_COMMITTER_EMAIL: 'test@localhost',
     };
-    const git = (...args: string[]): string => execaSync('git', [
-      '-C', repository, '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...args,
-    ], { env: gitEnv, extendEnv: false, maxBuffer: 1024 * 1024 }).stdout;
+    const git = (...args: string[]): string =>
+      execaSync('git', ['-C', repository, '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...args], {
+        env: gitEnv,
+        extendEnv: false,
+        maxBuffer: 1024 * 1024,
+      }).stdout;
     git('init', '--quiet', '--template=');
     await writeFile(join(repository, 'example.ts'), 'before\n');
-    git('add', '.'); git('commit', '--quiet', '-m', 'base');
+    git('add', '.');
+    git('commit', '--quiet', '-m', 'base');
     const base = git('rev-parse', 'HEAD');
     await writeFile(join(repository, 'example.ts'), 'after\n');
-    git('add', '.'); git('commit', '--quiet', '-m', 'head');
+    git('add', '.');
+    git('commit', '--quiet', '-m', 'head');
     const head = git('rev-parse', 'HEAD');
     const source = runtime === 'node' ? 'dist/revision-source/git.js' : 'src/revision-source/git.ts';
-    const request = { repository, base, target: { kind: 'revision', head, comparison: 'direct' }, outputDirectory: join(root, 'capture-' + runtime) };
+    const request = {
+      repository,
+      base,
+      target: { kind: 'revision', head, comparison: 'direct' },
+      outputDirectory: join(root, 'capture-' + runtime),
+    };
     const script = `
       import { readFile } from 'node:fs/promises';
       import { join } from 'node:path';
@@ -359,21 +533,34 @@ describe('package distribution', () => {
       } finally { await captured.dispose(); }
     `;
     const result = execaSync(runtime, ['--input-type=module', '-e', script], {
-      cwd: installed, env, extendEnv: false, maxBuffer: 1024 * 1024,
+      cwd: installed,
+      env,
+      extendEnv: false,
+      maxBuffer: 1024 * 1024,
     });
     expect(JSON.parse(result.stdout)).toEqual({ source: 'after\n', base, head });
   });
 
   it.each([
-    ['node', 'redline.mjs', 'review'], ['node', 'redline.mjs', 'rpc'], ['node', 'redline-review.mjs'],
-    ['bun', 'redline.mjs', 'review'], ['bun', 'redline.mjs', 'rpc'], ['bun', 'redline-review.mjs'],
+    ['node', 'redline.mjs', 'review'],
+    ['node', 'redline.mjs', 'rpc'],
+    ['node', 'redline-review.mjs'],
+    ['bun', 'redline.mjs', 'review'],
+    ['bun', 'redline.mjs', 'rpc'],
+    ['bun', 'redline-review.mjs'],
   ])('rejects installed %s %s %s without a review result', (runtime, entry, command?: string) => {
     const binary = join(installed, 'node_modules/@dragoscirjan/redline/bin', entry);
     const result = execaSync(process.execPath, [binary, ...(command === undefined ? [] : [command])], {
-      cwd: installed, env: { ...env, REDLINE_ENV: runtime }, extendEnv: false,
-      reject: false, maxBuffer: 1024 * 1024,
+      cwd: installed,
+      env: { ...env, REDLINE_ENV: runtime },
+      extendEnv: false,
+      reject: false,
+      maxBuffer: 1024 * 1024,
     });
-    expect({ exitCode: result.exitCode, stdout: result.stdout, unavailable: result.stderr.includes('execution is not implemented') })
-      .toEqual({ exitCode: 2, stdout: '', unavailable: true });
+    expect({
+      exitCode: result.exitCode,
+      stdout: result.stdout,
+      unavailable: result.stderr.includes('execution is not implemented'),
+    }).toEqual({ exitCode: 2, stdout: '', unavailable: true });
   });
 });

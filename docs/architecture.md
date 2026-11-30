@@ -68,34 +68,34 @@ The [composition factory](https://github.com/dragoscirjan/redline/blob/686ccc270
 
 Outside Git capture, `mcp/`, and the OpenAI model-driver/validation modules, the listed prototype callables remain explicitly unfinished. Type/interface declarations need no body. Constructors that exist only retain their selected dependency/selection value; they do not connect, inspect private configuration or execute tools.
 
-| Files | Intended responsibility |
-| --- | --- |
-| `application/configuration.ts` | Trusted configuration and offline-profile validation without repository-selected credentials, executables or defaults. |
-| `application/budget.ts` | One budget shared across warmup, review, recovery and finalization. |
-| `application/warmup.ts` | Model-driven diagnostics that distinguish assertions, discovery, calls and successful results. |
-| `application/composition.ts` | Explicit application dependencies and the shared Effect layer factory. |
-| `model-runtime/types.ts`, `contracts.ts`, `output.ts` | Typed single-turn bindings, requests, responses, failures and bounded runtime/JSON validation. |
-| `model-runtime/bindings.ts` | Still-unimplemented role/configuration binding and credential-reference resolution. |
-| `model-runtime/conversation.ts` | Shared scoped `ConversationRunner` contract and the unfinished direct `ModelConversation` executor. |
-| `model-runtime/pi-durable.ts` | Unfinished `PiDurableConversation` behind the same contract, not a native model driver or an installed durable runtime. |
-| `model-runtime/drivers/openai.ts`, `model-runtime/drivers/openai/` | Native Chat/Responses entrypoint with provider-private transport, state, schema checks, tests and wire fixtures in its dependency folder. |
-| `model-runtime/drivers/anthropic.ts` | Intended native Messages boundary. |
-| `model-runtime/drivers/gemini.ts` | Intended native generateContent/streaming boundary. |
-| `mcp/` | Implemented scoped connections, selected-tool dispatch and captured-source reads under trusted profiles and one MCP allowance. The enclosing application budget remains unfinished. |
-| `code-context/provider.ts` | Selected indexing/query observations and bounded source-resolved context, not a restored host-indexing pipeline. |
-| `review/types.ts`, `engine.ts` | Neutral finding contracts and per-file/change orchestration declarations. |
-| `review/report.ts` | Existing versioned document declarations and central authoritative evidence validation. |
-| `review/remediation.ts`, `synthesis.ts` | Source-backed suggestions/fix prompts and deterministic cross-file grouping/budgets. |
-| `review/writer.ts` | Core-owned validation, redaction, JSON persistence and trusted replay reads. |
-| `review/policy.ts`, `diagnostics.ts` | Fixed policy/trusted focus and bounded pre-produced diagnostic import. |
-| `review/reuse.ts` | Compatible trusted answer reuse, separate from provider-owned index persistence. |
-| `reporter/cli/format.ts`, `reporter/file/format.ts`, `reporter/github/format.ts` | Pure validated-report projections, not JSON writers or publication transports. |
-| `publish/types.ts`, `service.ts` | Native forge transport contracts and separately authorized artifact publication. |
-| `publish/github.ts`, `forgejo-gitea.ts`, `gitlab.ts`, `bitbucket-cloud.ts`, `azure-devops.ts` | Named forge boundaries with their native identity, position and capability differences retained. |
-| `rpc/service.ts` | Internal handlers targeting the existing protocol-1.0 contract, not a new wire schema. |
-| `editor/client.ts` | Shared explicit-review/query/cancel/navigation/edit client boundary. |
-| `observability/service.ts` | Allowlisted operational metadata and explicitly consented telemetry export. |
-| `revision-source/jujutsu.ts`, `mercurial.ts` | Later native VCS capture, not Git conversion or implicit colocated-Git fallback. |
+| Files                                                                                         | Intended responsibility                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `application/configuration.ts`                                                                | Trusted configuration and offline-profile validation without repository-selected credentials, executables or defaults.                                                              |
+| `application/budget.ts`                                                                       | One budget shared across warmup, review, recovery and finalization.                                                                                                                 |
+| `application/warmup.ts`                                                                       | Model-driven diagnostics that distinguish assertions, discovery, calls and successful results.                                                                                      |
+| `application/composition.ts`                                                                  | Explicit application dependencies and the shared Effect layer factory.                                                                                                              |
+| `model-runtime/types.ts`, `contracts.ts`, `output.ts`                                         | Typed single-turn bindings, requests, responses, failures and bounded runtime/JSON validation.                                                                                      |
+| `model-runtime/bindings.ts`                                                                   | Still-unimplemented role/configuration binding and credential-reference resolution.                                                                                                 |
+| `model-runtime/conversation.ts`                                                               | Shared scoped `ConversationRunner` contract and the unfinished direct `ModelConversation` executor.                                                                                 |
+| `model-runtime/pi-durable.ts`                                                                 | Unfinished `PiDurableConversation` behind the same contract, not a native model driver or an installed durable runtime.                                                             |
+| `model-runtime/drivers/openai.ts`, `model-runtime/drivers/openai/`                            | Native Chat/Responses entrypoint with provider-private transport, state, schema checks, tests and wire fixtures in its dependency folder.                                           |
+| `model-runtime/drivers/anthropic.ts`                                                          | Intended native Messages boundary.                                                                                                                                                  |
+| `model-runtime/drivers/gemini.ts`                                                             | Intended native generateContent/streaming boundary.                                                                                                                                 |
+| `mcp/`                                                                                        | Implemented scoped connections, selected-tool dispatch and captured-source reads under trusted profiles and one MCP allowance. The enclosing application budget remains unfinished. |
+| `code-context/provider.ts`                                                                    | Selected indexing/query observations and bounded source-resolved context, not a restored host-indexing pipeline.                                                                    |
+| `review/types.ts`, `engine.ts`                                                                | Neutral finding contracts and per-file/change orchestration declarations.                                                                                                           |
+| `review/report.ts`                                                                            | Existing versioned document declarations and central authoritative evidence validation.                                                                                             |
+| `review/remediation.ts`, `synthesis.ts`                                                       | Source-backed suggestions/fix prompts and deterministic cross-file grouping/budgets.                                                                                                |
+| `review/writer.ts`                                                                            | Core-owned validation, redaction, JSON persistence and trusted replay reads.                                                                                                        |
+| `review/policy.ts`, `diagnostics.ts`                                                          | Fixed policy/trusted focus and bounded pre-produced diagnostic import.                                                                                                              |
+| `review/reuse.ts`                                                                             | Compatible trusted answer reuse, separate from provider-owned index persistence.                                                                                                    |
+| `reporter/cli/format.ts`, `reporter/file/format.ts`, `reporter/github/format.ts`              | Pure validated-report projections, not JSON writers or publication transports.                                                                                                      |
+| `publish/types.ts`, `service.ts`                                                              | Native forge transport contracts and separately authorized artifact publication.                                                                                                    |
+| `publish/github.ts`, `forgejo-gitea.ts`, `gitlab.ts`, `bitbucket-cloud.ts`, `azure-devops.ts` | Named forge boundaries with their native identity, position and capability differences retained.                                                                                    |
+| `rpc/service.ts`                                                                              | Internal handlers targeting the existing protocol-1.0 contract, not a new wire schema.                                                                                              |
+| `editor/client.ts`                                                                            | Shared explicit-review/query/cancel/navigation/edit client boundary.                                                                                                                |
+| `observability/service.ts`                                                                    | Allowlisted operational metadata and explicitly consented telemetry export.                                                                                                         |
+| `revision-source/jujutsu.ts`, `mercurial.ts`                                                  | Later native VCS capture, not Git conversion or implicit colocated-Git fallback.                                                                                                    |
 
 The OpenAI driver selects the official `openai@7.65.0` SDK; Anthropic and Gemini remain prototypes. Two OpenAI native protocols are still one SDK family and do not satisfy the required proof of two real SDK families in one concurrent validated review. Native OpenAI SDK loopback calls are implemented, not that broader review proof. MCP/tool execution and selected-tool permissions have their own [implemented module and fixture evidence](./mcp.md#verify-the-module).
 
@@ -195,7 +195,7 @@ Two approved exceptions explain differences from that baseline:
 
 ### Scaffold CI and Docker checks
 
-Only `.github/workflows/ci.yml` is active. It runs type checking, active tests, the documentation build, and the distribution build with pinned setup actions, read-only repository permissions, and no secret inputs or persisted checkout credentials. Production review, release, and documentation-publication workflows remain parked.
+Only `.github/workflows/ci.yml` is active. It runs the [Tempel-based quality checks](./quality.md), active tests, the documentation build, and the distribution build with pinned setup actions, read-only repository permissions, and no secret inputs or persisted checkout credentials. It validates explicit commit ranges and supports PRs targeting any branch, while pushes remain limited to `main`. Production review, release, and documentation-publication workflows remain parked.
 
 `scaffold-delivery.test.ts` checks the Docker build-context allowlist, copied files, pinned image definitions, unprivileged status entrypoint, and restricted CI definition. These static checks do not build an image, prove container isolation, or establish a successful GitHub Actions run.
 

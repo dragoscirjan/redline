@@ -1,5 +1,5 @@
-import { Ajv2020 } from 'ajv/dist/2020.js';
 import type { ValidateFunction } from 'ajv';
+import { Ajv2020 } from 'ajv/dist/2020.js';
 import { McpFailure, record } from './contracts.ts';
 
 /** Reject cycles, non-JSON values and excessive depth before stringify or recursive SDK validation. */
@@ -30,8 +30,11 @@ export function jsonBytes(value: unknown, limit: number): number {
       if (!Array.isArray(item) && proto !== Object.prototype && proto !== null) throw new McpFailure('invalid-json');
       if (Array.isArray(item) && item.length > Math.floor((limit - 1) / 2)) throw new McpFailure('byte-limit');
       const entries = Object.entries(item);
-      if (Array.isArray(item) && (entries.length !== item.length
-        || entries.some(([key], index) => key !== String(index)))) throw new McpFailure('invalid-json');
+      if (
+        Array.isArray(item) &&
+        (entries.length !== item.length || entries.some(([key], index) => key !== String(index)))
+      )
+        throw new McpFailure('invalid-json');
       size += 2 + Math.max(0, entries.length - 1);
       if (entries.length > limit) throw new McpFailure('byte-limit');
       for (const [key, child] of entries) {
@@ -47,9 +50,27 @@ export function jsonBytes(value: unknown, limit: number): number {
 }
 
 const keywords = new Set([
-  '$schema', 'type', 'title', 'description', 'default', 'examples', 'enum', 'const',
-  'properties', 'required', 'additionalProperties', 'items', 'minItems', 'maxItems',
-  'minLength', 'maxLength', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf',
+  '$schema',
+  'type',
+  'title',
+  'description',
+  'default',
+  'examples',
+  'enum',
+  'const',
+  'properties',
+  'required',
+  'additionalProperties',
+  'items',
+  'minItems',
+  'maxItems',
+  'minLength',
+  'maxLength',
+  'minimum',
+  'maximum',
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'multipleOf',
 ]);
 
 /** A deliberately finite JSON Schema 2020-12 subset, with no references, regexes or executable extensions. */
@@ -62,11 +83,13 @@ export function compileSchema(schema: unknown, limit: number): ValidateFunction 
     }
     for (const [key, item] of Object.entries(value)) {
       if (!keywords.has(key)) throw new McpFailure('unsupported-schema');
-      if (key === '$schema' && item !== 'https://json-schema.org/draft/2020-12/schema') throw new McpFailure('unsupported-schema');
+      if (key === '$schema' && item !== 'https://json-schema.org/draft/2020-12/schema')
+        throw new McpFailure('unsupported-schema');
       if (key === 'properties') {
         if (item === null || typeof item !== 'object' || Array.isArray(item)) throw new McpFailure('invalid-schema');
         for (const child of Object.values(item)) visit(child, depth + 1);
-      } else if (key === 'items' || (key === 'additionalProperties' && typeof item !== 'boolean')) visit(item, depth + 1);
+      } else if (key === 'items' || (key === 'additionalProperties' && typeof item !== 'boolean'))
+        visit(item, depth + 1);
     }
   };
   visit(schema, 0);
@@ -74,5 +97,7 @@ export function compileSchema(schema: unknown, limit: number): ValidateFunction 
     // A fresh schema namespace prevents server-selected identifiers from sharing compiled validators.
     const ajv = new Ajv2020({ strict: true, allErrors: false, validateFormats: false, ownProperties: true });
     return ajv.compile(record(schema));
-  } catch { throw new McpFailure('invalid-schema'); }
+  } catch {
+    throw new McpFailure('invalid-schema');
+  }
 }

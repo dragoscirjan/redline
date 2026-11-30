@@ -17,13 +17,22 @@ export const MAX_CAPTURE_FILES = 20_000;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
 const LOCK_FILES = new Set([
-  'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', 'bun.lock',
-  'Cargo.lock', 'poetry.lock', 'go.sum', 'composer.lock', 'Gemfile.lock',
-  'Podfile.lock', 'flake.lock', 'uv.lock', 'Pipfile.lock',
+  'package-lock.json',
+  'pnpm-lock.yaml',
+  'yarn.lock',
+  'bun.lockb',
+  'bun.lock',
+  'Cargo.lock',
+  'poetry.lock',
+  'go.sum',
+  'composer.lock',
+  'Gemfile.lock',
+  'Podfile.lock',
+  'flake.lock',
+  'uv.lock',
+  'Pipfile.lock',
 ]);
-const GENERATED_DIRECTORY_NAMES = new Set([
-  'node_modules', 'dist', 'build', 'out', 'vendor', 'coverage',
-]);
+const GENERATED_DIRECTORY_NAMES = new Set(['node_modules', 'dist', 'build', 'out', 'vendor', 'coverage']);
 
 export interface BundleArguments {
   readonly base: string;
@@ -98,7 +107,9 @@ interface LoadedEligibilityPolicy {
   readonly metadata: ReviewEligibilityPolicyMetadata;
 }
 
-async function parsePolicyFile(path: string): Promise<{ readonly raw: string; readonly policy: ReviewEligibilityPolicy }> {
+async function parsePolicyFile(
+  path: string,
+): Promise<{ readonly raw: string; readonly policy: ReviewEligibilityPolicy }> {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => undefined);
   if (handle === undefined) {
     throw new Error('trusted review eligibility policy must be a regular file, not a symlink');
@@ -138,9 +149,9 @@ async function loadEligibilityPolicy(
     };
   }
 
-  const entries = UTF8.decode(await git.run(
-    ['ls-tree', '-z', base, '--', DEFAULT_REVIEW_ELIGIBILITY_PATH],
-  )).split('\0').filter((entry) => entry.length > 0);
+  const entries = UTF8.decode(await git.run(['ls-tree', '-z', base, '--', DEFAULT_REVIEW_ELIGIBILITY_PATH]))
+    .split('\0')
+    .filter((entry) => entry.length > 0);
   if (entries.length === 0) {
     return {
       policy: undefined,
@@ -154,9 +165,7 @@ async function loadEligibilityPolicy(
       },
     };
   }
-  const match = entries.length === 1
-    ? /^(100644|100755) blob [0-9a-f]+\t(.+)$/u.exec(entries[0] as string)
-    : null;
+  const match = entries.length === 1 ? /^(100644|100755) blob [0-9a-f]+\t(.+)$/u.exec(entries[0] as string) : null;
   if (match === null || match[2] !== DEFAULT_REVIEW_ELIGIBILITY_PATH) {
     throw new Error('trusted base review eligibility policy must be one regular file');
   }
@@ -252,15 +261,21 @@ async function buildManifest(
     const id = String(files.length + 1).padStart(6, '0');
     const diffFile = `diffs/${id}.diff`;
     const diffPaths = status === 'D' ? [oldPath] : [...new Set([oldPath, newPath])].sort();
-    await git.write(['diff', '--no-ext-diff', '--find-renames', '--binary', base, head, '--', ...diffPaths], join(output, diffFile));
+    await git.write(
+      ['diff', '--no-ext-diff', '--find-renames', '--binary', base, head, '--', ...diffPaths],
+      join(output, diffFile),
+    );
 
     const eligibility = reviewedFile(binary, [oldPath, newPath], policy);
     let baseFile: string | null = null;
     if (status === 'D' || status === 'R' || (eligibility.reviewed && status !== 'A')) {
       const entry = UTF8.decode(await git.run(['ls-tree', '-z', base, '--', oldPath]));
       const metadata = /^(100644|100755|120000|160000) (blob|commit) [0-9a-f]{40,64}\t([\s\S]+)\0$/u.exec(entry);
-      if (metadata === null || metadata[3] !== oldPath
-        || metadata[2] !== (metadata[1] === '160000' ? 'commit' : 'blob')) {
+      if (
+        metadata === null ||
+        metadata[3] !== oldPath ||
+        metadata[2] !== (metadata[1] === '160000' ? 'commit' : 'blob')
+      ) {
         throw new Error('required base entry is missing or unsupported');
       }
       // Gitlinks are not source files; required blob read failures must propagate.
@@ -310,7 +325,10 @@ export async function buildBundle(args: BundleArguments, git: BundleGit): Promis
   ]);
 
   await writeFile(join(args.output, 'revisions.txt'), `base=${base}\nhead=${head}\n`);
-  await git.write(['diff', '--name-status', '-z', '--find-renames', base, head], join(args.output, 'raw/name-status.z'));
+  await git.write(
+    ['diff', '--name-status', '-z', '--find-renames', base, head],
+    join(args.output, 'raw/name-status.z'),
+  );
   await git.write(['diff', '--numstat', '-z', '--find-renames', base, head], join(args.output, 'raw/numstat.z'));
   await git.write(['diff', '--stat', '--find-renames', base, head], join(args.output, 'summary.txt'));
   await git.write(['log', '--reverse', '--format=fuller', `${base}..${head}`], join(args.output, 'commits.txt'));
@@ -327,12 +345,19 @@ export async function buildBundle(args: BundleArguments, git: BundleGit): Promis
     `${JSON.stringify({ version: 2, base, head, eligibility: eligibility.metadata, files }, null, 2)}\n`,
   );
 
-  const commits = UTF8.decode(await readFile(commitIds)).split('\n').filter((commit) => commit.length > 0);
+  const commits = UTF8.decode(await readFile(commitIds))
+    .split('\n')
+    .filter((commit) => commit.length > 0);
   for (const commit of commits) {
-    await git.write(['show', '--format=fuller', '--find-renames', '--binary', commit], join(args.output, `commits/${commit}.patch`));
+    await git.write(
+      ['show', '--format=fuller', '--find-renames', '--binary', commit],
+      join(args.output, `commits/${commit}.patch`),
+    );
   }
 
-  await writeFile(join(args.output, 'README.md'), `# Pull request review bundle
+  await writeFile(
+    join(args.output, 'README.md'),
+    `# Pull request review bundle
 
 Review the final base-to-head change. Commit history describes intent; the source checkout at HEAD provides file context. The reviewed flag and exclusionReason in manifest.json are precomputed deterministically from built-in rules plus an optional strict policy loaded from the trusted base revision or trusted workflow input. Pull-request head content cannot change its own eligibility.
 
@@ -340,5 +365,6 @@ Base: ${base}
 Head: ${head}
 
 manifest.json is the authoritative changed-file checklist. Each file has a numbered patch under diffs/. Reviewed non-added files have their base content under base-files/; deleted and renamed paths remain captured. Binary patches are stored as bytes and marked in the manifest. No pull request scripts or builds are run while preparing this bundle.
-`);
+`,
+  );
 }

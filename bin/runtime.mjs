@@ -6,17 +6,27 @@ import { constants } from 'node:os';
 async function delegate(runtime) {
   // Keep the Node-version guard usable before loading dependencies with newer engine requirements.
   let execa;
-  try { ({ execa } = await import('execa')); }
-  catch {
+  try {
+    ({ execa } = await import('execa'));
+  } catch {
     process.stderr.write('redline: runtime delegation dependency is unavailable; reinstall Redline\n');
     return 2;
   }
   const child = execa(runtime, process.argv.slice(1), {
-    stdio: 'inherit', windowsHide: true, reject: false, buffer: false,
-    preferLocal: false, shell: false, verbose: 'none',
+    stdio: 'inherit',
+    windowsHide: true,
+    reject: false,
+    buffer: false,
+    preferLocal: false,
+    shell: false,
+    verbose: 'none',
   });
-  const interrupt = () => { child.kill('SIGINT'); };
-  const terminate = () => { child.kill('SIGTERM'); };
+  const interrupt = () => {
+    child.kill('SIGINT');
+  };
+  const terminate = () => {
+    child.kill('SIGTERM');
+  };
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', terminate);
   try {
@@ -50,12 +60,18 @@ export async function run(entry) {
     process.exitCode = 2;
     return;
   }
-  const target = new URL(runtime === 'node' ? entry.replace('../src/', '../dist/').replace(/\.ts$/u, '.js') : entry, import.meta.url);
-  try { await access(target); }
-  catch {
-    process.stderr.write(runtime === 'node'
-      ? 'redline: compiled entrypoint is missing; run pnpm run build before using this checkout\n'
-      : 'redline: packaged TypeScript entrypoint is missing\n');
+  const target = new URL(
+    runtime === 'node' ? entry.replace('../src/', '../dist/').replace(/\.ts$/u, '.js') : entry,
+    import.meta.url,
+  );
+  try {
+    await access(target);
+  } catch {
+    process.stderr.write(
+      runtime === 'node'
+        ? 'redline: compiled entrypoint is missing; run pnpm run build before using this checkout\n'
+        : 'redline: packaged TypeScript entrypoint is missing\n',
+    );
     process.exitCode = 2;
     return;
   }

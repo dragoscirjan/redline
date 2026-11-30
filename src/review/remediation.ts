@@ -6,12 +6,15 @@ export interface Remediation {
   readonly fixPrompt: string;
 }
 
-export function renderSuggestion(spanLines: readonly string[], proposedLines: readonly string[]): string {
+export function renderSuggestion(_spanLines: readonly string[], _proposedLines: readonly string[]): string {
   // Render a proposed replacement only from an authoritative span, never guessed or neighboring content.
   throw new Error('Not implemented: renderSuggestion');
 }
 
-export async function buildRemediation(finding: ValidatedFinding, context: AuthoritativeReviewContext): Promise<Remediation> {
+export async function buildRemediation(
+  _finding: ValidatedFinding,
+  _context: AuthoritativeReviewContext,
+): Promise<Remediation> {
   // Resolve diff/head/base evidence and derive the deterministic suggestion and always-present fix prompt.
   throw new Error('Not implemented: buildRemediation');
 }

@@ -1,0 +1,16 @@
+# Archived/imported inputs and machine-owned output are outside the first-party baseline.
+.agents/
+.claude/
+.git/
+.pi/
+archive/
+src.pre-v4/
+**/node_modules/
+**/dist/
+**/coverage/
+docs/.vitepress/cache/
+docs/public/
+docs/diagrams/
+mise.lock
+pnpm-lock.yaml
+skills-lock.json

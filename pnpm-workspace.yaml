@@ -2,6 +2,8 @@
 minimumReleaseAge: 1440
 
 overrides:
+  # Keep Tempel ESLint's Vitest rules compatible with the approved TypeScript 5 toolchain.
+  '@tempel/eslint@2.0.0>@vitest/eslint-plugin': 1.6.27
   # rollup 4.64.0 published inside the minimum-release-age window and broke
   # policy-verified installs (pulled in by vitepress via vite). Pin to the
   # newest release older than the window; bump it only with a reviewed PR.

@@ -19,7 +19,7 @@ export interface WarmupContext {
 }
 
 export class WarmupService {
-  run(request: WarmupRequest, context: WarmupContext): Effect.Effect<WarmupReport, Error, Scope.Scope> {
+  run(_request: WarmupRequest, _context: WarmupContext): Effect.Effect<WarmupReport, Error, Scope.Scope> {
     // Retain model-driven warmup; distinguish assertions, discovery, observed calls and successful indexing/query evidence.
     // Respect selected/required indexing and optional MCP warnings without consuming a separate unbounded budget.
     return Effect.fail(new Error('Not implemented: WarmupService.run'));

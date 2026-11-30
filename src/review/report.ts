@@ -6,7 +6,10 @@ export const FILE_REVIEW_DOCUMENT_VERSION = 4 as const;
 export const PREVIOUS_FILE_REVIEW_DOCUMENT_VERSION = 3 as const;
 export const LEGACY_FILE_REVIEW_DOCUMENT_VERSION = 2 as const;
 export interface FileReviewDocument {
-  readonly version: typeof FILE_REVIEW_DOCUMENT_VERSION | typeof PREVIOUS_FILE_REVIEW_DOCUMENT_VERSION | typeof LEGACY_FILE_REVIEW_DOCUMENT_VERSION;
+  readonly version:
+    | typeof FILE_REVIEW_DOCUMENT_VERSION
+    | typeof PREVIOUS_FILE_REVIEW_DOCUMENT_VERSION
+    | typeof LEGACY_FILE_REVIEW_DOCUMENT_VERSION;
   readonly fileId: string;
   readonly outcome: 'clean' | 'findings' | 'omitted';
   readonly reason: string | undefined;
@@ -21,18 +24,18 @@ export interface CandidateValidationResult {
   readonly rejectedCandidates: readonly RejectedCandidate[];
 }
 
-export function parseFileReviewDocument(raw: string): FileReviewDocument {
+export function parseFileReviewDocument(_raw: string): FileReviewDocument {
   // Parse the authoritative versioned finding schema; structured generation never replaces local validation.
   throw new Error('Not implemented: parseFileReviewDocument');
 }
 
 export class FileReviewValidator {
-  validateFinding(finding: ReviewFinding, context: AuthoritativeReviewContext): ValidatedFinding {
+  validateFinding(_finding: ReviewFinding, _context: AuthoritativeReviewContext): ValidatedFinding {
     // Resolve both endpoints to changed lines and verify byte-identical evidence against bounded authoritative source.
     throw new Error('Not implemented: FileReviewValidator.validateFinding');
   }
 
-  validateCandidates(document: FileReviewDocument, context: AuthoritativeReviewContext): CandidateValidationResult {
+  validateCandidates(_document: FileReviewDocument, _context: AuthoritativeReviewContext): CandidateValidationResult {
     // Isolate invalid candidates, preserving original indexes, rejection reasons and explicit coverage.
     throw new Error('Not implemented: FileReviewValidator.validateCandidates');
   }

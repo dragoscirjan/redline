@@ -21,11 +21,20 @@ mise run validate
 
 It stops on the first failure and runs, in order:
 
-1. `mise run typecheck`: TypeScript without emission.
-2. `mise run test`: active Vitest/Bats tests for Git capture, bounded MCP/tools,
-   unavailable review/RPC behavior, installed Node/Bun packages, and delivery
-   boundaries.
-3. `mise run docs`: VitePress build.
+1. `mise run format:check`: Tempel-based formatting for supported active first-party files.
+2. `mise run typecheck`: TypeScript without emission.
+3. `mise run lint`: Tempel-based ESLint checks with zero warnings allowed.
+4. `mise run test`: active Vitest/Bats tests for Git capture, bounded MCP/tools,
+   native model modules, unavailable review/RPC behavior, installed Node/Bun
+   packages, quality configuration, and delivery boundaries.
+5. `mise run docs`: VitePress build.
+6. `mise run commitlint`: Conventional Commit messages in the selected Git range.
+
+Local commit checks default to `origin/main..HEAD`. Set `COMMITLINT_FROM` and
+`COMMITLINT_TO` for another approved range; CI supplies the PR or push commit
+range. Git hooks remain unconfigured. Formatting/lint scope and exclusions
+live in `.prettierignore` and `eslint.config.mjs`; preserve archives, imported
+assets, dependency trees, and machine-owned output.
 
 For every change, review the complete diff/status, preserve unrelated work,
 check scope, and run `git diff --check` and `git status`. Check affected docs, links, Markdown
@@ -99,10 +108,10 @@ gate. Report support suites as not run without an approved applicable test plan.
 
 ## Limitations
 
-The local gate lacks formatting, linting, duplication analysis, dependency
-vulnerability audits, recorded review-quality evaluation, and Git hooks.
-Do not claim they passed or add no-op replacements; additions need a separate
-reviewed change. No separate docs link checker or usability-test tool is configured.
+The local gate includes formatting, linting, and commit-message checks.
+It still lacks duplication analysis, dependency vulnerability audits, recorded
+review-quality evaluation, and Git hooks. Do not claim those passed or add
+no-op replacements; additions need a separate reviewed change. No separate docs link checker or usability-test tool is configured.
 
 Passing gates do not establish live model quality, forge publication, production
 Action compatibility, or direct-runtime delivery. Preceding-runtime live-harness

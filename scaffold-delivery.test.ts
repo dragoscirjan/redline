@@ -8,21 +8,35 @@ const read = (path: string): string => readFileSync(join(project, path), 'utf8')
 
 describe('scaffold delivery boundaries', () => {
   it('allows only active build inputs into the Docker context', () => {
-    const rules = read('.dockerignore').split(/\r?\n/u).map(line => line.trim())
-      .filter(line => line.length > 0 && !line.startsWith('#'));
+    const rules = read('.dockerignore')
+      .split(/\r?\n/u)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith('#'));
     expect(rules).toEqual([
-      '**', '!package.json', '!pnpm-lock.yaml', '!pnpm-workspace.yaml',
-      '!tsconfig.json', '!tsconfig.build.json', '!LICENSE', '!src/', '!src/**',
-      'src/**/*.test.ts', 'src/**/*.fixture.*',
-      '!bin/', '!bin/*.mjs', '!scripts/', '!scripts/build.js',
-      '!containers/', '!containers/Dockerfile',
+      '**',
+      '!package.json',
+      '!pnpm-lock.yaml',
+      '!pnpm-workspace.yaml',
+      '!tsconfig.json',
+      '!tsconfig.build.json',
+      '!LICENSE',
+      '!src/',
+      '!src/**',
+      'src/**/*.test.ts',
+      'src/**/*.fixture.*',
+      '!bin/',
+      '!bin/*.mjs',
+      '!scripts/',
+      '!scripts/build.js',
+      '!containers/',
+      '!containers/Dockerfile',
     ]);
   });
 
   it('copies only active files into an unprivileged scaffold image', () => {
     const dockerfile = read('containers/Dockerfile');
-    const instructions = dockerfile.split(/\r?\n/u).filter(line => /^[A-Z]+ /u.test(line));
-    expect(instructions.filter(line => line.startsWith('COPY '))).toEqual([
+    const instructions = dockerfile.split(/\r?\n/u).filter((line) => /^[A-Z]+ /u.test(line));
+    expect(instructions.filter((line) => line.startsWith('COPY '))).toEqual([
       'COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json tsconfig.build.json ./',
       'COPY scripts/build.js ./scripts/build.js',
       'COPY src/ ./src/',
@@ -31,13 +45,13 @@ describe('scaffold delivery boundaries', () => {
       'COPY --from=build /build/dist/ ./dist/',
       'COPY bin/ ./bin/',
     ]);
-    const images = instructions.filter(line => line.startsWith('FROM '));
+    const images = instructions.filter((line) => line.startsWith('FROM '));
     expect(images).toHaveLength(2);
     for (const image of images) expect(image).toMatch(/^FROM node:24\.[\w.-]+@sha256:[a-f0-9]{64}(?: AS build)?$/u);
     expect(instructions).toContain('USER node');
     expect(instructions).toContain('ENTRYPOINT ["node", "bin/redline.mjs"]');
     expect(instructions).toContain('CMD ["status"]');
-    expect(instructions.filter(line => line.startsWith('RUN '))).toEqual([
+    expect(instructions.filter((line) => line.startsWith('RUN '))).toEqual([
       'RUN npm install --global --ignore-scripts pnpm@10.33.0',
       'RUN pnpm install --frozen-lockfile --ignore-scripts',
       'RUN pnpm run build && pnpm prune --prod --ignore-scripts',
@@ -54,11 +68,23 @@ describe('scaffold delivery boundaries', () => {
     for (const command of ['pnpm run typecheck', 'pnpm test', 'pnpm run docs', 'pnpm run build']) {
       expect(workflow).toContain(command);
     }
-    expect(workflow).not.toMatch(/pull_request_target|secrets\.|secrets:|github\.token|GITHUB_TOKEN|write-all|id-token:|packages:|contents: write|publish|harness-matrix|benchmark:|\.\/github/iu);
+    expect(workflow).not.toMatch(
+      /pull_request_target|secrets\.|secrets:|github\.token|GITHUB_TOKEN|write-all|id-token:|packages:|contents: write|publish|harness-matrix|benchmark:|\.\/github/iu,
+    );
     expect(workflow).toContain('timeout-minutes: 20');
-    expect(workflow).toContain('pnpm run typecheck\n          pnpm test\n          pnpm run docs');
+    expect(workflow).toContain(
+      [
+        'pnpm run format:check',
+        'pnpm run typecheck',
+        'pnpm run lint',
+        'pnpm test',
+        'pnpm run docs',
+        'pnpm run commitlint',
+      ].join('\n          '),
+    );
     const remoteActions = [...workflow.matchAll(/uses: ([^\s]+)(?:\s|$)/gu)]
-      .map(match => match[1]).filter(action => action !== undefined && !action.startsWith('./'));
+      .map((match) => match[1])
+      .filter((action) => action !== undefined && !action.startsWith('./'));
     expect(remoteActions).toHaveLength(3);
     for (const action of remoteActions) expect(action).toMatch(/^[\w./-]+@[a-f0-9]{40}$/u);
   });

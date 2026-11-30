@@ -23,24 +23,23 @@ Before connecting, callers must display `client.securityWarnings()` prominently.
 Use the pinned tools and locked dependencies described in `CONTRIBUTING.md`. In a development checkout, import the source modules by relative path. The following function accepts configuration that the caller has already selected from a trusted source:
 
 ```ts
-import { Effect } from 'effect';
-import { McpClient, type McpServerConfiguration } from './src/mcp/client.ts';
+import { Effect } from "effect";
+import { McpClient, type McpServerConfiguration } from "./src/mcp/client.ts";
 
-export function inspectTools(
-  configuration: McpServerConfiguration,
-  warn: (message: string) => void,
-) {
-  const client = new McpClient({ profile: 'local' });
+export function inspectTools(configuration: McpServerConfiguration, warn: (message: string) => void) {
+  const client = new McpClient({ profile: "local" });
   for (const message of client.securityWarnings()) warn(message);
-  return Effect.scoped(Effect.gen(function* () {
-    const session = yield* client.connect(configuration);
-    const tools = yield* client.listTools(session);
-    return {
-      tools,
-      warnings: client.securityWarnings(),
-      observations: client.observations(),
-    };
-  }));
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const session = yield* client.connect(configuration);
+      const tools = yield* client.listTools(session);
+      return {
+        tools,
+        warnings: client.securityWarnings(),
+        observations: client.observations(),
+      };
+    }),
+  );
 }
 ```
 
@@ -48,12 +47,12 @@ Run the returned Effect through the caller's approved application boundary. The 
 
 Every connection requires these fields:
 
-| Field | Meaning |
-| --- | --- |
-| `id` | Unique connection ID, at most 128 ASCII letters, digits, underscores, periods or hyphens. |
-| `required` | Whether connection or capability failure must block review completion. |
-| `tools` | Explicit `{ name, readOnly }` selections. `readOnly` is a trusted assertion, not an MCP annotation. |
-| `transport` | One of the two complete records below. Unknown fields are rejected. |
+| Field       | Meaning                                                                                             |
+| ----------- | --------------------------------------------------------------------------------------------------- |
+| `id`        | Unique connection ID, at most 128 ASCII letters, digits, underscores, periods or hyphens.           |
+| `required`  | Whether connection or capability failure must block review completion.                              |
+| `tools`     | Explicit `{ name, readOnly }` selections. `readOnly` is a trusted assertion, not an MCP annotation. |
+| `transport` | One of the two complete records below. Unknown fields are rejected.                                 |
 
 For stdio, `transport` requires `kind: 'stdio'`, an absolute `executable`, an `args` string array, an absolute `cwd`, an `environment` string map and a separate `credentials` string map. The maps must not overlap. No host environment is inherited. Do not put secrets in `args` or `environment`.
 
@@ -83,12 +82,12 @@ Pass a `CapturedRevision` from [Git capture](./capture.md), the same `McpClient`
 
 External requests use `{ kind: 'mcp', connectionId, name, arguments }`. Connection ID and tool name stay separate, so identical names across servers do not collide. Captured requests use `{ kind: 'capture', name, arguments }` with one of these argument records:
 
-| Name | Arguments | Result |
-| --- | --- | --- |
-| `list_files` | `{ prefix: string, limit: number }` | Sorted capture-relative paths, omitted count, inert entries and capture coverage. Use `prefix: ''` for all paths. |
-| `read_file` | `{ path: string, startLine: number, endLine: number }` | Up to 1,000 head-source lines with their original line endings. Line numbers start at 1. |
-| `search` | `{ query: string, limit: number }` | Literal, single-line text search with paths, line numbers and unchanged matching lines. |
-| `read_diff` | `{ fileId: string }` | The changed-file patch selected through the authoritative version-2 manifest. IDs are six decimal digits. |
+| Name         | Arguments                                              | Result                                                                                                            |
+| ------------ | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `list_files` | `{ prefix: string, limit: number }`                    | Sorted capture-relative paths, omitted count, inert entries and capture coverage. Use `prefix: ''` for all paths. |
+| `read_file`  | `{ path: string, startLine: number, endLine: number }` | Up to 1,000 head-source lines with their original line endings. Line numbers start at 1.                          |
+| `search`     | `{ query: string, limit: number }`                     | Literal, single-line text search with paths, line numbers and unchanged matching lines.                           |
+| `read_diff`  | `{ fileId: string }`                                   | The changed-file patch selected through the authoritative version-2 manifest. IDs are six decimal digits.         |
 
 List and search limits are 1 through 1,000. Search queries are 1 through 256 characters. Binary, invalid-UTF-8 and oversized search files are omitted explicitly. Match caps and capture omissions set `complete: false`; they are not evidence of a complete clean review. Direct oversized or invalid reads fail. Reads reject traversal, symlink files, symlink directories and nonregular files. File walks stop after 20,000 entries or directory depth 32.
 
@@ -98,16 +97,16 @@ All operations read the captured source or bundle, never `repositoryDirectory` o
 
 `new McpClient({ profile, limits })` creates one shared MCP allowance. Omitted limits use these ceilings. Overrides must be positive safe integers no higher than the ceiling; unknown keys fail.
 
-| Limit | Ceiling |
-| --- | --- |
-| Connections / discovered tools | 8 / 256 total |
-| Discovery pages | 32 per connection |
-| Schema / argument bytes | 65,536 each |
-| Message or HTTP stream / aggregate catalog bytes | 1,048,576 / 4,194,304 |
-| Concurrent operations / total attempts | 4 / 100 |
-| Aggregate I/O bytes | 16,777,216 |
-| Connect / operation timeout | 10,000 / 30,000 ms |
-| Runtime lifetime | 120,000 ms, including reserved cleanup time |
+| Limit                                            | Ceiling                                     |
+| ------------------------------------------------ | ------------------------------------------- |
+| Connections / discovered tools                   | 8 / 256 total                               |
+| Discovery pages                                  | 32 per connection                           |
+| Schema / argument bytes                          | 65,536 each                                 |
+| Message or HTTP stream / aggregate catalog bytes | 1,048,576 / 4,194,304                       |
+| Concurrent operations / total attempts           | 4 / 100                                     |
+| Aggregate I/O bytes                              | 16,777,216                                  |
+| Connect / operation timeout                      | 10,000 / 30,000 ms                          |
+| Runtime lifetime                                 | 120,000 ms, including reserved cleanup time |
 
 Attempts count acquisition, each discovery page, and external or captured-tool calls. One connection accepts one operation at a time; up to four connections or captured operations share the allowance. Busy calls fail immediately, without queues or automatic retries. Rejected connection admission does not reserve its ID or register its credentials. Discovery is immutable for a session; cached catalogs do not rediscover tools.
 
@@ -128,14 +127,14 @@ mise exec -- pnpm exec vitest run src/mcp \
 
 Each suite directly tests the named module's exported API. Only external SDK, filesystem, process/signal and fetch boundaries are doubled. Redline classes remain real. These cases do not acquire subprocesses, sockets or on-disk files.
 
-| Module | Focused unit suite | Scope |
-| --- | --- | --- |
-| `contracts.ts` | `src/mcp/contracts.test.ts` | Input guards, trusted configuration, shared accounting, deadlines and redaction. |
-| `schema.ts` | `src/mcp/schema.test.ts` | JSON bytes/depth/cycles and supported/rejected schema constraints. |
-| `client.ts` | `src/mcp/client.test.ts` | Session ownership, discovery, calls, failures, observations and cleanup through an SDK double. |
-| `tools.ts` | `src/mcp/tools.test.ts` | Dispatch validation and connection/capture routing, with real Redline collaborators. |
-| `captured-source.ts` | `src/mcp/captured-source.test.ts` | Reads, search, listing, manifests, mutation/cancellation and handle cleanup through an in-memory filesystem. |
-| `transports.ts` | `src/mcp/transports.test.ts` | Framing, explicit process settings, signals, bounded streams, redirects and cancellation through process/fetch doubles. |
+| Module               | Focused unit suite                | Scope                                                                                                                   |
+| -------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `contracts.ts`       | `src/mcp/contracts.test.ts`       | Input guards, trusted configuration, shared accounting, deadlines and redaction.                                        |
+| `schema.ts`          | `src/mcp/schema.test.ts`          | JSON bytes/depth/cycles and supported/rejected schema constraints.                                                      |
+| `client.ts`          | `src/mcp/client.test.ts`          | Session ownership, discovery, calls, failures, observations and cleanup through an SDK double.                          |
+| `tools.ts`           | `src/mcp/tools.test.ts`           | Dispatch validation and connection/capture routing, with real Redline collaborators.                                    |
+| `captured-source.ts` | `src/mcp/captured-source.test.ts` | Reads, search, listing, manifests, mutation/cancellation and handle cleanup through an in-memory filesystem.            |
+| `transports.ts`      | `src/mcp/transports.test.ts`      | Framing, explicit process settings, signals, bounded streams, redirects and cancellation through process/fetch doubles. |
 
 Run the real-resource integration and installed-package fixtures separately:
 
@@ -149,20 +148,20 @@ These tests use synthetic real stdio children, loopback Streamable HTTP JSON/SSE
 
 The focused unit suites cover the six exported MCP module APIs. Real-resource acceptance uses the owner-approved `McpClient`, `ToolDispatcher` and installed-package boundaries. The table maps implemented public operations to retained contract/integration tests; it is separate from the unit inventory above. It is not a numeric line-coverage claim.
 
-| Operation or contract | Evidence |
-| --- | --- |
-| `McpClient.connect` | `src/mcp/client.integration.test.ts` rejects malformed configuration, profiles, permissions, headers, credential collisions and cycles before I/O. Real children and HTTP servers verify connection, selected environments, isolated credentials and scope cleanup. |
-| `listTools` | Stdio and HTTP tests cover pagination, cursor cycles, collisions, selection, qualified names, required tools, schema dialects, task-required tools and catalog bounds. Cached catalogs remain defensive and do not repeat discovery attempts. |
-| `callTool` | Real transport tests cover supported schema constraints, invalid/over-deep arguments, missing/malformed/deep results, structured output, tool errors and recovery. |
-| Redaction | Public call tests cover bearer payloads, JSON-escaped credentials, structured keys and captured-source results. Regression tests also retain one-pass replacement and output bounds. |
-| Session ownership and dispatch | Forged, foreign and finalized sessions fail. `ToolDispatcher` routes identical tool names by separately supplied connection IDs, without inspecting the live repository. |
-| Observations, warnings and usage | Tests check warnings before connecting, defensive observations, optional failures, required-capability failures, and shared attempt, connection, byte and concurrency limits. |
-| Cancellation and cleanup | Tests also bound the initialized HTTP notification and stateful-session `DELETE`, including unsupported, failed and stalled termination. Tests interrupt connection, discovery, active stdio/HTTP calls and captured reads. Real children verify idle deadlines, descendants, TERM/KILL escalation and preservation of an unrelated fixture process. Cooperative HTTP fixtures observe cancellation of in-flight work. |
-| `list_files` | `src/mcp/captured-source.integration.test.ts` checks sorting, prefixes, caps, inert entries, capture omissions, symlink roots, directory depth and total-entry limits. |
-| `read_file` | Dispatcher tests check exact UTF-8/CRLF text, line ranges, empty files, EOF, nonregular files, traversal, symlinks, byte limits and cancellation. |
-| `search` | Dispatcher tests check literal queries, Unicode line numbers, caps, invalid queries, binary/non-UTF-8/oversized omissions and incomplete capture coverage. |
-| `read_diff` | Dispatcher tests check real Git-capture patches, live-checkout independence, malformed/versioned manifests, duplicate IDs, escaping paths and bundle symlinks. |
-| Installed distribution | `package.integration.test.ts` checks shipped source/compiled modules and real stdio plus HTTP JSON/SSE calls under Node and Bun after an offline install. |
+| Operation or contract            | Evidence                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `McpClient.connect`              | `src/mcp/client.integration.test.ts` rejects malformed configuration, profiles, permissions, headers, credential collisions and cycles before I/O. Real children and HTTP servers verify connection, selected environments, isolated credentials and scope cleanup.                                                                                                                                                    |
+| `listTools`                      | Stdio and HTTP tests cover pagination, cursor cycles, collisions, selection, qualified names, required tools, schema dialects, task-required tools and catalog bounds. Cached catalogs remain defensive and do not repeat discovery attempts.                                                                                                                                                                          |
+| `callTool`                       | Real transport tests cover supported schema constraints, invalid/over-deep arguments, missing/malformed/deep results, structured output, tool errors and recovery.                                                                                                                                                                                                                                                     |
+| Redaction                        | Public call tests cover bearer payloads, JSON-escaped credentials, structured keys and captured-source results. Regression tests also retain one-pass replacement and output bounds.                                                                                                                                                                                                                                   |
+| Session ownership and dispatch   | Forged, foreign and finalized sessions fail. `ToolDispatcher` routes identical tool names by separately supplied connection IDs, without inspecting the live repository.                                                                                                                                                                                                                                               |
+| Observations, warnings and usage | Tests check warnings before connecting, defensive observations, optional failures, required-capability failures, and shared attempt, connection, byte and concurrency limits.                                                                                                                                                                                                                                          |
+| Cancellation and cleanup         | Tests also bound the initialized HTTP notification and stateful-session `DELETE`, including unsupported, failed and stalled termination. Tests interrupt connection, discovery, active stdio/HTTP calls and captured reads. Real children verify idle deadlines, descendants, TERM/KILL escalation and preservation of an unrelated fixture process. Cooperative HTTP fixtures observe cancellation of in-flight work. |
+| `list_files`                     | `src/mcp/captured-source.integration.test.ts` checks sorting, prefixes, caps, inert entries, capture omissions, symlink roots, directory depth and total-entry limits.                                                                                                                                                                                                                                                 |
+| `read_file`                      | Dispatcher tests check exact UTF-8/CRLF text, line ranges, empty files, EOF, nonregular files, traversal, symlinks, byte limits and cancellation.                                                                                                                                                                                                                                                                      |
+| `search`                         | Dispatcher tests check literal queries, Unicode line numbers, caps, invalid queries, binary/non-UTF-8/oversized omissions and incomplete capture coverage.                                                                                                                                                                                                                                                             |
+| `read_diff`                      | Dispatcher tests check real Git-capture patches, live-checkout independence, malformed/versioned manifests, duplicate IDs, escaping paths and bundle symlinks.                                                                                                                                                                                                                                                         |
+| Installed distribution           | `package.integration.test.ts` checks shipped source/compiled modules and real stdio plus HTTP JSON/SSE calls under Node and Bun after an offline install.                                                                                                                                                                                                                                                              |
 
 Existing behaviors receive retrospective characterization tests. The bearer-payload, HTTP-normalization, JSON-escaped-credential and shared-acyclic-value fixes each started with a failing public regression. The focused transport unit suite also exposed a closed-before-start lifecycle defect. Its regression failed before adding the terminal-close guard. Future implementation follows the TDD and language-rule skills required by `CONTRIBUTING.md`.
 

@@ -1,6 +1,6 @@
 # Native OpenAI driver module
 
-Use the module API to execute one native OpenAI model turn. [#255](https://github.com/dragoscirjan/redline/issues/255) implements Chat Completions and Responses with the official `openai@7.65.0` SDK. SDK and wire types stay inside `src/model-runtime/drivers/`.
+Use the module API to execute one native OpenAI model turn. [#255](https://github.com/dragoscirjan/redline/issues/255) implements Chat Completions and Responses with the official `openai@7.65.0` SDK. `src/model-runtime/drivers/openai.ts` stays the entrypoint. Provider-private state, transport, tests and wire fixtures live in `src/model-runtime/drivers/openai/`; shared contracts stay at `src/model-runtime/`. See the [entrypoint/dependency-folder layout](./architecture.md#entrypoints-and-dependency-folders). SDK and wire types remain inside the driver boundary.
 
 ::: warning Not a review command
 The CLI still supports help/status and rejects review/RPC execution. `OpenAiDriver` does not execute tools, run a conversation, validate findings against Git evidence, or publish a report. Both conversation executors and application composition remain unimplemented. This is one SDK family, not the concurrent mixed-family review required by #258.

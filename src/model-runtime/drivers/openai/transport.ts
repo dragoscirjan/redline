@@ -1,5 +1,5 @@
 import OpenAI from 'openai';
-import { ModelFailure, type ModelRequest, type ResolvedModelBinding } from '../types.ts';
+import { ModelFailure, type ModelRequest, type ResolvedModelBinding } from '../../types.ts';
 
 function exposes(value: unknown, secret: string): boolean {
   if (typeof value === 'string') return value.includes(secret);

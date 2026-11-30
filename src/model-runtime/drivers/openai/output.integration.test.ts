@@ -1,8 +1,8 @@
 import { Effect } from 'effect';
 import { afterEach, expect, it } from 'vitest';
-import { fixtureBinding, fixtureRequest } from '../model.fixture.ts';
-import { OpenAiDriver } from './openai.ts';
-import { chatReply, responsesReply, wireFixture } from './openai.fixture.ts';
+import { fixtureBinding, fixtureRequest } from '../../model.fixture.ts';
+import { OpenAiDriver } from '../openai.ts';
+import { chatReply, responsesReply, wireFixture } from './wire.fixture.ts';
 
 const releases: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const close of releases.splice(0).reverse()) await close(); });

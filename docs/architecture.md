@@ -78,7 +78,7 @@ Outside Git capture, `mcp/`, and the OpenAI model-driver/validation modules, the
 | `model-runtime/bindings.ts` | Still-unimplemented role/configuration binding and credential-reference resolution. |
 | `model-runtime/conversation.ts` | Shared scoped `ConversationRunner` contract and the unfinished direct `ModelConversation` executor. |
 | `model-runtime/pi-durable.ts` | Unfinished `PiDurableConversation` behind the same contract, not a native model driver or an installed durable runtime. |
-| `model-runtime/drivers/openai.ts`, `openai-transport.ts`, `openai-state.ts` | Implemented native Chat/Responses calls with selected credentials, bounded transport, local output checks and binding-local native continuation. |
+| `model-runtime/drivers/openai.ts`, `model-runtime/drivers/openai/` | Native Chat/Responses entrypoint with provider-private transport, state, tests and wire fixtures in its dependency folder. |
 | `model-runtime/drivers/anthropic.ts` | Intended native Messages boundary. |
 | `model-runtime/drivers/gemini.ts` | Intended native generateContent/streaming boundary. |
 | `mcp/` | Implemented scoped connections, selected-tool dispatch and captured-source reads under trusted profiles and one MCP allowance. The enclosing application budget remains unfinished. |
@@ -100,6 +100,26 @@ Outside Git capture, `mcp/`, and the OpenAI model-driver/validation modules, the
 The OpenAI driver selects the official `openai@7.65.0` SDK; Anthropic and Gemini remain prototypes. Two OpenAI native protocols are still one SDK family and do not satisfy the required proof of two real SDK families in one concurrent validated review. Native OpenAI SDK loopback calls are implemented, not that broader review proof. MCP/tool execution and selected-tool permissions have their own [implemented module and fixture evidence](./mcp.md#verify-the-module).
 
 Forgejo/Gitea sharing still requires separate capability fixtures. GitLab self-managed versions, Bitbucket Server/Data Center and Azure DevOps deployment/auth variants are not implicitly supported. Jujutsu/Mercurial demand and activation gates remain. Source prototypes do not activate an integration.
+
+### Entrypoints and dependency folders
+
+Driver entrypoints stay together in `src/model-runtime/drivers/`. OpenAI-specific implementation dependencies and tests sit one level below its entrypoint, without repeating the provider name in every filename:
+
+```text
+drivers/
+├── anthropic.ts
+├── gemini.ts
+├── openai.ts
+└── openai/
+    ├── state.ts
+    ├── transport.ts
+    ├── wire.fixture.ts
+    ├── driver.integration.test.ts
+    ├── output.integration.test.ts
+    └── security.integration.test.ts
+```
+
+`openai.ts` remains the module callers import. Its dependency folder does not add a wrapper or a second entrypoint. Shared contracts, validation and model fixtures remain at `src/model-runtime/`, outside any provider's private folder. This keeps the main modules visible while grouping files that support only one provider.
 
 ## Contract reuse and deferred shapes
 

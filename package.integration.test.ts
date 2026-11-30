@@ -8,13 +8,14 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fixtureHttp } from './src/mcp/http.fixture.ts';
 import { fixtureBinding, fixtureRequest } from './src/model-runtime/model.fixture.ts';
-import { wireFixture } from './src/model-runtime/drivers/openai.fixture.ts';
+import { wireFixture } from './src/model-runtime/drivers/openai/wire.fixture.ts';
 
 const project = fileURLToPath(new URL('./', import.meta.url));
 const architectureModules = [
   'application/configuration', 'application/budget', 'application/warmup', 'application/composition',
   'model-runtime/types', 'model-runtime/contracts', 'model-runtime/output', 'model-runtime/bindings', 'model-runtime/conversation', 'model-runtime/pi-durable',
-  'model-runtime/drivers/openai', 'model-runtime/drivers/anthropic', 'model-runtime/drivers/gemini',
+  'model-runtime/drivers/openai', 'model-runtime/drivers/openai/state', 'model-runtime/drivers/openai/transport',
+  'model-runtime/drivers/anthropic', 'model-runtime/drivers/gemini',
   'mcp/client', 'mcp/tools', 'mcp/contracts', 'mcp/schema', 'mcp/transports', 'mcp/captured-source', 'code-context/provider',
   'review/types', 'review/engine', 'review/report', 'review/remediation', 'review/synthesis',
   'review/writer', 'review/policy', 'review/diagnostics', 'review/reuse',
@@ -156,9 +157,14 @@ describe('package distribution', () => {
   });
 
   it('ships each approved architecture module for both runtime paths', () => {
-    expect(archive.files.map(entry => entry.path)).toEqual(expect.arrayContaining(
+    const paths = archive.files.map(entry => entry.path);
+    expect(paths).toEqual(expect.arrayContaining(
       architectureModules.flatMap(module => [`dist/${module}.js`, `src/${module}.ts`]),
     ));
+    for (const helper of ['openai-state', 'openai-transport']) {
+      expect(paths).not.toContain(`src/model-runtime/drivers/${helper}.ts`);
+      expect(paths).not.toContain(`dist/model-runtime/drivers/${helper}.js`);
+    }
   });
 
   it.each(['node', 'bun'])('imports all installed architecture prototypes safely using %s', runtime => {

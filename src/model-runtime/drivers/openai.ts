@@ -6,8 +6,8 @@ import type { ResponseInput } from 'openai/resources/responses/responses';
 import { integer, json, jsonObject, object, parseModelBinding, parseModelRequest, text, toolName } from '../contracts.ts';
 import { ModelFailure, type ModelCapabilities, type ModelContinuation, type ModelDriver, type ModelRequest, type ModelResponse, type ResolvedModelBinding } from '../types.ts';
 import { compileModelSchema, parseModelJson } from '../output.ts';
-import { createClient, modelFailure } from './openai-transport.ts';
-import { chatMessage, history, responseItem } from './openai-state.ts';
+import { createClient, modelFailure } from './openai/transport.ts';
+import { chatMessage, history, responseItem } from './openai/state.ts';
 
 function bindingKey(binding: ResolvedModelBinding): string {
   return createHash('sha256').update(JSON.stringify({ ...binding, credential: { kind: binding.credential.kind } })).digest('hex');

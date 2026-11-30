@@ -1,7 +1,7 @@
 import type { ChatCompletionAssistantMessageParam, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import type { ResponseInputItem, ResponseReasoningItem } from 'openai/resources/responses/responses';
-import { json, keys, object, text, toolName } from '../contracts.ts';
-import { ModelFailure, type ModelFailureCode } from '../types.ts';
+import { json, keys, object, text, toolName } from '../../contracts.ts';
+import { ModelFailure, type ModelFailureCode } from '../../types.ts';
 
 function array(value: unknown, code: ModelFailureCode): unknown[] {
   if (!Array.isArray(value) || value.length > 256) throw new ModelFailure(code);

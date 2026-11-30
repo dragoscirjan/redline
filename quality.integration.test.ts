@@ -99,6 +99,7 @@ it('checks only the selected real Git commit range through the project command',
     const hooks = join(root, 'empty-hooks');
     await mkdir(home);
     await mkdir(hooks);
+    await writeFile(join(home, 'gitconfig'), '');
     await symlink(join(project, 'node_modules'), join(root, 'node_modules'), 'junction');
     const manifest = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'));
     await writeFile(
@@ -108,8 +109,13 @@ it('checks only the selected real Git commit range through the project command',
     await writeFile(join(root, 'commitlint.config.mjs'), await readFile(join(project, 'commitlint.config.mjs')));
     const env = {
       PATH: process.env.PATH,
-      HOME: home,
+      // Preserve the prepared Corepack cache, not the contributor's Git configuration.
+      HOME: process.env.HOME,
+      XDG_CACHE_HOME: process.env.XDG_CACHE_HOME,
+      COREPACK_HOME: process.env.COREPACK_HOME,
+      COREPACK_ENABLE_NETWORK: '0',
       XDG_CONFIG_HOME: home,
+      GIT_CONFIG_GLOBAL: join(home, 'gitconfig'),
       GIT_CONFIG_NOSYSTEM: '1',
       CI: 'true',
       npm_config_offline: 'true',

@@ -15,11 +15,16 @@ export async function wireFixture(api: 'chat' | 'responses', handle?: (request: 
   const requests: WireRequest[] = [];
   const expected = `/${api}/v1/${api === 'chat' ? 'chat/completions' : 'responses'}`;
   const server = createServer((request, response) => {
-    let body = '';
-    request.on('data', (chunk: Buffer) => { body += chunk.toString(); if (body.length > 4_194_304) request.destroy(); });
+    const chunks: Buffer[] = []; let size = 0;
+    request.on('data', (chunk: Buffer) => {
+      size += chunk.byteLength;
+      if (size > 4_194_304) { request.destroy(); return; }
+      chunks.push(chunk);
+    });
     request.on('end', () => {
+      if (size > 4_194_304) return;
       if (request.method !== 'POST' || request.url !== expected) { response.writeHead(404); response.end(); return; }
-      const input: WireRequest = { path: request.url, body: JSON.parse(body), headers: request.headers };
+      const input: WireRequest = { path: request.url, body: JSON.parse(Buffer.concat(chunks).toString('utf8')), headers: request.headers };
       requests.push(input);
       response.setHeader('content-type', 'application/json');
       if (handle !== undefined) handle(input, response);

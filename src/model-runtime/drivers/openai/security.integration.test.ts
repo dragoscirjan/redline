@@ -16,6 +16,43 @@ async function failure(binding: ResolvedModelBinding, request: ModelRequest) {
   return error;
 }
 
+it.each(['chat', 'responses'] as const)('scans deeply nested %s metadata without recursion or skipped credentials', async api => {
+  const secret = 'fixture-deep-secret';
+  for (const leak of [false, true]) {
+    const reply = JSON.stringify(api === 'chat' ? chatReply() : responsesReply());
+    const nested = '['.repeat(12_000) + JSON.stringify(leak ? secret : 'safe') + ']'.repeat(12_000);
+    const server = await wire(api, (_input, response) => response.end(reply.slice(0, -1) + ',"metadata":' + nested + '}'));
+    const binding = { ...fixtureBinding(server.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses'),
+      credential: { kind: 'api-key' as const, value: secret } };
+    const outcome = await Effect.runPromise(Effect.match(new OpenAiDriver().generate(binding, fixtureRequest()), {
+      onFailure: error => ({ code: error instanceof ModelFailure ? error.code : 'unexpected' }),
+      onSuccess: response => ({ text: response.text }),
+    }));
+    expect(outcome).toEqual(leak ? { code: 'credential-exposure' } : { text: 'Synthetic answer.' });
+    expect(server.requests).toHaveLength(1);
+  }
+});
+
+it.each(['chat', 'responses'] as const)('rejects selected %s credentials revealed only after JSON decoding', async api => {
+  const secret = 'fixture-decoded-secret';
+  const encoded = '{"value":"' + [...secret].map(character => '\\u' + character.charCodeAt(0).toString(16).padStart(4, '0')).join('') + '"}';
+  const parameters = { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false };
+  for (const tool of [false, true]) {
+    const reply = !tool ? api === 'chat' ? chatReply(encoded) : responsesReply(encoded)
+      : api === 'chat' ? { ...chatReply(), choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: null,
+        tool_calls: [{ type: 'function', id: 'call', function: { name: 'lookup', arguments: encoded } }] } }] }
+      : { ...responsesReply(), output: [{ type: 'function_call', call_id: 'call', name: 'lookup', arguments: encoded }] };
+    const server = await wire(api, (_input, response) => response.end(JSON.stringify(reply)));
+    const request = tool ? { ...fixtureRequest(), tools: [{ name: 'lookup', description: '', parameters }] }
+      : { ...fixtureRequest(), output: { mode: 'portable-json' as const, name: 'answer', schema: parameters } };
+    const error = await failure({ ...fixtureBinding(server.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses'),
+      credential: { kind: 'api-key', value: secret } }, request);
+    expect(error).toMatchObject({ code: 'credential-exposure' });
+    expect(`${error}${error.stack}${JSON.stringify(error)}`).not.toContain(secret);
+    expect(server.requests).toHaveLength(1);
+  }
+});
+
 it('isolates concurrent selected credentials, auth-none and endpoints from ambient SDK configuration', async () => {
   const a = await wire('chat'); const b = await wire('responses'); const ambient = await wire('chat');
   vi.stubEnv('OPENAI_API_KEY', 'ambient-secret'); vi.stubEnv('OPENAI_ADMIN_KEY', 'ambient-admin');

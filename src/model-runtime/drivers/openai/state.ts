@@ -48,9 +48,9 @@ export function chatMessage(value: unknown, code: ModelFailureCode): ChatComplet
 
 export function responseItem(value: unknown, code: ModelFailureCode): ResponseInputItem {
   const item = object(value, code);
-  if (item.type === undefined && ['system', 'user', 'assistant'].includes(String(item.role))) {
+  if (item.type === undefined && (item.role === 'system' || item.role === 'user' || item.role === 'assistant')) {
     keys(item, ['role', 'content'], code);
-    if (item.role === 'system' || item.role === 'user' || item.role === 'assistant') return { role: item.role, content: body(item.content, code) };
+    return { role: item.role, content: body(item.content, code) };
   }
   if (item.type === 'function_call_output') {
     keys(item, ['type', 'call_id', 'output'], code);

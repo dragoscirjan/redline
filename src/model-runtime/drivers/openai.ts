@@ -6,8 +6,9 @@ import type { ResponseInput } from 'openai/resources/responses/responses';
 import { integer, json, jsonObject, object, parseModelBinding, parseModelRequest, text, toolName } from '../contracts.ts';
 import { ModelFailure, type ModelCapabilities, type ModelContinuation, type ModelDriver, type ModelRequest, type ModelResponse, type ResolvedModelBinding } from '../types.ts';
 import { compileModelSchema, parseModelJson } from '../output.ts';
-import { createClient, modelFailure } from './openai/transport.ts';
+import { createClient, exposesCredential, modelFailure } from './openai/transport.ts';
 import { chatMessage, history, responseItem } from './openai/state.ts';
+import { validateStrictSchema } from './openai/schema.ts';
 
 function bindingKey(binding: ResolvedModelBinding): string {
   return createHash('sha256').update(JSON.stringify({ ...binding, credential: { kind: binding.credential.kind } })).digest('hex');
@@ -23,11 +24,17 @@ function usage(value: unknown, responses = false): ModelResponse['usage'] {
     totalTokens: count(input.total_tokens), cachedInputTokens: count(object(prompt, 'invalid-response').cached_tokens),
     reasoningTokens: count(object(completion, 'invalid-response').reasoning_tokens) };
 }
-function continuation(binding: ResolvedModelBinding, native: unknown, request: ModelRequest): ModelContinuation {
+function continuation(binding: ResolvedModelBinding, native: unknown, request: ModelRequest, calls: ModelResponse['toolCalls']): ModelContinuation {
   if (!Array.isArray(native) || native.length > 256) throw new ModelFailure('invalid-response');
   const state = JSON.stringify(json(native, 'invalid-response'));
   if (Buffer.byteLength(state) > Math.min(1_048_576, request.limits.maxRequestBytes)) throw new ModelFailure('invalid-response');
-  return { version: 1, binding: bindingKey(binding), state };
+  const value: ModelContinuation = { version: 1, binding: bindingKey(binding), state };
+  const messages: ModelRequest['messages'] = calls.length === 0 ? [{ role: 'user', content: '' }]
+    : calls.map(call => ({ role: 'tool', callId: call.id, content: '' }));
+  // Reuse the neutral request validator: escaping, selected controls and every pending result ID consume bytes too.
+  try { parseModelRequest({ ...request, messages, continuation: value }); }
+  catch { throw new ModelFailure('invalid-response'); }
+  return value;
 }
 function toolCall(id: unknown, name: unknown, args: unknown, validators: ReadonlyMap<string, ValidateFunction>): ModelResponse['toolCalls'][number] {
   const called = toolName(name, 'invalid-response');
@@ -75,9 +82,12 @@ export class OpenAiDriver implements ModelDriver {
         if (request.continuation !== undefined && request.continuation.binding !== bindingKey(binding)) throw new ModelFailure('invalid-request');
         const past = request.continuation === undefined ? [] : history(request.continuation.state);
         const validate = request.output.mode === 'text' ? undefined : compileModelSchema(request.output.schema);
+        if (request.output.mode === 'strict-json') validateStrictSchema(request.output.schema);
         const validators = new Map(request.tools.map(tool => [tool.name, compileModelSchema(tool.parameters)]));
-        const source = request.output.mode === 'portable-json' ? [{ role: 'system' as const,
-          content: `Return only one JSON value matching this schema: ${JSON.stringify(request.output.schema)}` }, ...request.messages] : request.messages;
+        const source = request.messages;
+        // Generated formatting policy is per-turn control, not caller conversation history.
+        const instruction = request.output.mode === 'portable-json' ? { role: 'system' as const,
+          content: `Return only one JSON value matching this schema: ${JSON.stringify(request.output.schema)}` } : undefined;
         const remaining = Math.ceil(deadline - performance.now());
         if (remaining <= 0) throw new ModelFailure('timeout');
         const runSignal = AbortSignal.any([signal, AbortSignal.timeout(remaining)]);
@@ -93,7 +103,9 @@ export class OpenAiDriver implements ModelDriver {
           const input: ResponseInput = [...previous, ...source.map(message => message.role === 'tool'
             ? { type: 'function_call_output' as const, call_id: message.callId, output: message.content }
             : { role: message.role, content: message.content })];
-          result = object(await client.responses.create({ model: binding.model, input,
+          if (input.length >= 256) throw new ModelFailure('invalid-request');
+          result = object(await client.responses.create({ model: binding.model,
+            input: instruction === undefined ? input : [instruction, ...input],
             max_output_tokens: request.maxOutputTokens, stream: false, store: false, include: ['reasoning.encrypted_content'],
             ...(request.tools.length === 0 ? {} : { tools: request.tools.map(tool => ({ type: 'function' as const, name: tool.name,
               description: tool.description, parameters: tool.parameters, strict: false })) }),
@@ -108,14 +120,22 @@ export class OpenAiDriver implements ModelDriver {
           if (result.error != null || result.status === 'failed') throw new ModelFailure('provider');
           if (result.status !== 'completed') throw new ModelFailure('incomplete');
           const items = result.output.map(value => responseItem(value, 'invalid-response'));
+          let finalAnswer: string | undefined;
           for (const value of result.output) {
             const item = object(value, 'invalid-response');
             if (item.type === 'function_call') calls.push(toolCall(item.call_id, item.name, item.arguments, validators));
             else if (item.type === 'message' && Array.isArray(item.content)) {
-              for (const value of item.content) { const part = object(value, 'invalid-response'); if (typeof part.text !== 'string') throw new ModelFailure('invalid-response'); output += part.text; }
+              if (item.phase === 'final_answer') finalAnswer ??= '';
+              for (const value of item.content) {
+                const part = object(value, 'invalid-response');
+                if (typeof part.text !== 'string') throw new ModelFailure('invalid-response');
+                output += part.text;
+                if (item.phase === 'final_answer') finalAnswer += part.text;
+              }
             } else if (item.type !== 'reasoning') throw new ModelFailure('invalid-response');
           }
           if (!result.output.some(value => ['message', 'function_call'].includes(String(object(value, 'invalid-response').type)))) throw new ModelFailure('invalid-response');
+          if (finalAnswer !== undefined) output = finalAnswer;
           native = [...input, ...items]; nativeFinish = 'completed';
         } else {
           const previous = past.map(value => chatMessage(value, 'invalid-request'));
@@ -123,7 +143,9 @@ export class OpenAiDriver implements ModelDriver {
           const messages: ChatCompletionMessageParam[] = [...previous, ...source.map(message => message.role === 'tool'
             ? { role: 'tool' as const, tool_call_id: message.callId, content: message.content }
             : { role: message.role, content: message.content })];
-          result = object(await client.chat.completions.create({ model: binding.model, messages,
+          if (messages.length >= 256) throw new ModelFailure('invalid-request');
+          result = object(await client.chat.completions.create({ model: binding.model,
+            messages: instruction === undefined ? messages : [instruction, ...messages],
             max_completion_tokens: request.maxOutputTokens, stream: false, store: false,
             ...(request.tools.length === 0 ? {} : { tools: request.tools.map(tool => ({ type: 'function' as const,
               function: { name: tool.name, description: tool.description, parameters: tool.parameters, strict: false } })) }),
@@ -153,8 +175,11 @@ export class OpenAiDriver implements ModelDriver {
         if (!id || !model) throw new ModelFailure('invalid-response');
         const normalized: ModelResponse = { bindingId: binding.id, id, model, text: output,
           toolCalls: calls, finish: calls.length ? 'tool-calls' : 'stop', nativeFinish, usage: usage(result.usage, binding.protocol === 'openai-responses'),
-          continuation: continuation(binding, native, request),
+          continuation: continuation(binding, native, request, calls),
           ...(validate === undefined || calls.length !== 0 ? {} : { json: parseModelJson(output, validate) }) };
+        if (binding.credential.kind === 'api-key' && exposesCredential([normalized.json, normalized.toolCalls], binding.credential.value)) {
+          throw new ModelFailure('credential-exposure');
+        }
         if (performance.now() >= deadline) throw new ModelFailure('timeout');
         return normalized;
       } catch (error) {

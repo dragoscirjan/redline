@@ -14,7 +14,7 @@ const project = fileURLToPath(new URL('./', import.meta.url));
 const architectureModules = [
   'application/configuration', 'application/budget', 'application/warmup', 'application/composition',
   'model-runtime/types', 'model-runtime/contracts', 'model-runtime/output', 'model-runtime/bindings', 'model-runtime/conversation', 'model-runtime/pi-durable',
-  'model-runtime/drivers/openai', 'model-runtime/drivers/openai/state', 'model-runtime/drivers/openai/transport',
+  'model-runtime/drivers/openai', 'model-runtime/drivers/openai/state', 'model-runtime/drivers/openai/transport', 'model-runtime/drivers/openai/schema',
   'model-runtime/drivers/anthropic', 'model-runtime/drivers/gemini',
   'mcp/client', 'mcp/tools', 'mcp/contracts', 'mcp/schema', 'mcp/transports', 'mcp/captured-source', 'code-context/provider',
   'review/types', 'review/engine', 'review/report', 'review/remediation', 'review/synthesis',

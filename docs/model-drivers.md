@@ -1,6 +1,6 @@
 # Native OpenAI driver module
 
-Use the module API to execute one native OpenAI model turn. [#255](https://github.com/dragoscirjan/redline/issues/255) implements Chat Completions and Responses with the official `openai@7.65.0` SDK. `src/model-runtime/drivers/openai.ts` stays the entrypoint. Provider-private state, transport, tests and wire fixtures live in `src/model-runtime/drivers/openai/`; shared contracts stay at `src/model-runtime/`. See the [entrypoint/dependency-folder layout](./architecture.md#entrypoints-and-dependency-folders). SDK and wire types remain inside the driver boundary.
+Use the module API to execute one native OpenAI model turn. [#255](https://github.com/dragoscirjan/redline/issues/255) implements Chat Completions and Responses with the official `openai@7.65.0` SDK. `src/model-runtime/drivers/openai.ts` stays the entrypoint. Provider-private state, transport, schema checks, tests and wire fixtures live in `src/model-runtime/drivers/openai/`; shared contracts stay at `src/model-runtime/`. See the [entrypoint/dependency-folder layout](./architecture.md#entrypoints-and-dependency-folders). SDK and wire types remain inside the driver boundary.
 
 ::: warning Not a review command
 The CLI still supports help/status and rejects review/RPC execution. `OpenAiDriver` does not execute tools, run a conversation, validate findings against Git evidence, or publish a report. Both conversation executors and application composition remain unimplemented. This is one SDK family, not the concurrent mixed-family review required by #258.
@@ -74,10 +74,14 @@ Responses also supports declared `reasoning.summary` values `auto`, `concise`, a
 | Output policy | Behavior |
 | --- | --- |
 | `{ mode: 'text' }` | Return text and validated native function calls. No JSON coercion. |
-| `{ mode: 'strict-json', name, schema }` | Require declared native schema support, send the native strict format for the selected API, and validate final text locally. |
+| `{ mode: 'strict-json', name, schema }` | Require declared native schema support and a compatible schema, send the native strict format for the selected API, and validate final text locally. |
 | `{ mode: 'portable-json', name, schema }` | Add an explicit schema-format instruction without claiming native enforcement; validate final text locally. This mode is never an automatic fallback. |
 
-Schemas use a bounded structural subset of JSON Schema 2020-12 through Ajv. Supported constraints cover types, properties, required fields, additional properties, array items, enum/const, numeric/string/array bounds, and annotations such as title/description. Remote references, regexes, formats, combinators, and executable validators are rejected before a request. The supplied schema is not rewritten to make a provider accept it.
+Schemas use a bounded structural subset of JSON Schema 2020-12 through Ajv. Supported constraints cover types, properties, required fields, additional properties, array items, enum/const, numeric/string/array bounds, and annotations such as title/description. `multipleOf` supports positive integer divisors only; fractional divisors fail as `invalid-request` before dispatch rather than using floating-point tolerance. Remote references, regexes, formats, combinators, and executable validators are rejected before a request. The supplied schema is not rewritten to make a provider accept it.
+
+Native strict output additionally requires a root object. Every object, including objects nested through array items, must declare `properties`, list every property in `required`, and set `additionalProperties: false`. Arrays need an item schema. Incompatible strict schemas fail before dispatch; optional or open objects can still use explicitly selected portable mode. Generated portable instructions apply only to the current wire request, before conversation history. They do not enter continuation state, accumulate across turns, or remain after a switch to text mode. Caller-supplied policy messages remain unchanged.
+
+When Responses marks assistant messages as `final_answer`, only their text forms the normalized answer and final JSON. Commentary remains in native continuation history. Unphased responses retain their aggregate-text behavior.
 
 Final JSON must parse and satisfy the schema exactly. Fenced JSON, missing/wrong fields, and disallowed additional fields fail without repair. Native function declarations explicitly use `strict: false`; native strict-function enforcement is not an advertised control. Function-call arguments must still parse, match an offered tool, and satisfy the full parameter schema locally. A tool-call turn is not final JSON output and does not trigger another model call automatically.
 
@@ -97,12 +101,12 @@ Continuation, text, and tool results may contain reviewed source and private rea
 
 | Limit | Accepted bound |
 | --- | --- |
-| Canonical messages | 1 to 256 per request. |
+| Canonical messages | 1 to 256 at the neutral parser. Assembled native input must leave at least one free item below the 256-item continuation cap; predictable overflow fails before dispatch. |
 | Function tools | 0 to 64, unique names of 1 to 64 letters, digits, underscores, or hyphens. |
 | Maximum output tokens | Explicit integer from 1 to 131,072; provider/model limits can be lower. |
 | Turn timeout | Explicit 1 to 120,000 milliseconds, using monotonic elapsed time across preflight, network, decode, and local validation. Late results fail. |
 | Request/response bytes | Explicit 1 to 4,194,304 bytes each; both module input and actual wire bodies are bounded. |
-| Native continuation | At most 256 native items and 1 MiB of serialized state, also bounded by the caller's request-byte allowance. New follow-up input must fit its next allowance too. No truncation or context compaction is performed. |
+| Native continuation | At most 256 native items and 1 MiB of serialized state. Escaped state must fit a complete minimum neutral follow-up envelope with the same controls and all pending tool-result IDs. Larger follow-up input and further native items still need their own allowance. No truncation or context compaction is performed. |
 | Schemas | At most 512 schema nodes, depth 12, and 128 properties per schema object, within the overall request bound. |
 | JSON data | At most 20,000 nodes and depth 32; individual arrays have at most 4,096 elements. |
 
@@ -110,7 +114,7 @@ SDK automatic retries are disabled. One `generate()` invocation makes at most on
 
 `ModelFailure` exposes a bounded code, optional numeric HTTP status, and any already-observed normalized usage/native finish metadata. Refused, incomplete, schema-invalid, and late turns must not lose known billed usage. If usage was omitted or no valid envelope was received, counters remain unknown, not zero or estimates. The future conversation coordinator must charge attempts and unknown usage truthfully and must not reset the overall run allowance between turns.
 
-Codes distinguish `invalid-binding`, `invalid-request`, `unsupported-control`, `provider`, `transport`, `timeout`, `invalid-response`, `output-schema`, `refusal`, `incomplete`, and `credential-exposure`. Errors do not expose raw SDK bodies, headers, messages, or causes. Requests/responses that contain the selected API key in model data fail instead of modifying native text or continuation data. Source evidence validation remains a separate core responsibility.
+Codes distinguish `invalid-binding`, `invalid-request`, `unsupported-control`, `provider`, `transport`, `timeout`, `invalid-response`, `output-schema`, `refusal`, `incomplete`, and `credential-exposure`. Errors do not expose raw SDK bodies, headers, messages, or causes. Requests/responses that contain the selected API key in model data fail instead of modifying native text or continuation data. Credential scans cover the complete byte-bounded parsed transport data without recursive call-stack growth, and check normalized JSON/tool arguments after decoding. Source evidence validation remains a separate core responsibility.
 
 ## Configuration migration and remaining evidence
 

@@ -78,7 +78,7 @@ Outside Git capture, `mcp/`, and the OpenAI model-driver/validation modules, the
 | `model-runtime/bindings.ts` | Still-unimplemented role/configuration binding and credential-reference resolution. |
 | `model-runtime/conversation.ts` | Shared scoped `ConversationRunner` contract and the unfinished direct `ModelConversation` executor. |
 | `model-runtime/pi-durable.ts` | Unfinished `PiDurableConversation` behind the same contract, not a native model driver or an installed durable runtime. |
-| `model-runtime/drivers/openai.ts`, `model-runtime/drivers/openai/` | Native Chat/Responses entrypoint with provider-private transport, state, tests and wire fixtures in its dependency folder. |
+| `model-runtime/drivers/openai.ts`, `model-runtime/drivers/openai/` | Native Chat/Responses entrypoint with provider-private transport, state, schema checks, tests and wire fixtures in its dependency folder. |
 | `model-runtime/drivers/anthropic.ts` | Intended native Messages boundary. |
 | `model-runtime/drivers/gemini.ts` | Intended native generateContent/streaming boundary. |
 | `mcp/` | Implemented scoped connections, selected-tool dispatch and captured-source reads under trusted profiles and one MCP allowance. The enclosing application budget remains unfinished. |
@@ -111,12 +111,14 @@ drivers/
 ├── gemini.ts
 ├── openai.ts
 └── openai/
+    ├── schema.ts
     ├── state.ts
     ├── transport.ts
     ├── wire.fixture.ts
     ├── driver.integration.test.ts
     ├── output.integration.test.ts
-    └── security.integration.test.ts
+    ├── security.integration.test.ts
+    └── wire.integration.test.ts
 ```
 
 `openai.ts` remains the module callers import. Its dependency folder does not add a wrapper or a second entrypoint. Shared contracts, validation and model fixtures remain at `src/model-runtime/`, outside any provider's private folder. This keeps the main modules visible while grouping files that support only one provider.

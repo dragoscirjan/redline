@@ -14,6 +14,9 @@ export function compileModelSchema(schema: JsonObject): ValidateFunction {
     if (++nodes > 512 || depth > 12) throw new ModelFailure('invalid-request');
     const input = object(value, 'invalid-request');
     if (Object.keys(input).some(key => !keywords.has(key))) throw new ModelFailure('invalid-request');
+    // Fractional divisors need an explicit precision policy; reject them instead of guessing a tolerance.
+    if (input.multipleOf !== undefined && (typeof input.multipleOf !== 'number'
+      || !Number.isInteger(input.multipleOf) || input.multipleOf <= 0)) throw new ModelFailure('invalid-request');
     if (input.properties !== undefined) {
       const properties = object(input.properties, 'invalid-request');
       if (Object.keys(properties).length > 128) throw new ModelFailure('invalid-request');
@@ -24,7 +27,9 @@ export function compileModelSchema(schema: JsonObject): ValidateFunction {
     }
   };
   visit(schema, 0);
-  try { return new Ajv2020({ strict: true, allErrors: false, validateFormats: false, ownProperties: true }).compile(schema); }
+  // Ajv's const/enum equality expects the same ordinary JSON object model as parsed answers.
+  const canonical = JSON.parse(JSON.stringify(json(schema, 'invalid-request')));
+  try { return new Ajv2020({ strict: true, allErrors: false, validateFormats: false, ownProperties: true }).compile(canonical); }
   catch { throw new ModelFailure('invalid-request'); }
 }
 export function parseModelJson(text: string, validate: ValidateFunction): JsonValue {

@@ -12,7 +12,7 @@ The earlier standalone recovery probe has been removed with its development depe
 
 | Boundary | Responsibility | Current declaration |
 | --- | --- | --- |
-| Native model driver | Execute one native model turn and report the selected binding's capabilities. Do not run a tool loop or silently switch bindings. | `ModelDriver` in `src/model-runtime/types.ts`; OpenAI, Anthropic, and Gemini scaffolds under `drivers/`. |
+| Native model driver | Execute one native model turn and report the selected binding's capabilities. Do not run a tool loop or silently switch bindings. | `ModelDriver` in `src/model-runtime/types.ts`; the [OpenAI module](./model-drivers.md) implements native Chat/Responses. Anthropic and Gemini remain scaffolds. |
 | Conversation executor | Own the bounded sequence of model turns and approved tool calls for one binding, using the supplied tools and run budget. | `ConversationRunner` in `src/model-runtime/conversation.ts`. |
 
 Pi Durable is a conversation-execution candidate, not another provider-specific driver. Persisting a single `generate()` call is technically possible, but would not by itself restore its caller's conversation or the overall review workflow. A separate pi-ai driver is not required for the proposed custom-task integration.
@@ -38,7 +38,7 @@ export interface ConversationRunner {
 | `ModelConversation` | `src/model-runtime/conversation.ts` | Direct-SDK/Effect baseline scaffold. `run()` fails explicitly. |
 | `PiDurableConversation` | `src/model-runtime/pi-durable.ts` | Planned custom-task executor behind the same contract. `run()` fails explicitly without importing Pi Durable. |
 
-`ConversationRequest`, `ConversationResult`, model bindings, and budget snapshots still have undecided payload schemas. This change does not replace those `unknown` declarations with speculative persistence types. The interface preserves the integration point; it does not yet specify a restart API or durable state schema.
+`ConversationRequest`, `ConversationResult`, and shared budget snapshots still have undecided payload schemas. The [single-turn OpenAI contract](./model-drivers.md) now defines model bindings, requests, responses, failures and opaque native continuation independently. None of those types is a durable run/persistence schema. The conversation interface preserves the integration point; it does not yet specify a restart API or durable state schema.
 
 ## Proposed Pi Durable implementation
 
@@ -88,7 +88,7 @@ The future state and lifecycle contracts must resolve all of the following befor
 - Define how the review coordinator restores file progress and the shared allowance. Conversation recovery alone must not reset overall review accounting or omit coverage. Revalidate recovered candidates against captured source before authoritative output.
 - Preserve binding-local reasoning and native controls. The required concurrent two-SDK-family review remains separate acceptance evidence; two providers or endpoints behind one abstraction do not prove it.
 
-The scoped [MCP contract](./mcp.md) remains accepted independently. This conversation contract does not reopen its tool permissions, complete N01's model/capability/migration matrix, replace temporary warmup-only stopping, or implement #255.
+The scoped [MCP contract](./mcp.md) and [OpenAI driver contract](./model-drivers.md) remain independent module deliverables. #255 implements the first native SDK family, with global configuration and legacy flag migration explicitly deferred by the owner. This conversation scaffold does not reopen tool permissions, complete N01's broader migration matrix, replace temporary warmup-only stopping, or activate a model/tool loop.
 
 ## Check the current scaffold
 
@@ -107,7 +107,7 @@ The expected result is successful type checking and passing scaffold/package tes
 | Application/review-engine injection | Type checking verifies dependencies use the shared interface. Vitest alone does not check these erased TypeScript contracts. | Working application composition or review orchestration. |
 | Installed Node/Bun packages | The shared modules and new scaffold ship and import safely without installing Pi Durable, pi-ai, or Chord as runtime dependencies. | Durable Bun support, native API compatibility, Docker execution, or sandboxing. |
 
-The new public boundaries were checked in red/green slices. These are contract/scaffold tests, not a substitute for the future runtime conformance suite. Real crash/restart, model/MCP loopback, redaction, cancellation, storage failure/contention, installed durable-runtime, and artifact validation scenarios remain unimplemented and unverified. Live/paid models, actual forge publication, Docker build/run, and performance/quality comparisons retain separate approvals.
+The new public boundaries were checked in red/green slices. These are contract/scaffold tests, not a substitute for the future runtime conformance suite. Conversation-integrated crash/restart, model/MCP loops, durable redaction/cancellation, storage failure/contention, installed durable-runtime, and artifact validation scenarios remain unimplemented and unverified. OpenAI single-turn loopbacks and MCP module checks have their own separate evidence. Live/paid models, actual forge publication, Docker build/run, and performance/quality comparisons retain separate approvals.
 
 ## Sources and evidence limits
 

@@ -65,8 +65,9 @@ for the affected languages and extensions. All implementation must also follow
 ### Status and design boundaries
 
 The active checkout is an Initiative 4.0 scaffold. Help/status, bounded immutable
-Git capture, and scoped MCP/captured-source tool module APIs work. Model
-execution, review validation, RPC, and publication remain unimplemented.
+Git capture, scoped MCP/captured-source tool module APIs, and native OpenAI
+single-turn driver module APIs work. Model/tool conversations, review validation,
+RPC, and publication remain unimplemented.
 The preceding runtime is parked under
 `src.pre-v4/` and `archive/pre-v4/`, not an active fallback or proof of delivery.
 Replacement, evaluation, cutover, and retirement each require acceptance

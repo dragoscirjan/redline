@@ -1,18 +1,90 @@
 import type { Effect } from 'effect';
 
-/** Protocol, SDK family, endpoint and role are separate concepts; their payload schemas remain undecided. */
-export type ModelProtocol = unknown;
-export type DriverIdentity = unknown;
+export type ModelProtocol = 'openai-chat-completions' | 'openai-responses' | 'anthropic-messages' | 'gemini-generate-content';
+export type DriverIdentity = 'openai' | 'anthropic' | 'gemini';
 export type ModelRole = unknown;
-export type ModelBinding = unknown;
-export type ResolvedModelBinding = unknown;
-export type ModelCapabilities = unknown;
-export type ModelRequest = unknown;
-export type ModelResponse = unknown;
+export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type ReasoningSummary = 'auto' | 'concise' | 'detailed';
+export interface BindingCapabilities {
+  readonly tools: boolean;
+  readonly strictJson: boolean;
+  readonly temperature: boolean;
+  readonly reasoningEfforts: readonly ReasoningEffort[];
+  readonly reasoningSummaries: readonly ReasoningSummary[];
+}
+export interface ModelBinding {
+  readonly id: string;
+  readonly driver: DriverIdentity;
+  readonly protocol: ModelProtocol;
+  readonly provider: string;
+  readonly baseURL: string;
+  readonly model: string;
+  readonly credential: CredentialReference;
+  readonly capabilities: BindingCapabilities;
+}
+export interface ResolvedModelBinding extends Omit<ModelBinding, 'credential'> {
+  readonly credential: SelectedCredential;
+}
+export interface ModelCapabilities extends BindingCapabilities {
+  readonly source: 'declared';
+  readonly driver: DriverIdentity;
+  readonly protocol: ModelProtocol;
+  readonly streaming: false;
+  readonly continuation: true;
+}
+export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
+export type JsonObject = { readonly [key: string]: JsonValue };
+export type ModelMessage = { readonly role: 'system' | 'user' | 'assistant'; readonly content: string }
+  | { readonly role: 'tool'; readonly callId: string; readonly content: string };
+export interface ModelTool { readonly name: string; readonly description: string; readonly parameters: JsonObject }
+export type OutputPolicy = { readonly mode: 'text' }
+  | { readonly mode: 'strict-json' | 'portable-json'; readonly name: string; readonly schema: JsonObject };
+/** Opaque, bounded native state, never a public report or a source of configuration authority. */
+export interface ModelContinuation { readonly version: 1; readonly binding: string; readonly state: string }
+export interface ModelRequest {
+  readonly messages: readonly ModelMessage[];
+  readonly tools: readonly ModelTool[];
+  readonly output: OutputPolicy;
+  readonly maxOutputTokens: number;
+  readonly limits: { readonly timeoutMs: number; readonly maxRequestBytes: number; readonly maxResponseBytes: number };
+  readonly reasoning?: { readonly effort?: ReasoningEffort; readonly summary?: ReasoningSummary };
+  readonly temperature?: number;
+  readonly continuation?: ModelContinuation;
+}
+export interface ModelResponse {
+  readonly bindingId: string;
+  readonly id: string;
+  readonly model: string;
+  readonly text: string;
+  readonly toolCalls: readonly { readonly id: string; readonly name: string; readonly arguments: JsonObject }[];
+  readonly finish: 'stop' | 'tool-calls';
+  readonly nativeFinish: string;
+  readonly usage: { readonly inputTokens: number | null; readonly outputTokens: number | null; readonly totalTokens: number | null;
+    readonly cachedInputTokens: number | null; readonly reasoningTokens: number | null };
+  readonly continuation: ModelContinuation;
+  readonly json?: JsonValue;
+}
 export type ConversationRequest = unknown;
 export type ConversationResult = unknown;
-export type CredentialReference = unknown;
-export type SelectedCredential = unknown;
+export type CredentialReference = { readonly kind: 'none' } | { readonly kind: 'api-key'; readonly reference: string };
+export type SelectedCredential = { readonly kind: 'none' } | { readonly kind: 'api-key'; readonly value: string };
+
+export type ModelFailureCode = 'invalid-binding' | 'invalid-request' | 'unsupported-control' | 'transport' | 'timeout'
+  | 'provider' | 'invalid-response' | 'output-schema' | 'refusal' | 'incomplete' | 'credential-exposure';
+export class ModelFailure extends Error {
+  readonly code: ModelFailureCode;
+  readonly status: number | undefined;
+  readonly usage: ModelResponse['usage'] | undefined;
+  readonly nativeFinish: string | undefined;
+  constructor(code: ModelFailureCode, status?: number, observed?: { readonly usage: ModelResponse['usage']; readonly nativeFinish?: string }) {
+    super(`Model ${code}`);
+    this.name = 'ModelFailure';
+    this.code = code;
+    this.status = status;
+    this.usage = observed?.usage;
+    this.nativeFinish = observed?.nativeFinish;
+  }
+}
 
 /** One native protocol turn, not an SDK-owned agent loop or an implicit failover policy. */
 export interface ModelDriver {

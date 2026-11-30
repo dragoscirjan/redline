@@ -7,12 +7,15 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fixtureHttp } from './src/mcp/http.fixture.ts';
+import { fixtureBinding, fixtureRequest } from './src/model-runtime/model.fixture.ts';
+import { wireFixture } from './src/model-runtime/drivers/openai/wire.fixture.ts';
 
 const project = fileURLToPath(new URL('./', import.meta.url));
 const architectureModules = [
   'application/configuration', 'application/budget', 'application/warmup', 'application/composition',
-  'model-runtime/types', 'model-runtime/bindings', 'model-runtime/conversation', 'model-runtime/pi-durable',
-  'model-runtime/drivers/openai', 'model-runtime/drivers/anthropic', 'model-runtime/drivers/gemini',
+  'model-runtime/types', 'model-runtime/contracts', 'model-runtime/output', 'model-runtime/bindings', 'model-runtime/conversation', 'model-runtime/pi-durable',
+  'model-runtime/drivers/openai', 'model-runtime/drivers/openai/state', 'model-runtime/drivers/openai/transport', 'model-runtime/drivers/openai/schema',
+  'model-runtime/drivers/anthropic', 'model-runtime/drivers/gemini',
   'mcp/client', 'mcp/tools', 'mcp/contracts', 'mcp/schema', 'mcp/transports', 'mcp/captured-source', 'code-context/provider',
   'review/types', 'review/engine', 'review/report', 'review/remediation', 'review/synthesis',
   'review/writer', 'review/policy', 'review/diagnostics', 'review/reuse',
@@ -154,9 +157,14 @@ describe('package distribution', () => {
   });
 
   it('ships each approved architecture module for both runtime paths', () => {
-    expect(archive.files.map(entry => entry.path)).toEqual(expect.arrayContaining(
+    const paths = archive.files.map(entry => entry.path);
+    expect(paths).toEqual(expect.arrayContaining(
       architectureModules.flatMap(module => [`dist/${module}.js`, `src/${module}.ts`]),
     ));
+    for (const helper of ['openai-state', 'openai-transport']) {
+      expect(paths).not.toContain(`src/model-runtime/drivers/${helper}.ts`);
+      expect(paths).not.toContain(`dist/model-runtime/drivers/${helper}.js`);
+    }
   });
 
   it.each(['node', 'bun'])('imports all installed architecture prototypes safely using %s', runtime => {
@@ -233,6 +241,59 @@ describe('package distribution', () => {
   it.each(['@earendil-works/pi-durable', '@earendil-works/pi-ai', '@earendil-works/chord'])
     ('does not install the unimplemented Pi Durable runtime dependency %s', name => {
       expect(existsSync(join(installed, 'node_modules', name))).toBe(false);
+    });
+
+  it.each([['node', 'chat'], ['node', 'responses'], ['bun', 'chat'], ['bun', 'responses']] as const)
+    ('uses the installed native OpenAI %s driver over loopback %s', async (runtime, api) => {
+      const fixture = await wireFixture(api);
+      try {
+        const source = runtime === 'node' ? 'dist/model-runtime/drivers/openai.js' : 'src/model-runtime/drivers/openai.ts';
+        const script = `
+          import { Effect } from 'effect';
+          import { OpenAiDriver } from ${JSON.stringify('./node_modules/@dragoscirjan/redline/' + source)};
+          const result = await Effect.runPromise(new OpenAiDriver().generate(
+            ${JSON.stringify(fixtureBinding(fixture.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses'))},
+            ${JSON.stringify(fixtureRequest())}));
+          console.log(JSON.stringify({ text: result.text, finish: result.finish, usage: result.usage }));
+        `;
+        const result = await execa(runtime, ['--input-type=module', '-e', script], {
+          cwd: installed, env, extendEnv: false, timeout: 10_000, maxBuffer: 1024 * 1024,
+        });
+        expect(JSON.parse(result.stdout)).toMatchObject({ text: 'Synthetic answer.', finish: 'stop',
+          usage: { inputTokens: api === 'chat' ? 11 : 13 } });
+        expect(fixture.requests).toHaveLength(1);
+      } finally { await fixture.close(); }
+    });
+
+  it.each([['node', 'chat'], ['node', 'responses'], ['bun', 'chat'], ['bun', 'responses']] as const)
+    ('cancels an installed %s SDK request while native %s HTTP work is active', async (runtime, api) => {
+      let closed = false;
+      const fixture = await wireFixture(api, (_input, response) => { response.once('close', () => { closed = true; }); });
+      try {
+        const source = runtime === 'node' ? 'dist/model-runtime/drivers/openai.js' : 'src/model-runtime/drivers/openai.ts';
+        const request = fixtureRequest();
+        const script = `
+          import { Effect } from 'effect';
+          import { OpenAiDriver } from ${JSON.stringify('./node_modules/@dragoscirjan/redline/' + source)};
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 500);
+          try {
+            await Effect.runPromise(new OpenAiDriver().generate(
+              ${JSON.stringify(fixtureBinding(fixture.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses'))},
+              ${JSON.stringify({ ...request, limits: { ...request.limits, timeoutMs: 10_000 } })}), { signal: controller.signal });
+            throw new Error('Unexpected completion');
+          } catch (error) {
+            if (!controller.signal.aborted) throw error;
+            console.log('cancelled');
+          } finally { clearTimeout(timer); }
+        `;
+        const result = await execa(runtime, ['--input-type=module', '-e', script], {
+          cwd: installed, env, extendEnv: false, timeout: 5_000, maxBuffer: 1024 * 1024,
+        });
+        expect(result.stdout).toBe('cancelled');
+        expect(fixture.requests).toHaveLength(1);
+        await expect.poll(() => closed, { timeout: 1000 }).toBe(true);
+      } finally { await fixture.close(); }
     });
 
   it.each(['node', 'bun'])('reports honest installed-package status using %s', runtime => {

@@ -2,7 +2,7 @@
 
 Initiative 4.0 implementation is in progress under [#234](https://github.com/dragoscirjan/redline/issues/234). Immutable Git capture and context-bundle generation now work. The complete replacement review engine is not implemented.
 
-The local command supports help and status. Review and RPC commands still exit with code `2`. Git capture, bounded MCP/tools, native OpenAI turns and bounded model/tool conversations are module APIs, not new CLI commands. Validated findings, review orchestration, reports and publication remain unimplemented.
+The local command supports help and status. Review and RPC commands still exit with code `2`. Git capture, bounded MCP/tools, native OpenAI turns, bounded conversations and warmup diagnostics are module APIs, not new CLI commands. Validated findings, review orchestration, review reports and publication remain unimplemented.
 
 ## Check the local command
 
@@ -39,11 +39,15 @@ The [OpenAI driver module](docs/model-drivers.md) uses the official `openai@7.65
 
 The [conversation module](docs/conversations.md) owns one direct-SDK/Effect model/tool loop with a shared deadline and explicit call, output-token, serialized-byte and conversation-growth allowances. It preserves native reasoning and continuation, dispatches only trusted tool routes, and returns candidate JSON with usage and required-tool failure metadata. It does not validate findings or activate a review command. Pi Durable remains unimplemented.
 
+## Warmup diagnostics
+
+The [warmup module](docs/warmup.md) separates model claims from observed probes and selected indexing/query evidence, then persists validated, redacted diagnostic JSON. Required failures block the service handoff; optional failures warn. This does not activate CLI reviews or produce validated findings.
+
 ## Architecture prototypes
 
-`src/application/composition.ts` declares the shared dependency graph. The Pi Durable executor, Anthropic/Gemini drivers, review policy/validation, artifacts, reporting, publication, RPC/editor clients, observability and later native VCS adapters remain source prototypes.
+`src/application/composition.ts` declares the shared dependency graph. The Pi Durable executor, Anthropic/Gemini drivers, review policy/validation, authoritative review artifacts/reporting, publication, RPC/editor clients, observability and later native VCS adapters remain source prototypes.
 
-Those prototype bodies fail with `Not implemented`. They do not orchestrate model calls, publish findings, write reports, send telemetry or activate clients. Working capture, MCP, OpenAI driver and conversation modules remain separate from the unfinished application and CLI integrations.
+Those prototype bodies fail with `Not implemented`. They do not orchestrate model calls, publish findings, write reports, send telemetry or activate clients. Working capture, MCP, OpenAI driver, conversation and warmup modules remain separate from the unfinished application and CLI integrations.
 
 Established neutral finding, evidence, synthesis and per-file document contracts are reused. Undecided payloads remain named `unknown` types, not invented schemas or proof of authorization. See the [architecture guide](docs/architecture.md) for the file map, intended flow and remaining decisions.
 
@@ -54,6 +58,7 @@ The runtime uses Effect `4.1.5`, MCP SDK `1.32.2`, OpenAI SDK `7.65.0` and Ajv `
 - [MCP and captured-source tools](docs/mcp.md)
 - [Native OpenAI driver module](docs/model-drivers.md)
 - [Bounded model/tool conversations](docs/conversations.md)
+- [Model-driven warmup diagnostics](docs/warmup.md)
 - [Architecture and unfinished work](docs/architecture.md)
 - [Contribution rules](CONTRIBUTING.md)
 - [Contributor quality checks](docs/quality.md)

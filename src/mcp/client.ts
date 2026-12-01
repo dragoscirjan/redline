@@ -222,6 +222,10 @@ export class McpClient {
       catch: failure,
     });
   }
+  /** Trusted connection metadata, without exposing credentials or redacted routing identifiers. */
+  isRequired(session: unknown): boolean {
+    return this.state(session).configuration.required;
+  }
   observations(): readonly McpObservation[] {
     return this.events.map((event) => ({ ...event, connectionId: String(this.allowance.redact(event.connectionId)) }));
   }

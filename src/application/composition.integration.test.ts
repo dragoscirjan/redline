@@ -36,7 +36,6 @@ import { JujutsuRevisionSource } from '../revision-source/jujutsu.ts';
 import { MercurialRevisionSource } from '../revision-source/mercurial.ts';
 import type { CapturedRevision } from '../revision-source/types.ts';
 import { ReviewRpcService, type RpcRunHandle } from '../rpc/service.ts';
-import { RunBudget } from './budget.ts';
 import { createReviewLayer } from './composition.ts';
 import type { ReviewDependencies } from './composition.ts';
 import { loadConfiguration, parseConfiguration, validateOfflineProfile } from './configuration.ts';
@@ -189,9 +188,6 @@ describe('architecture prototypes', () => {
     ['offline provisioning', () => validateOfflineProfile(undefined)],
     ['binding resolution', () => new ModelBindings().resolve(undefined, undefined, [new OpenAiDriver()])],
     ['credential selection', () => new ModelBindings().resolveCredential({ kind: 'none' })],
-    ['budget enforcement', () => new RunBudget().check()],
-    ['usage accounting', () => new RunBudget().record(undefined)],
-    ['remaining-budget reporting', () => new RunBudget().snapshot()],
   ] as const)('keeps %s explicitly unfinished', async (_name, operation) => {
     await expect(Effect.runPromise(operation())).rejects.toThrow('Not implemented');
   });

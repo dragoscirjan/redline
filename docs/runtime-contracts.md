@@ -1,9 +1,9 @@
 # Conversation contract and Pi Durable integration
 
-Use this record to distinguish native model drivers from conversation execution before implementing [#255](https://github.com/dragoscirjan/redline/issues/255). The owner approved the shared contract and Pi Durable scaffold in [#277](https://github.com/dragoscirjan/redline/issues/277), following the runtime comparison from [#241, N01](https://github.com/dragoscirjan/redline/issues/241).
+Use this record to distinguish native model drivers, the implemented direct conversation module, and the proposed durable executor. The owner approved the shared contract and Pi Durable scaffold in [#277](https://github.com/dragoscirjan/redline/issues/277), following the runtime comparison from [#241, N01](https://github.com/dragoscirjan/redline/issues/241).
 
-::: warning Contract and scaffold, not an active runtime
-`ConversationRunner` is the shared interface. `ModelConversation` and `PiDurableConversation` implement it, but both return explicit `Not implemented` failures. There is no Pi Durable package dependency, runtime selector, durable storage, or working model/tool conversation. Production policy remains direct SDKs and MCP with Effect managing bounded execution. This contract does not approve production Pi Durable activation or change that policy.
+::: warning Direct conversation module, not durable activation
+`ConversationRunner` is the shared interface. [#243](./conversations.md) now implements `ModelConversation` with direct SDKs, MCP and Effect, returning candidate JSON. `PiDurableConversation` still returns an explicit `Not implemented` failure. There is no Pi Durable dependency, runtime selector, durable storage, review application or CLI integration. Production policy remains direct SDKs and MCP with Effect managing bounded execution. This contract does not approve production Pi Durable activation or change that policy.
 :::
 
 The earlier standalone recovery probe has been removed with its development dependencies. Its historical test results do not establish that the integrated executor works.
@@ -35,10 +35,10 @@ export interface ConversationRunner {
 
 | Implementation          | Location                            | Status                                                                                                        |
 | ----------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `ModelConversation`     | `src/model-runtime/conversation.ts` | Direct-SDK/Effect baseline scaffold. `run()` fails explicitly.                                                |
+| `ModelConversation`     | `src/model-runtime/conversation.ts` | Implemented direct-SDK/Effect module. `run()` returns bounded candidate JSON, not a validated review.         |
 | `PiDurableConversation` | `src/model-runtime/pi-durable.ts`   | Planned custom-task executor behind the same contract. `run()` fails explicitly without importing Pi Durable. |
 
-`ConversationRequest`, `ConversationResult`, and shared budget snapshots still have undecided payload schemas. The [single-turn OpenAI contract](./model-drivers.md) now defines model bindings, requests, responses, failures and opaque native continuation independently. None of those types is a durable run/persistence schema. The conversation interface preserves the integration point; it does not yet specify a restart API or durable state schema.
+[The direct conversation module](./conversations.md) now defines version-1 `ConversationRequest` and `ConversationResult` payloads and shared `RunBudget` snapshots. They are in-memory candidate-execution contracts, not review artifacts or restart schemas. The [single-turn OpenAI contract](./model-drivers.md) now defines model bindings, requests, responses, failures and opaque native continuation independently. None of those types is a durable run/persistence schema. The conversation interface preserves the integration point; it does not yet specify a restart API or durable state schema.
 
 ## Proposed Pi Durable implementation
 
@@ -77,7 +77,7 @@ The built-in loop remains a broader alternative for a later comparison, not the 
 
 ## Requirements before implementation
 
-The future state and lifecycle contracts must resolve all of the following before a runnable executor is claimed:
+The future durable state and lifecycle contracts must resolve all of the following before a runnable durable executor is claimed. These are not claims about the implemented non-durable conversation module:
 
 - Define versioned run and conversation identities, including immutable capture, policy, configuration, profile, binding, native API, and supported continuation state. Reject incompatible or unauthorized state before scheduling. Do not serialize SDK clients, MCP sessions, execution contexts, or credential values.
 - Redact selected credentials before every durable write, including model/tool output, partials, errors, diagnostics, and checkpoints. Keep publication credentials outside model/tool state and telemetry default-off and content-free.
@@ -88,7 +88,7 @@ The future state and lifecycle contracts must resolve all of the following befor
 - Define how the review coordinator restores file progress and the shared allowance. Conversation recovery alone must not reset overall review accounting or omit coverage. Revalidate recovered candidates against captured source before authoritative output.
 - Preserve binding-local reasoning and native controls. The required concurrent two-SDK-family review remains separate acceptance evidence; two providers or endpoints behind one abstraction do not prove it.
 
-The scoped [MCP contract](./mcp.md) and [OpenAI driver contract](./model-drivers.md) remain independent module deliverables. #255 implements the first native SDK family, with global configuration and legacy flag migration explicitly deferred by the owner. This conversation scaffold does not reopen tool permissions, complete N01's broader migration matrix, replace temporary warmup-only stopping, or activate a model/tool loop.
+The scoped [MCP contract](./mcp.md) and [OpenAI driver contract](./model-drivers.md) remain independent module deliverables. #255 implements the first native SDK family, with global configuration and legacy flag migration explicitly deferred by the owner. The direct conversation module does not reopen tool permissions, complete N01's broader migration matrix, replace temporary warmup-only stopping, or activate the CLI/review application.
 
 ## Check the current scaffold
 
@@ -96,18 +96,18 @@ Use the approved [contributor setup](https://github.com/dragoscirjan/redline/blo
 
 ```bash
 mise run typecheck
-mise exec -- pnpm exec vitest run src/model-runtime/conversation.test.ts src/application/composition.integration.test.ts package.integration.test.ts --coverage.enabled=false
+mise exec -- pnpm exec vitest run src/application/budget.test.ts src/model-runtime/conversation.test.ts src/model-runtime/conversation.integration.test.ts src/application/composition.integration.test.ts package.integration.test.ts --coverage.enabled=false
 ```
 
-The expected result is successful type checking and passing scaffold/package tests, not a completed review. The agreed test boundaries are:
+The expected result is successful type checking and passing conversation, scaffold and package tests, not a completed review. The agreed test boundaries are:
 
-| Test boundary                       | Evidence                                                                                                                           | Does not establish                                                              |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Shared `ConversationRunner.run()`   | Each scaffold has the scoped Effect signature and rejects execution with its own explicit `Not implemented` failure.               | Model requests, tool execution, persistence, recovery, or successful reviews.   |
-| Application/review-engine injection | Type checking verifies dependencies use the shared interface. Vitest alone does not check these erased TypeScript contracts.       | Working application composition or review orchestration.                        |
-| Installed Node/Bun packages         | The shared modules and new scaffold ship and import safely without installing Pi Durable, pi-ai, or Chord as runtime dependencies. | Durable Bun support, native API compatibility, Docker execution, or sandboxing. |
+| Test boundary                       | Evidence                                                                                                                                                   | Does not establish                                                              |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Shared `ConversationRunner.run()`   | Direct execution returns candidate JSON through real SDK/MCP loopbacks with bounds and cancellation. Pi Durable rejects execution explicitly.              | Live providers, durable persistence/recovery, or successful validated reviews.  |
+| Application/review-engine injection | Type checking verifies dependencies use the shared interface. Vitest alone does not check these erased TypeScript contracts.                               | Working application composition or review orchestration.                        |
+| Installed Node/Bun packages         | The shared modules and durable scaffold import safely without Pi Durable, pi-ai, or Chord. Installed Node/Bun execute direct native SDK/MCP conversations. | Durable Bun support, native API compatibility, Docker execution, or sandboxing. |
 
-The new public boundaries were checked in red/green slices. These are contract/scaffold tests, not a substitute for the future runtime conformance suite. Conversation-integrated crash/restart, model/MCP loops, durable redaction/cancellation, storage failure/contention, installed durable-runtime, and artifact validation scenarios remain unimplemented and unverified. OpenAI single-turn loopbacks and MCP module checks have their own separate evidence. Live/paid models, actual forge publication, Docker build/run, and performance/quality comparisons retain separate approvals.
+The public boundaries were checked in red/green slices. Direct conversation loopbacks and installed Node/Bun calls now have [their own evidence](./conversations.md#verify-without-live-services). Conversation-integrated crash/restart, durable redaction/cancellation, storage failure/contention, installed durable-runtime, and artifact validation scenarios remain unimplemented and unverified. Direct execution tests do not establish durable conformance. OpenAI single-turn loopbacks and MCP module checks retain their separate evidence. Live/paid models, actual forge publication, Docker build/run, and performance/quality comparisons retain separate approvals.
 
 ## Sources and evidence limits
 

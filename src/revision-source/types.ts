@@ -25,6 +25,8 @@ export interface CapturedRevision {
   readonly repositoryDirectory?: string;
   readonly coverage?: CaptureCoverage;
   readonly contextSnapshot?: CapturedContextSnapshot;
+  /** Application-owned immutable byte fingerprints, never selected by a model. */
+  readonly sourceHashes?: ReadonlyMap<string, string>;
   dispose(): Promise<void>;
 }
 

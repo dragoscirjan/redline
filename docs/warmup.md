@@ -2,7 +2,7 @@
 
 `WarmupService.run()` executes one bounded conversation and writes `warmup.json` in the capture's review directory. It separates model claims from discovered tools and observed calls. The result is a diagnostic report, not a validated review.
 
-This module implements #259. CLI composition remains part of N04-B/232-B. The CLI still rejects review execution. Configuration loading, finding validation and publication remain unfinished.
+This module implements #259. The [local review command](./index.md) now consumes its gate through shared application composition and writes a run-root copy of completed diagnostics. Publication remains unavailable.
 
 ## Prepare trusted inputs
 

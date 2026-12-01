@@ -1,0 +1,252 @@
+import { compileSchema, jsonBytes } from '../mcp/schema.ts';
+import { IMPACT_ANALYSIS_SCHEMA, PUBLISHED_FINDING_SCHEMA, SOURCE_EVIDENCE_SCHEMA } from './generation-schema.ts';
+import type { ReviewDocument } from './types.ts';
+import { warmupReportSchema } from './warmup-report.ts';
+const text = (maxLength = 4096) => ({ type: 'string', maxLength });
+const count = (maximum = 1000000000) => ({ type: 'integer', minimum: 0, maximum });
+const array = (items: object, maxItems = 20000) => ({ type: 'array', items, maxItems });
+const object = (properties: Record<string, object>, optional: readonly string[] = []) => ({
+  type: 'object',
+  properties,
+  required: Object.keys(properties).filter((key) => !optional.includes(key)),
+  additionalProperties: false,
+});
+const boolean = { type: 'boolean' };
+const trigger = object({
+  fileId: text(6),
+  findingId: text(26),
+  path: text(),
+  side: { enum: ['LEFT', 'RIGHT'] },
+  startLine: count(),
+  endLine: count(),
+});
+const record = object(
+  {
+    version: { const: 5 },
+    fileId: text(6),
+    path: text(),
+    bindingId: text(128),
+    sourceDigest: text(64),
+    impactAnalysis: {
+      ...IMPACT_ANALYSIS_SCHEMA,
+      properties: { ...IMPACT_ANALYSIS_SCHEMA.properties, indexQueryObserved: { type: 'boolean' } },
+      required: [...IMPACT_ANALYSIS_SCHEMA.required, 'indexQueryObserved'],
+    },
+    outcome: { enum: ['clean', 'findings', 'omitted'] },
+    reason: text(500),
+    findings: array(PUBLISHED_FINDING_SCHEMA, 10),
+    rejectedCandidates: array(
+      object({
+        index: count(9),
+        stage: { enum: ['parse', 'validation', 'verification'] },
+        code: text(128),
+        reason: text(500),
+      }),
+      30,
+    ),
+    attempts: array(
+      object({ number: count(5), timeoutMs: count(120000), outcome: text(32), error: text(128) }, ['error']),
+      5,
+    ),
+    context: object({ status: { const: 'partial' }, provider: { const: 'static-head' }, relatedSpans: count(4) }),
+  },
+  ['reason', 'sourceDigest', 'impactAnalysis'],
+);
+const usage = object({
+  modelCalls: count(),
+  toolCalls: count(),
+  reservedOutputTokens: count(),
+  requestBytes: count(1073741824),
+  responseBytes: count(1073741824),
+  remainingMs: { type: 'number', minimum: 0 },
+  usage: object(
+    Object.fromEntries(
+      ['inputTokens', 'outputTokens', 'totalTokens', 'cachedInputTokens', 'reasoningTokens'].map((key) => [
+        key,
+        { type: ['integer', 'null'], minimum: 0 },
+      ]),
+    ),
+  ),
+  unknownModelCalls: count(),
+  cost: { type: 'null' },
+  cancelled: boolean,
+  pendingModelCalls: count(),
+  peakConversationBytes: count(16777216),
+});
+const publishedProperties = PUBLISHED_FINDING_SCHEMA.properties;
+const synthesis = object({
+  version: { const: 1 },
+  groups: array(
+    object({
+      id: text(24),
+      rootCause: text(),
+      status: { enum: ['coherent', 'conflict'] },
+      triggers: array(trigger, 5000),
+      supportingEvidence: array(SOURCE_EVIDENCE_SCHEMA, 60000),
+      representative: { ...object({ fileId: text(6), findingId: text(26) }), type: ['object', 'null'] },
+    }),
+    5000,
+  ),
+  decisions: array(
+    object({
+      fileId: text(6),
+      findingId: text(26),
+      groupId: text(24),
+      status: { enum: ['publish', 'duplicate', 'conflict', 'file-budget', 'comment-budget', 'unverified'] },
+      reason: text(),
+    }),
+    5000,
+  ),
+  budgets: object({ fileReviews: count(25), inlineComments: count(100) }),
+});
+const facetProperties = {
+  status: { enum: ['not-applicable', 'completed', 'incomplete', 'unavailable'] },
+  required: boolean,
+  reason: text(),
+};
+const facet = object(facetProperties);
+const excluded = object({ fileId: text(6), path: text(), reason: text() });
+const semantic = {
+  files: object({
+    ...facetProperties,
+    considered: array(text()),
+    omitted: array(text()),
+    excluded: array(text()),
+    excludedDetails: array(excluded),
+  }),
+  changedSymbols: facet,
+  contextSources: array(
+    object({ ...facetProperties, source: { enum: ['diff', 'base-source', 'head-source', 'indexed-context'] } }),
+    4,
+  ),
+  specialists: array(object({ ...facetProperties, id: text(128) }), 16),
+  verification: facet,
+  followUp: facet,
+  publication: facet,
+  inspections: array(
+    object({ ...facetProperties, kind: { enum: ['tests', 'contracts', 'schemas', 'configuration'] } }),
+    4,
+  ),
+  codeIntelligence: object({
+    ...facetProperties,
+    provider: { ...object({ id: text(128), version: text(128) }), type: ['object', 'null'] },
+    baseSnapshot: text(64),
+    headSnapshot: text(64),
+    capabilities: array(text(128), 32),
+    cache: { enum: ['restored', 'built', 'unknown', 'not-applicable'] },
+    diagnostics: array(text(128), 32),
+  }),
+  graphQueries: array(facet, 32),
+  impactTraversals: array(facet, 32),
+  relationships: object({
+    sourceConfirmed: count(),
+    providerDerived: count(),
+    providerDisagreement: array(text(), 32),
+    unresolvedSymbols: array(text(), 32),
+    unsupportedLanguages: array(text(), 32),
+    dynamicBehaviorUncertainty: array(text(), 32),
+  }),
+  truncation: facet,
+  rejectedCandidates: count(),
+  verificationRejections: count(),
+  remediation: facet,
+  fixVerification: facet,
+  budgets: object({
+    maximumFindingsPerFile: count(10),
+    indexedContextBytes: count(49152),
+    indexedContextSpans: count(80000),
+  }),
+};
+export const REVIEW_DOCUMENT_SCHEMA = object({
+  version: { const: 3 },
+  kind: { const: 'local-review' },
+  status: { enum: ['completed', 'incomplete', 'failed', 'cancelled', 'deadline-exhausted'] },
+  identity: object({ repository: text(), base: text(64), head: text(64) }),
+  runtime: object({
+    kind: { const: 'direct-sdk-effect' },
+    bindings: array(
+      object({ id: text(128), driver: text(32), protocol: text(64), provider: text(128), model: text(256) }),
+      8,
+    ),
+  }),
+  policy: object({ id: { const: 'redline-file-review/v13' }, digest: text(64) }),
+  findingScope: { enum: ['defects', 'defects-and-risks'] },
+  records: array(record),
+  findings: array(
+    {
+      ...PUBLISHED_FINDING_SCHEMA,
+      properties: { ...publishedProperties, triggerFileId: text(6), triggerPath: text() },
+      required: [...PUBLISHED_FINDING_SCHEMA.required, 'triggerFileId', 'triggerPath'],
+    },
+    5000,
+  ),
+  synthesis,
+  coverage: object({
+    ...semantic,
+    complete: boolean,
+    manifestFiles: count(20000),
+    reviewedFiles: count(20000),
+    omittedFiles: count(20000),
+    excludedFiles: array(object({ fileId: text(6), path: text(), reason: text() })),
+    capture: {
+      ...object({
+        excludedUntrackedFiles: count(20000),
+        omittedSourceFiles: count(20000),
+        inertSymlinks: count(20000),
+        inertSubmodules: count(20000),
+      }),
+      type: ['object', 'null'],
+    },
+  }),
+  warmup: { ...warmupReportSchema, type: ['object', 'null'] },
+  usage,
+  cache: object({ status: { const: 'disabled' } }),
+  verification: { const: 'disabled' },
+  limitations: array(object({ code: text(128), required: boolean, message: text() }), 32),
+  verdict: object({
+    status: {
+      enum: ['mergeable', 'mergeable-after-verified-fixes', 'human-decision-required', 'inconclusive', 'blocked'],
+    },
+    reasons: array(text(), 5000),
+  }),
+  base: text(64),
+  head: text(64),
+  legacySummaryVersion: { const: 4 },
+  rejectedCandidates: array(
+    object({
+      index: count(9),
+      stage: { enum: ['parse', 'validation', 'verification'] },
+      code: text(128),
+      reason: text(500),
+      fileId: text(6),
+      path: text(),
+    }),
+    200000,
+  ),
+  files: array(
+    object({
+      fileId: text(6),
+      path: text(),
+      outcome: { enum: ['clean', 'findings', 'omitted'] },
+      findingIds: array(text(26), 10),
+      rejectedCandidates: count(30),
+    }),
+  ),
+});
+const validate = compileSchema(REVIEW_DOCUMENT_SCHEMA, 131072);
+export function parseReviewDocument(value: unknown): ReviewDocument {
+  jsonBytes(value, 16 * 1024 * 1024);
+  if (!validate(value)) throw new Error('Invalid review artifact schema');
+  // The closed runtime schema establishes the serialized interface, not source validity.
+  const document = value as ReviewDocument;
+  if (
+    document.coverage.complete !== (document.status === 'completed') ||
+    document.records.filter((record) => record.outcome !== 'omitted').length !== document.coverage.reviewedFiles ||
+    document.records.filter((record) => record.outcome === 'omitted').length !== document.coverage.omittedFiles ||
+    document.coverage.manifestFiles !== document.records.length + document.coverage.excludedFiles.length ||
+    (document.coverage.complete &&
+      (document.records.some((record) => record.rejectedCandidates.length > 0) || document.warmup?.gate !== 'ready'))
+  )
+    throw new Error('Inconsistent review coverage');
+  return document;
+}

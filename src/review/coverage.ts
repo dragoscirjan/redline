@@ -1,0 +1,218 @@
+import type { ReviewBundle } from './bundle.ts';
+import type { RelatedSpan } from './head-context.ts';
+import type {
+  FileReviewRecord,
+  FindingClassification,
+  PullRequestFinding,
+  PullRequestReviewCoverage,
+  PullRequestVerdict,
+  ReviewCoverageFacet,
+  ReviewLimitation,
+} from './types.ts';
+const facet = (status: ReviewCoverageFacet['status'], required: boolean, reason: string): ReviewCoverageFacet => ({
+  status,
+  required,
+  reason,
+});
+export function reviewCoverage(
+  bundle: ReviewBundle,
+  records: readonly FileReviewRecord[],
+  related: ReadonlyMap<string, readonly RelatedSpan[]>,
+  complete: boolean,
+): PullRequestReviewCoverage {
+  const omitted = records.filter((record) => record.outcome === 'omitted').map((record) => record.path);
+  const excluded = bundle.manifest.files
+    .filter((file) => !file.reviewed)
+    .map((file) => ({
+      fileId: file.id,
+      path: file.newPath ?? file.oldPath ?? file.id,
+      reason: file.exclusionReason ?? 'Excluded by capture policy',
+    }));
+  const rejectedCandidates = records.reduce((sum, record) => sum + record.rejectedCandidates.length, 0);
+  const spans = [...related.values()].flat();
+  return {
+    files: {
+      ...facet(omitted.length === 0 ? 'completed' : 'incomplete', true, 'Required reviewable file coverage.'),
+      considered: records.map((record) => record.path),
+      omitted,
+      excluded: excluded.map((file) => file.path),
+      excludedDetails: excluded,
+    },
+    changedSymbols: facet('unavailable', false, 'No independently validated changed-symbol inventory.'),
+    contextSources: [
+      { source: 'diff', ...facet('completed', true, 'Authoritative captured base-to-head diffs.') },
+      {
+        source: 'base-source',
+        ...facet(
+          'completed',
+          false,
+          'Captured base source is used where available; missing required source omits the file.',
+        ),
+      },
+      {
+        source: 'head-source',
+        ...facet('completed', false, 'Captured head source is authoritative; missing required source omits the file.'),
+      },
+      {
+        source: 'indexed-context',
+        ...facet('incomplete', false, 'Bounded static-head lexical candidates, not an exhaustive dependency graph.'),
+      },
+    ],
+    specialists: [
+      {
+        id: 'baseline-file-review',
+        ...facet(
+          complete ? 'completed' : 'incomplete',
+          true,
+          'Required file inspection, candidate validation and warmup coverage.',
+        ),
+      },
+    ],
+    verification: facet('not-applicable', false, 'Independent candidate verification is not enabled.'),
+    followUp: facet(
+      'not-applicable',
+      false,
+      'Action-owned follow-up is unavailable; unresolved requests omit the file.',
+    ),
+    publication: facet('not-applicable', false, 'Publication is not part of local review.'),
+    inspections: ['tests', 'contracts', 'schemas', 'configuration'].map((kind) => ({
+      kind: kind as 'tests' | 'contracts' | 'schemas' | 'configuration',
+      ...facet('unavailable', false, 'Discovery does not independently attest exhaustive inspection.'),
+    })),
+    codeIntelligence: {
+      ...facet('incomplete', false, 'Bounded static-head lexical discovery only.'),
+      provider: { id: 'static-head', version: '1' },
+      baseSnapshot: bundle.manifest.base,
+      headSnapshot: bundle.manifest.head,
+      capabilities: ['literal-import-candidates'],
+      cache: 'not-applicable',
+      diagnostics: ['static-head-context'],
+    },
+    graphQueries: [facet('unavailable', false, 'No action-produced graph facts are supplied to this review.')],
+    impactTraversals: [
+      facet('unavailable', false, 'Model-led source analysis is not an independently attested traversal inventory.'),
+    ],
+    relationships: {
+      sourceConfirmed: records.reduce(
+        (n, record) => n + record.findings.reduce((n, finding) => n + finding.supportingEvidence.length, 0),
+        0,
+      ),
+      providerDerived: 0,
+      providerDisagreement: [],
+      unresolvedSymbols: [],
+      unsupportedLanguages: [],
+      dynamicBehaviorUncertainty: ['Static import discovery does not prove execution relationships.'],
+    },
+    truncation: facet(
+      complete ? 'completed' : 'incomplete',
+      !complete,
+      'Unresolved required coverage is never a clean review.',
+    ),
+    rejectedCandidates,
+    verificationRejections: 0,
+    remediation: facet('completed', false, 'Validated findings carry deterministic guidance.'),
+    fixVerification: facet(
+      records.some((record) => record.findings.length > 0) ? 'unavailable' : 'not-applicable',
+      false,
+      'Independent fix verification is not enabled.',
+    ),
+    budgets: {
+      maximumFindingsPerFile: 10,
+      indexedContextBytes: spans.reduce((sum, span) => sum + Buffer.byteLength(span.content), 0),
+      indexedContextSpans: spans.length,
+    },
+  };
+}
+export function reviewLimitations(coverage: PullRequestReviewCoverage): readonly ReviewLimitation[] {
+  return [
+    ...(coverage.files.omitted.length === 0
+      ? []
+      : [
+          {
+            code: 'required-files-omitted',
+            required: true,
+            message: coverage.files.omitted.length + ' required files did not complete.',
+          },
+        ]),
+    ...(coverage.rejectedCandidates === 0
+      ? []
+      : [
+          {
+            code: 'candidates-rejected',
+            required: true,
+            message: coverage.rejectedCandidates + ' candidates failed required validation.',
+          },
+        ]),
+    {
+      code: 'indexed-context-degraded',
+      required: false,
+      message: 'Static-head context is bounded lexical discovery, not an exhaustive dependency graph.',
+    },
+    {
+      code: 'changed-symbol-coverage-unavailable',
+      required: false,
+      message: 'Changed-symbol coverage is not independently attested.',
+    },
+    {
+      code: 'independent-verification-not-run',
+      required: false,
+      message: 'Candidate falsification and fix verification have not run.',
+    },
+  ];
+}
+function decisionFinding(classification: FindingClassification): boolean {
+  return classification !== 'defect';
+}
+
+/** Deterministic verdict policy. Model prose cannot choose the verdict. */
+export function derivePullRequestVerdict(
+  findings: readonly PullRequestFinding[],
+  coverage: PullRequestReviewCoverage,
+): PullRequestVerdict {
+  const unresolved = findings.filter(
+    (finding) => finding.verification.status !== 'confirmed' || finding.remediationStatus !== 'verified',
+  );
+  const blockers = unresolved.filter((finding) => !decisionFinding(finding.classification));
+  if (blockers.length > 0) {
+    return {
+      status: 'blocked',
+      reasons: blockers.map((finding) => `${finding.id}: unresolved ${finding.severity} ${finding.classification}`),
+    };
+  }
+  const decisions = unresolved.filter((finding) => decisionFinding(finding.classification));
+  if (decisions.length > 0) {
+    return {
+      status: 'human-decision-required',
+      reasons: decisions.map((finding) => `${finding.id}: ${finding.classification} requires human judgment`),
+    };
+  }
+  const requiredIncomplete = [
+    coverage.files,
+    ...coverage.contextSources,
+    ...coverage.specialists,
+    ...(coverage.verification === undefined ? [] : [coverage.verification]),
+    ...(coverage.followUp === undefined ? [] : [coverage.followUp]),
+    ...(coverage.publication === undefined ? [] : [coverage.publication]),
+    ...coverage.inspections,
+    coverage.changedSymbols,
+    coverage.codeIntelligence,
+    coverage.truncation,
+  ].filter((item) => item.required && item.status !== 'completed' && item.status !== 'not-applicable');
+  const invalidCandidates = coverage.rejectedCandidates - (coverage.verificationRejections ?? 0);
+  if (requiredIncomplete.length > 0 || invalidCandidates > 0) {
+    return {
+      status: 'inconclusive',
+      reasons: [
+        ...requiredIncomplete.map((item) => item.reason),
+        ...(invalidCandidates > 0 ? [`${invalidCandidates} candidates failed required validation`] : []),
+      ],
+    };
+  }
+  if (findings.length > 0) {
+    return {
+      status: 'mergeable-after-verified-fixes',
+      reasons: ['All findings and their remediations are recorded as independently verified.'],
+    };
+  }
+  return { status: 'mergeable', reasons: ['No validated findings remain and all required coverage completed.'] };
+}

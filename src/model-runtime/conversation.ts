@@ -15,7 +15,7 @@ import {
 
 export interface ConversationContext {
   readonly driver: ModelDriver;
-  readonly tools: ToolDispatcher;
+  readonly tools: Pick<ToolDispatcher, 'call'>;
   readonly toolContext: ToolExecutionContext;
   readonly budget: RunBudget;
 }

@@ -228,6 +228,11 @@ export class ToolAllowance {
       if (value.length === 0) continue;
       this.secrets.add(value);
       this.secrets.add(JSON.stringify(value).slice(1, -1));
+      const bearer = /^Bearer[ \t]+(.+)$/iu.exec(value)?.[1];
+      if (bearer !== undefined) {
+        this.secrets.add(bearer);
+        this.secrets.add(JSON.stringify(bearer).slice(1, -1));
+      }
     }
     this.matcher = undefined;
   }

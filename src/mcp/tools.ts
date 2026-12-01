@@ -1,4 +1,4 @@
-import { Effect, type Scope } from 'effect';
+import { Effect, Semaphore, type Scope } from 'effect';
 import type { CapturedRevision } from '../revision-source/types.ts';
 import type { CapturedToolCall } from './captured-source.ts';
 import type { McpClient } from './client.ts';
@@ -16,6 +16,8 @@ export interface ToolExecutionContext {
   readonly sessions: ReadonlyMap<string, McpSession>;
 }
 export class ToolDispatcher {
+  // MCP sessions are single-flight. File/model concurrency remains independently bounded.
+  private readonly permit = Semaphore.makeUnsafe(1);
   call(request: ReviewToolCall, context: ToolExecutionContext): Effect.Effect<ReviewToolResult, Error, Scope.Scope> {
     return Effect.try({
       try: () => {
@@ -48,6 +50,7 @@ export class ToolDispatcher {
           ? context.mcp.callCapturedTool(context.capture, selected.call)
           : context.mcp.callTool(selected.session, selected.call),
       ),
+      this.permit.withPermits(1),
     );
   }
 }

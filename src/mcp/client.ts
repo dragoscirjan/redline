@@ -155,46 +155,65 @@ export class McpClient {
   }
   callTool(session: unknown, call: unknown): Effect.Effect<McpToolResult, Error> {
     return Effect.tryPromise({
-      try: (signal) => {
+      try: async (signal) => {
         const state = this.state(session);
-        return this.operation(state, 'call', this.allowance.limits.callMs, signal, async (_state, signal) => {
-          const request = record(call);
-          keys(request, ['name', 'arguments']);
-          const toolName = name(request.name);
-          if (!state.discovered) throw new McpFailure('discovery-required');
-          if (!state.configuration.tools.some((tool) => tool.name === toolName)) throw new McpFailure('tool-denied');
-          const tool = state.tools.get(toolName);
-          jsonBytes(request.arguments, this.allowance.limits.argumentBytes);
-          if (tool === undefined || !tool.input(request.arguments)) throw new McpFailure('invalid-arguments');
-          const result = await state.sdk.request(
-            { method: 'tools/call', params: { name: toolName, arguments: record(request.arguments) } },
-            CallToolResultSchema,
-            { signal, timeout: this.allowance.limits.callMs },
-          );
-          jsonBytes(result, this.allowance.limits.messageBytes);
+        const observed = this.events.length;
+        try {
+          return await this.operation(state, 'call', this.allowance.limits.callMs, signal, async (_state, signal) => {
+            const request = record(call);
+            keys(request, ['name', 'arguments']);
+            const toolName = name(request.name);
+            if (!state.discovered) throw new McpFailure('discovery-required');
+            if (!state.configuration.tools.some((tool) => tool.name === toolName)) throw new McpFailure('tool-denied');
+            const tool = state.tools.get(toolName);
+            jsonBytes(request.arguments, this.allowance.limits.argumentBytes);
+            if (tool === undefined || !tool.input(request.arguments)) throw new McpFailure('invalid-arguments');
+            const result = await state.sdk.request(
+              { method: 'tools/call', params: { name: toolName, arguments: record(request.arguments) } },
+              CallToolResultSchema,
+              { signal, timeout: this.allowance.limits.callMs },
+            );
+            jsonBytes(result, this.allowance.limits.messageBytes);
+            if (
+              !result.isError &&
+              tool.output !== undefined &&
+              (result.structuredContent === undefined || !tool.output(result.structuredContent))
+            )
+              throw new McpFailure('invalid-result');
+            const content = this.allowance.redact(result.content);
+            const structuredContent =
+              result.structuredContent === undefined ? undefined : this.allowance.redact(result.structuredContent);
+            jsonBytes(
+              { content, ...(structuredContent === undefined ? {} : { structuredContent }) },
+              this.allowance.limits.messageBytes,
+            );
+            const changed =
+              JSON.stringify(content) !== JSON.stringify(result.content) ||
+              JSON.stringify(structuredContent) !== JSON.stringify(result.structuredContent);
+            return {
+              status: result.isError ? 'tool-error' : 'success',
+              content,
+              ...(structuredContent === undefined ? {} : { structuredContent }),
+              redacted: changed,
+            };
+          });
+        } catch (error) {
           if (
-            !result.isError &&
-            tool.output !== undefined &&
-            (result.structuredContent === undefined || !tool.output(result.structuredContent))
+            !this.events
+              .slice(observed)
+              .some(
+                (event) =>
+                  event.connectionId === state.configuration.id && event.stage === 'call' && event.status === 'failed',
+              )
           )
-            throw new McpFailure('invalid-result');
-          const content = this.allowance.redact(result.content);
-          const structuredContent =
-            result.structuredContent === undefined ? undefined : this.allowance.redact(result.structuredContent);
-          jsonBytes(
-            { content, ...(structuredContent === undefined ? {} : { structuredContent }) },
-            this.allowance.limits.messageBytes,
-          );
-          const changed =
-            JSON.stringify(content) !== JSON.stringify(result.content) ||
-            JSON.stringify(structuredContent) !== JSON.stringify(result.structuredContent);
-          return {
-            status: result.isError ? 'tool-error' : 'success',
-            content,
-            ...(structuredContent === undefined ? {} : { structuredContent }),
-            redacted: changed,
-          };
-        });
+            this.events.push({
+              connectionId: state.configuration.id,
+              stage: 'call',
+              status: 'failed',
+              required: state.configuration.required,
+            });
+          throw error;
+        }
       },
       catch: failure,
     });

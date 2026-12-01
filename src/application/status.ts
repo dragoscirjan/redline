@@ -1,26 +1,24 @@
-/** Report implemented capabilities without implying that reviews work. */
+/** Entrypoint capabilities, not claims about live-provider quality or publication. */
 export interface ApplicationStatus {
   readonly version: string;
   readonly initiative: '4.0';
-  readonly phase: 'scaffold';
-  readonly review: 'not-implemented';
-  readonly modelRuntime: 'not-implemented';
-  /** Entrypoint integration only; the standalone MCP module does not activate CLI tools. */
-  readonly mcp: 'not-implemented';
+  readonly phase: 'local-review';
+  readonly review: 'local-git';
+  readonly modelRuntime: 'openai-chat-and-responses';
+  readonly mcp: 'configured-local';
   readonly publication: 'not-implemented';
   readonly localExecutable: 'node-or-bun';
   readonly standaloneBinary: 'not-implemented';
   readonly docker: 'scaffold-only';
 }
-
 export function applicationStatus(version: string): ApplicationStatus {
   return {
     version,
     initiative: '4.0',
-    phase: 'scaffold',
-    review: 'not-implemented',
-    modelRuntime: 'not-implemented',
-    mcp: 'not-implemented',
+    phase: 'local-review',
+    review: 'local-git',
+    modelRuntime: 'openai-chat-and-responses',
+    mcp: 'configured-local',
     publication: 'not-implemented',
     localExecutable: 'node-or-bun',
     standaloneBinary: 'not-implemented',

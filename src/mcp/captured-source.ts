@@ -1,6 +1,7 @@
-import { constants } from 'node:fs';
-import { lstat, open, opendir, realpath } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { createHash } from 'node:crypto';
+import { lstat, opendir, realpath } from 'node:fs/promises';
+import { isAbsolute, resolve } from 'node:path';
+import { readCapturedText, safeCapturedPath as safePath } from '../revision-source/files.ts';
 import type { CapturedRevision } from '../revision-source/types.ts';
 import { McpFailure, keys, record, text, type ToolAllowance } from './contracts.ts';
 import { jsonBytes } from './schema.ts';
@@ -25,23 +26,6 @@ function integer(value: unknown, max: number): number {
     throw new McpFailure('invalid-input');
   return value;
 }
-async function safePath(root: string, sourcePath: string): Promise<string> {
-  const absoluteRoot = resolve(root);
-  if ((await realpath(absoluteRoot)) !== absoluteRoot) throw new McpFailure('symlink-denied');
-  const destination = resolve(absoluteRoot, sourcePath);
-  const inside = relative(absoluteRoot, destination);
-  if (inside === '' || inside === '..' || inside.startsWith('..' + sep) || isAbsolute(inside))
-    throw new McpFailure('invalid-path');
-  // Checking every parent denies directory symlinks, including aliases that still point inside the capture.
-  let current = absoluteRoot;
-  for (const part of relative(absoluteRoot, dirname(destination)).split(sep).filter(Boolean)) {
-    current = join(current, part);
-    const info = await lstat(current);
-    if (!info.isDirectory() || info.isSymbolicLink()) throw new McpFailure('symlink-denied');
-  }
-  if ((await realpath(dirname(destination))) !== dirname(destination)) throw new McpFailure('symlink-denied');
-  return destination;
-}
 async function read(
   root: string,
   sourcePath: string,
@@ -49,40 +33,10 @@ async function read(
   signal: AbortSignal,
   limit = allowance.limits.messageBytes,
 ): Promise<string> {
-  signal.throwIfAborted();
-  allowance.check();
-  const destination = await safePath(root, sourcePath);
-  const handle = await open(destination, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const before = await handle.stat();
-    if (!before.isFile() || before.size > limit) throw new McpFailure('source-byte-limit');
-    const chunks: Buffer[] = [];
-    let bytes = 0;
-    for (;;) {
-      signal.throwIfAborted();
-      allowance.check();
-      const chunk = Buffer.alloc(Math.min(65_536, limit + 1 - bytes));
-      const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
-      if (bytesRead === 0) break;
-      bytes += bytesRead;
-      allowance.chargeBytes(bytesRead);
-      if (bytes > limit) throw new McpFailure('source-byte-limit');
-      chunks.push(chunk.subarray(0, bytesRead));
-    }
-    const after = await handle.stat();
-    if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs)
-      throw new McpFailure('capture-changed');
-    let result: string;
-    try {
-      result = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
-    } catch {
-      throw new McpFailure('binary-source');
-    }
-    if (result.includes('\0')) throw new McpFailure('binary-source');
-    return result;
-  } finally {
-    await handle.close();
-  }
+  return readCapturedText(root, sourcePath, limit, signal, (bytes) => {
+    allowance.check();
+    allowance.chargeBytes(bytes);
+  });
 }
 async function files(
   root: string,
@@ -121,6 +75,13 @@ export async function callCapturedTool(
   keys(record(call), ['name', 'arguments']);
   jsonBytes(call.arguments, allowance.limits.argumentBytes);
   const args = record(call.arguments);
+  const check = (key: readonly (string | undefined)[], value: string): void => {
+    if (
+      capture.sourceHashes !== undefined &&
+      capture.sourceHashes.get(JSON.stringify(key)) !== createHash('sha256').update(value).digest('hex')
+    )
+      throw new McpFailure('capture-changed');
+  };
   let result: unknown;
   if (call.name === 'read_file') {
     keys(args, ['path', 'startLine', 'endLine']);
@@ -129,6 +90,7 @@ export async function callCapturedTool(
     const end = integer(args.endLine, Number.MAX_SAFE_INTEGER);
     if (end < start || end - start >= 1000) throw new McpFailure('invalid-line-range');
     const source = await read(capture.sourceDirectory, sourcePath, allowance, signal);
+    check([capture.contextSnapshot?.head, sourcePath], source);
     const lines = source.match(/[^\n]*\n|[^\n]+$/gu) ?? [];
     if (start > lines.length && !(lines.length === 0 && start === 1)) throw new McpFailure('invalid-line-range');
     result = {
@@ -149,6 +111,7 @@ export async function callCapturedTool(
       signal,
       allowance.limits.transportBytes,
     );
+    check(['manifest'], raw);
     const manifest = record(JSON.parse(raw));
     jsonBytes(manifest, allowance.limits.transportBytes);
     if (manifest.version !== 2 || !Array.isArray(manifest.files) || manifest.files.length > 20_000)
@@ -157,11 +120,15 @@ export async function callCapturedTool(
     const entry = matches[0];
     if (matches.length !== 1 || entry?.diffFile !== `diffs/${fileId}.diff`) throw new McpFailure('invalid-file-id');
     const diff = await read(capture.reviewDirectory, `diffs/${fileId}.diff`, allowance, signal);
+    check(['diff', fileId], diff);
     result = { fileId, text: diff, complete: true };
   } else if (call.name === 'list_files' || call.name === 'search') {
     keys(args, call.name === 'list_files' ? ['prefix', 'limit'] : ['query', 'limit']);
     const limit = integer(args.limit, 1000);
     const inventory = await files(capture.sourceDirectory, allowance, signal);
+    const head = capture.contextSnapshot?.head;
+    if (capture.sourceHashes !== undefined)
+      inventory.paths = inventory.paths.filter((path) => capture.sourceHashes?.has(JSON.stringify([head, path])));
     const coverage = capture.coverage ?? null;
     const captureIncomplete =
       (coverage?.omittedSourceFiles ?? 0) > 0 ||
@@ -187,6 +154,7 @@ export async function callCapturedTool(
         let source: string;
         try {
           source = await read(capture.sourceDirectory, sourcePath, allowance, signal);
+          check([capture.contextSnapshot?.head, sourcePath], source);
         } catch (error) {
           if (error instanceof McpFailure && ['binary-source', 'source-byte-limit'].includes(error.code)) {
             omitted++;

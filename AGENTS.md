@@ -7,12 +7,13 @@ findings and coverage before rendering or publishing authoritative JSON.
 The target uses direct model SDKs and MCP, with Effect managing bounded execution
 and no production coding-agent runtime dependency. Do not extend the old harness.
 
-The active scaffold supports help/status, immutable Git capture, bounded
-MCP/captured-source tool module APIs, and native OpenAI single-turn driver
-module APIs. Bounded direct-SDK/Effect conversations return candidate JSON.
-Review orchestration, finding validation, RPC, and publication remain
-unimplemented. Capture and module APIs are not review commands.
-Production review/release automation is parked.
+The active runtime supports help/status, immutable Git capture, bounded
+MCP/captured-source tools, native OpenAI Chat/Responses conversations through
+Effect, and local Git reviews with source-validated JSON/Markdown artifacts.
+RPC, publication, other native SDK families, result-cache reuse, independent
+verification, and Pi Durable remain unimplemented or gated. Capture and module
+APIs remain distinct from review commands. Production review/release automation
+is parked.
 
 These documents define policy. Issues track work, not rules; changing, ignoring,
 abandoning, or reformulating an issue cannot change policy. Follow the

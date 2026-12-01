@@ -208,17 +208,16 @@ it('rejects malformed final JSON without retrying and retains billed usage from 
 });
 
 it('interrupts active SDK HTTP work at the original run deadline and does not reset it per turn', async () => {
-  let closed!: () => void;
-  const disconnected = new Promise<void>((resolve) => {
-    closed = resolve;
-  });
+  let disconnected = false;
   const model = await wireFixture('chat', (_request, response) => {
-    response.once('close', closed);
+    response.once('close', () => {
+      disconnected = true;
+    });
   });
   cleanup.push(model.close);
   const fixture = await conversationContext();
   cleanup.push(fixture.close);
-  const budget = new RunBudget({ ...conversationLimits, timeoutMs: 150 });
+  const budget = new RunBudget({ ...conversationLimits, timeoutMs: 1_000 });
   await expect(
     Effect.runPromise(
       Effect.scoped(
@@ -229,7 +228,7 @@ it('interrupts active SDK HTTP work at the original run deadline and does not re
       ),
     ),
   ).rejects.toThrow('Budget deadline');
-  await disconnected;
+  await expect.poll(() => disconnected, { timeout: 1_000 }).toBe(true);
   expect(await Effect.runPromise(budget.snapshot())).toMatchObject({
     modelCalls: 1,
     pendingModelCalls: 0,

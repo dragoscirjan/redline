@@ -6,6 +6,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execa, execaSync } from 'execa';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { claims as warmupClaims } from './src/application/warmup.fixture.ts';
 import { fixtureHttp } from './src/mcp/http.fixture.ts';
 import { conversationLimits, conversationRequest } from './src/model-runtime/conversation.fixture.ts';
 import { chatReply, responsesReply, wireFixture } from './src/model-runtime/drivers/openai/wire.fixture.ts';
@@ -16,6 +17,7 @@ const architectureModules = [
   'application/configuration',
   'application/budget',
   'application/warmup',
+  'application/warmup-tools',
   'application/composition',
   'model-runtime/types',
   'model-runtime/contracts',
@@ -40,6 +42,8 @@ const architectureModules = [
   'review/types',
   'review/engine',
   'review/report',
+  'review/warmup-report',
+  'review/warmup-artifact',
   'review/remediation',
   'review/synthesis',
   'review/writer',
@@ -47,6 +51,7 @@ const architectureModules = [
   'review/diagnostics',
   'review/reuse',
   'reporter/cli/format',
+  'reporter/cli/warmup',
   'reporter/file/format',
   'reporter/github/format',
   'publish/types',
@@ -578,6 +583,58 @@ describe('package distribution', () => {
       publication: 'not-implemented',
       docker: 'scaffold-only',
     });
+  });
+
+  it.each(['node', 'bun'])('persists and formats warmup diagnostics using the installed %s module', async (runtime) => {
+    const model = await wireFixture('chat', (_request, response) =>
+      response.end(JSON.stringify(chatReply(JSON.stringify(warmupClaims)))),
+    );
+    try {
+      const directory = runtime === 'node' ? 'dist' : 'src';
+      const extension = runtime === 'node' ? '.js' : '.ts';
+      const module = (name: string) =>
+        JSON.stringify(`./node_modules/@dragoscirjan/redline/${directory}/${name}${extension}`);
+      const captureRoot = join(root, `warmup-${runtime}`);
+      const capture = {
+        sourceDirectory: join(captureRoot, 'source'),
+        reviewDirectory: join(captureRoot, 'review'),
+        contextSnapshot: { repository: 'synthetic', base: 'a'.repeat(40), head: 'b'.repeat(40) },
+      };
+      await mkdir(capture.sourceDirectory, { recursive: true });
+      await mkdir(capture.reviewDirectory);
+      const { maxOutputTokens, limits } = conversationRequest();
+      const script = `
+        import { Effect } from 'effect';
+        import { WarmupService } from ${module('application/warmup')};
+        import { RunBudget } from ${module('application/budget')};
+        import { ModelConversation } from ${module('model-runtime/conversation')};
+        import { OpenAiDriver } from ${module('model-runtime/drivers/openai')};
+        import { McpClient } from ${module('mcp/client')};
+        import { ToolDispatcher } from ${module('mcp/tools')};
+        import { readWarmupReport } from ${module('review/warmup-artifact')};
+        import { formatWarmupReport } from ${module('reporter/cli/warmup')};
+        const capture = { ...${JSON.stringify(capture)}, dispose: async () => {} };
+        const report = await Effect.runPromise(Effect.scoped(new WarmupService().run({
+          binding: ${JSON.stringify(fixtureBinding(model.baseURL))}, controls: ${JSON.stringify({ maxOutputTokens, limits })},
+          components: {}, indexing: { mode: 'disabled' }
+        }, { driver: new OpenAiDriver(), conversation: new ModelConversation(), tools: new ToolDispatcher(),
+          budget: new RunBudget(${JSON.stringify(conversationLimits)}), secrets: [],
+          toolContext: { capture, mcp: new McpClient({ profile: 'local' }), sessions: new Map() }
+        })));
+        const persisted = await readWarmupReport(capture);
+        console.log(JSON.stringify({ kind: report.kind, gate: persisted.gate,
+          formatted: formatWarmupReport(persisted, { color: false }).includes('Warmup ready.') }));
+      `;
+      const result = await execa(runtime, ['--input-type=module', '-e', script], {
+        cwd: installed,
+        env,
+        extendEnv: false,
+        maxBuffer: 1024 * 1024,
+      });
+      expect(JSON.parse(result.stdout)).toEqual({ kind: 'warmup-diagnostics', gate: 'ready', formatted: true });
+    } finally {
+      await model.close();
+    }
   });
 
   it.each(['node', 'bun'])(

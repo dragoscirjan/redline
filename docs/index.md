@@ -1,6 +1,6 @@
 # Check the local implementation
 
-This guide is for developers working on Initiative 4.0. Git capture, bounded MCP/tools, native OpenAI turns and bounded conversations work through module APIs; the complete review engine does not. This page describes the local command, not the previously published package.
+This guide is for developers working on Initiative 4.0. Git capture, bounded MCP/tools, native OpenAI turns, bounded conversations and warmup diagnostics work through module APIs; the complete review engine does not. This page describes the local command, not the previously published package.
 
 ## Prerequisites
 
@@ -29,7 +29,7 @@ To use Bun's TypeScript path through the same launcher:
 mise exec -- env REDLINE_ENV=bun node bin/redline.mjs status --json
 ```
 
-Bun reports the same scaffold capabilities. Neither status command contacts a model, discovers MCP tools, reads review inputs or creates review artifacts. For working module APIs, see [Git capture](./capture.md), [bounded MCP/tools](./mcp.md), [native OpenAI turns](./model-drivers.md), and [bounded conversations](./conversations.md). The `mcp` and `modelRuntime` status fields still describe unavailable application/CLI integration, not those module APIs.
+Bun reports the same scaffold capabilities. Neither status command contacts a model, discovers MCP tools, reads review inputs or creates review artifacts. For working module APIs, see [Git capture](./capture.md), [bounded MCP/tools](./mcp.md), [native OpenAI turns](./model-drivers.md), [bounded conversations](./conversations.md), and [warmup diagnostics](./warmup.md). The `mcp` and `modelRuntime` status fields still describe unavailable application/CLI integration, not those module APIs.
 
 ## Recognize unavailable operations
 

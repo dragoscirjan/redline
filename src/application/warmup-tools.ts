@@ -1,0 +1,230 @@
+import type { ValidateFunction } from 'ajv';
+import { Effect, Exit } from 'effect';
+import { keys, name, record, type McpToolCatalog } from '../mcp/contracts.ts';
+import { compileSchema, jsonBytes } from '../mcp/schema.ts';
+import type { ReviewToolResult, ToolDispatcher } from '../mcp/tools.ts';
+import { parseModelBinding } from '../model-runtime/contracts.ts';
+import type { ConversationTool } from '../model-runtime/types.ts';
+import { WARMUP_COMPONENTS, type OperationObservation, type WarmupReport } from '../review/warmup-report.ts';
+import type { WarmupContext, WarmupOperation, WarmupRequest } from './warmup.ts';
+
+export function snapshotWarmupRequest(value: unknown): WarmupRequest {
+  jsonBytes(value, 131072);
+  const input = record(JSON.parse(JSON.stringify(value)));
+  keys(input, ['binding', 'controls', 'components', 'indexing']);
+  parseModelBinding(input.binding);
+  const controls = record(input.controls);
+  if (
+    !Object.hasOwn(controls, 'maxOutputTokens') ||
+    !Object.hasOwn(controls, 'limits') ||
+    Object.keys(controls).some((key) => !['maxOutputTokens', 'limits', 'reasoning', 'temperature'].includes(key))
+  )
+    throw new Error('Invalid warmup controls');
+  const components = record(input.components);
+  if (Object.keys(components).some((key) => !WARMUP_COMPONENTS.some((id) => id === key)))
+    throw new Error('Unknown component');
+  function operation(value: unknown): void {
+    const selected = record(value);
+    keys(selected, ['call', 'resultSchema']);
+    const call = record(selected.call);
+    keys(call, ['kind', 'connectionId', 'name', 'arguments']);
+    if (call.kind !== 'mcp') throw new Error('Warmup requires MCP operations');
+    name(call.connectionId);
+    name(call.name);
+    record(call.arguments);
+    record(selected.resultSchema);
+  }
+  for (const component of Object.values(components)) if (component !== null) operation(component);
+  const indexing = record(input.indexing);
+  if (indexing.mode === 'disabled') keys(indexing, ['mode']);
+  else {
+    keys(indexing, ['mode', 'provider', 'required', 'probe', 'indexOrReuse', 'query']);
+    if (
+      indexing.mode !== 'selected' ||
+      !['cgc', 'gitnexus'].includes(String(indexing.provider)) ||
+      typeof indexing.required !== 'boolean'
+    )
+      throw new Error('Invalid indexing selection');
+    for (const key of ['probe', 'indexOrReuse', 'query']) operation(indexing[key]);
+  }
+  // The closed input checks establish the plan; native conversation controls are also validated by its executor.
+  return input as unknown as WarmupRequest;
+}
+
+interface PlannedOperation {
+  readonly operation: WarmupOperation;
+  readonly observation: OperationObservation;
+  readonly validate: ValidateFunction;
+  readonly requires?: OperationObservation;
+  readonly indexStage?: 'prepare' | 'query';
+}
+export function prepareWarmupTools(
+  request: WarmupRequest,
+  context: WarmupContext,
+  components: WarmupReport['components'],
+  indexing: WarmupReport['indexing'],
+  catalogs: ReadonlyMap<string, McpToolCatalog>,
+) {
+  const plan = new Map<string, PlannedOperation>();
+  const definitions: ConversationTool[] = [];
+  const metadata: {
+    action: 'index' | 'reuse' | null;
+    persistence: WarmupReport['indexing']['persistence'];
+    databasePath: string | null;
+  } = {
+    action: null,
+    persistence: 'unknown',
+    databasePath: null,
+  };
+  function add(
+    alias: string,
+    operation: WarmupOperation,
+    observation: OperationObservation,
+    requires?: OperationObservation,
+    indexStage?: 'prepare' | 'query',
+  ) {
+    const call = operation.call;
+    if (call.kind !== 'mcp') throw new Error('Warmup requires explicitly configured MCP operations');
+    const validate = compileSchema(operation.resultSchema, 16384);
+    if (!catalogs.get(call.connectionId)?.some((tool) => tool.name === call.name)) return false;
+    plan.set(alias, {
+      operation,
+      observation,
+      validate,
+      ...(requires === undefined ? {} : { requires }),
+      ...(indexStage === undefined ? {} : { indexStage }),
+    });
+    definitions.push({
+      definition: {
+        name: alias,
+        description: `Run the trusted ${alias} operation.`,
+        parameters: { type: 'object', properties: {}, additionalProperties: false },
+      },
+      route: { kind: 'mcp', connectionId: call.connectionId, name: alias },
+    });
+    return true;
+  }
+  for (const id of WARMUP_COMPONENTS) {
+    const operation = request.components[id];
+    if (operation != null && components[id].discovered)
+      add(`probe_${id.replaceAll('-', '_')}`, operation, components[id].probe);
+  }
+  if (request.indexing.mode === 'selected') {
+    const selected = request.indexing;
+    if (
+      add('index_probe', selected.probe, indexing.probe) &&
+      add('index_prepare', selected.indexOrReuse, indexing.indexOrReuse, indexing.probe, 'prepare')
+    )
+      add('index_query', selected.query, indexing.query, indexing.indexOrReuse, 'query');
+  }
+  const tools: ToolDispatcher = {
+    call: (call, toolContext) =>
+      Effect.gen(function* () {
+        const selected = plan.get(call.name);
+        if (
+          selected === undefined ||
+          call.kind !== 'mcp' ||
+          selected.operation.call.kind !== 'mcp' ||
+          call.connectionId !== selected.operation.call.connectionId ||
+          Object.keys(record(call.arguments)).length !== 0 ||
+          selected.observation.status !== 'not-called' ||
+          (selected.requires !== undefined && selected.requires.status !== 'success')
+        )
+          return yield* Effect.fail(new Error('Warmup operation denied'));
+        const started = performance.now();
+        selected.observation.status = 'failed';
+        return yield* context.tools.call(selected.operation.call, toolContext).pipe(
+          Effect.flatMap((result) =>
+            Effect.try({
+              try: (): ReviewToolResult => {
+                selected.observation.status = result.status;
+                if (result.status !== 'success') return result;
+                jsonBytes(result.structuredContent, 65536);
+                if (!selected.validate(result.structuredContent)) throw new Error('Invalid warmup observation');
+                if (selected.indexStage !== undefined) {
+                  const data = record(result.structuredContent);
+                  const snapshot = toolContext.capture.contextSnapshot;
+                  if (
+                    snapshot === undefined ||
+                    data.repository !== snapshot.repository ||
+                    data.head !== snapshot.head ||
+                    data.sourceDirectory !== toolContext.capture.sourceDirectory
+                  )
+                    throw new Error('Warmup identity mismatch');
+                  if (selected.indexStage === 'prepare') {
+                    if (data.action !== 'index' && data.action !== 'reuse') throw new Error('Missing index operation');
+                    metadata.action = data.action;
+                  } else {
+                    if (
+                      data.action !== 'query' ||
+                      !Array.isArray(data.matches) ||
+                      data.matches.length === 0 ||
+                      data.matches.some((path: unknown) => typeof path !== 'string')
+                    )
+                      throw new Error('Missing query evidence');
+                  }
+                  if (
+                    data.persistence !== undefined &&
+                    !['shared', 'session-only', 'unknown'].includes(String(data.persistence))
+                  )
+                    throw new Error('Invalid persistence observation');
+                  if (
+                    data.databasePath !== undefined &&
+                    data.databasePath !== null &&
+                    typeof data.databasePath !== 'string'
+                  )
+                    throw new Error('Invalid database path observation');
+                  metadata.persistence =
+                    data.persistence === 'shared' || data.persistence === 'session-only' ? data.persistence : 'unknown';
+                  metadata.databasePath = typeof data.databasePath === 'string' ? data.databasePath : null;
+                }
+                return result;
+              },
+              catch: () => {
+                selected.observation.status = 'invalid';
+                return new Error('Invalid warmup observation');
+              },
+            }),
+          ),
+          Effect.flatMap((result) => {
+            if (selected.indexStage !== 'query' || result.status !== 'success') return Effect.succeed(result);
+            return Effect.gen(function* () {
+              // The result contract above established a non-empty array of paths.
+              const paths = record(result.structuredContent).matches as string[];
+              const witness = {
+                kind: 'capture' as const,
+                name: 'read_file' as const,
+                arguments: { path: paths[0], startLine: 1, endLine: 1 },
+              };
+              const reservation = yield* context.budget.reserve({
+                kind: 'tool',
+                outputTokens: 0,
+                requestBytes: Buffer.byteLength(JSON.stringify(witness)),
+                conversationBytes: 0,
+              });
+              yield* context.tools.call(witness, toolContext).pipe(
+                Effect.onExit((exit) =>
+                  context.budget.record({
+                    reservation,
+                    responseBytes: Exit.isSuccess(exit) ? Buffer.byteLength(JSON.stringify(exit.value)) : 0,
+                  }),
+                ),
+              );
+              return result;
+            }).pipe(
+              Effect.mapError(() => {
+                selected.observation.status = 'invalid';
+                return new Error('Invalid captured query evidence');
+              }),
+            );
+          }),
+          Effect.ensuring(
+            Effect.sync(() => {
+              selected.observation.durationMs = performance.now() - started;
+            }),
+          ),
+        );
+      }),
+  };
+  return { definitions, tools, metadata };
+}

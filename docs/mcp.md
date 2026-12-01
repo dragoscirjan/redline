@@ -4,7 +4,7 @@ The owner accepted this scoped contract for [#242](https://github.com/dragoscirj
 
 `src/mcp/client.ts` implements connections and discovery through `@modelcontextprotocol/sdk` `1.32.2`. `src/mcp/tools.ts` dispatches selected MCP tools and read-only captured-source tools. Ajv `8.20.0` validates schemas, arguments and structured results. These are module APIs, not stable package exports or new CLI commands.
 
-The CLI still cannot review changes or execute MCP tools. Its `mcp: "not-implemented"` status describes entrypoint integration. The [direct-SDK/Effect conversation module](./conversations.md) now composes native model turns with these tools and a shared run allowance. The complete review application, warmup, RPC and publication remain unfinished. This module does not select a model runtime, make paid calls, or produce a validated review.
+The CLI still cannot review changes or execute MCP tools. Its `mcp: "not-implemented"` status describes entrypoint integration. The [direct-SDK/Effect conversation module](./conversations.md) now composes native model turns with these tools and a shared run allowance. The [warmup module](./warmup.md) now validates diagnostic tool observations. The complete review application, RPC and publication remain unfinished. This module does not select a model runtime, make paid calls, or produce a validated review.
 
 ## Approve access before connecting
 

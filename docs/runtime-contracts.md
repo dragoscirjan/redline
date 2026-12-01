@@ -88,7 +88,7 @@ The future durable state and lifecycle contracts must resolve all of the followi
 - Define how the review coordinator restores file progress and the shared allowance. Conversation recovery alone must not reset overall review accounting or omit coverage. Revalidate recovered candidates against captured source before authoritative output.
 - Preserve binding-local reasoning and native controls. The required concurrent two-SDK-family review remains separate acceptance evidence; two providers or endpoints behind one abstraction do not prove it.
 
-The scoped [MCP contract](./mcp.md) and [OpenAI driver contract](./model-drivers.md) remain independent module deliverables. #255 implements the first native SDK family, with global configuration and legacy flag migration explicitly deferred by the owner. The direct conversation module does not reopen tool permissions, complete N01's broader migration matrix, replace temporary warmup-only stopping, or activate the CLI/review application.
+The scoped [MCP contract](./mcp.md) and [OpenAI driver contract](./model-drivers.md) remain independent module deliverables. #255 implements the first native SDK family, with global configuration and legacy flag migration explicitly deferred by the owner. The direct conversation module does not reopen tool permissions, complete N01's broader migration matrix or activate the CLI/review application. For #259, the owner approved replacing temporary warmup-only stopping with a module-level `ready`/`blocked` gate. Required failures block and optional failures warn. This [warmup handoff](./warmup.md#interpret-the-gate) does not activate CLI composition, which remains in N04-B/232-B.
 
 ## Check the current scaffold
 

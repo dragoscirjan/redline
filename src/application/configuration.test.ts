@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Effect } from 'effect';
+import { execaSync } from 'execa';
 import { describe, expect, it } from 'vitest';
 import { ModelBindings } from '../model-runtime/bindings.ts';
 import { OpenAiDriver } from '../model-runtime/drivers/openai.ts';
@@ -46,13 +47,20 @@ describe('trusted local configuration', () => {
     try {
       const repository = join(root, 'repository');
       await mkdir(repository);
+      execaSync('git', ['init', '--quiet', '--template=', repository]);
+      const nested = join(repository, 'src');
+      await mkdir(nested);
       const path = join(root, 'review.json');
       await writeFile(path, JSON.stringify(localConfiguration()));
       const loaded = await Effect.runPromise(
         loadConfiguration({
           path,
-          repository,
-          environment: { SELECTED_MODEL_KEY: 'synthetic-selected-token', UNRELATED_KEY: 'must-not-be-selected' },
+          repository: nested,
+          environment: {
+            PATH: process.env.PATH,
+            SELECTED_MODEL_KEY: 'synthetic-selected-token',
+            UNRELATED_KEY: 'must-not-be-selected',
+          },
         }),
       );
       expect(loaded.selectedCredentials).toEqual({ SELECTED_MODEL_KEY: 'synthetic-selected-token' });
@@ -61,6 +69,85 @@ describe('trusted local configuration', () => {
       await expect(Effect.runPromise(loadConfiguration({ path: inside, repository, environment: {} }))).rejects.toThrow(
         'configuration',
       );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['configuration', 'executable', 'cwd'] as const)(
+    'denies reviewed %s from a nested repository input before resolving credentials',
+    async (kind) => {
+      const root = await mkdtemp(join(tmpdir(), 'redline-config-boundary-'));
+      try {
+        const repository = join(root, 'repository');
+        const nested = join(repository, 'src');
+        await mkdir(nested, { recursive: true });
+        execaSync('git', ['init', '--quiet', '--template=', repository]);
+        const tool = join(repository, 'tool');
+        await writeFile(tool, 'untrusted tool');
+        const configuration = {
+          ...localConfiguration(),
+          mcp:
+            kind === 'configuration'
+              ? []
+              : [
+                  {
+                    id: 'tool',
+                    required: true,
+                    tools: [],
+                    transport: {
+                      kind: 'stdio',
+                      executable: kind === 'executable' ? tool : process.execPath,
+                      args: [],
+                      cwd: kind === 'cwd' ? repository : root,
+                      environment: {},
+                      credentials: {},
+                    },
+                  },
+                ],
+        };
+        const path = join(kind === 'configuration' ? repository : root, 'review.json');
+        await writeFile(path, JSON.stringify(configuration));
+        let credentialReads = 0;
+        const environment = {
+          PATH: process.env.PATH,
+          get SELECTED_MODEL_KEY(): string {
+            credentialReads++;
+            return 'synthetic-selected-token';
+          },
+        };
+        await expect(Effect.runPromise(loadConfiguration({ path, repository: nested, environment }))).rejects.toThrow(
+          'Invalid trusted review configuration',
+        );
+        expect(credentialReads).toBe(0);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('excludes configuration under the actual Git worktree root rather than its metadata directory', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'redline-config-worktree-'));
+    try {
+      const metadata = join(root, 'metadata');
+      const repository = join(root, 'worktree');
+      await mkdir(repository);
+      execaSync('git', ['init', '--quiet', '--template=', metadata]);
+      execaSync('git', ['-C', metadata, 'config', 'core.worktree', repository]);
+      const path = join(repository, 'review.json');
+      await writeFile(path, JSON.stringify(localConfiguration()));
+      let credentialReads = 0;
+      const environment = {
+        PATH: process.env.PATH,
+        get SELECTED_MODEL_KEY(): string {
+          credentialReads++;
+          return 'synthetic-selected-token';
+        },
+      };
+      await expect(Effect.runPromise(loadConfiguration({ path, repository: metadata, environment }))).rejects.toThrow(
+        'Invalid trusted review configuration',
+      );
+      expect(credentialReads).toBe(0);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -16,7 +16,8 @@ export async function reviewFixture(
     delayReviewMs?: number;
     onReview?: (root: string, repository: string) => Promise<void>;
     omitImpact?: boolean;
-    baseFiles?: Readonly<Record<string, string>>;
+    reviewToolValue?: string;
+    baseFiles?: Readonly<Record<string, string | Uint8Array>>;
   } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), 'redline-review-'));
@@ -132,7 +133,10 @@ export async function reviewFixture(
             {
               id: 'review-tool',
               type: 'function',
-              function: { name: toolName, arguments: JSON.stringify({ value: 'review probe' }) },
+              function: {
+                name: toolName,
+                arguments: JSON.stringify({ value: options.reviewToolValue ?? 'review probe' }),
+              },
             },
           ],
         }
@@ -152,7 +156,7 @@ export async function reviewFixture(
                         call_id: 'review-tool',
                         status: 'completed',
                         name: toolName,
-                        arguments: JSON.stringify({ value: 'review probe' }),
+                        arguments: JSON.stringify({ value: options.reviewToolValue ?? 'review probe' }),
                       },
                     ],
                   }

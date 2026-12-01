@@ -7,6 +7,7 @@ import { integer, json, keys, object, parseModelBinding, parseModelRequest, text
 import type { ModelBinding, ConversationRequest } from '../model-runtime/types.ts';
 import type { FindingScope } from '../review/types.ts';
 import { readCapturedText } from '../revision-source/files.ts';
+import { repositoryRoot } from '../revision-source/process.ts';
 import { RunBudget, type RunLimits } from './budget.ts';
 import { snapshotWarmupRequest } from './warmup-tools.ts';
 import type { WarmupRequest } from './warmup.ts';
@@ -194,7 +195,7 @@ export function loadConfiguration(inputs: ConfigurationInputs): Effect.Effect<Re
   return Effect.tryPromise({
     try: async (signal) => {
       if (!isAbsolute(inputs.path) || !isAbsolute(inputs.repository)) throw new Error('Invalid paths');
-      const repository = await realpath(inputs.repository);
+      const repository = await repositoryRoot(inputs.repository, inputs.environment, signal);
       const within = (path: string): boolean => {
         const rel = relative(repository, path);
         return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));

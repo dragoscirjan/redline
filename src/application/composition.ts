@@ -19,6 +19,7 @@ import { GitRevisionSource } from '../revision-source/git.ts';
 import type { RevisionSource } from '../revision-source/types.ts';
 import { RunBudget, BudgetFailure } from './budget.ts';
 import type { ReviewConfiguration } from './configuration.ts';
+import { guardSelectedCredentials } from './credential-guard.ts';
 import { reviewTools } from './review-tools.ts';
 import { ReviewApplication, type ReviewRequest } from './review.ts';
 import { WarmupService } from './warmup.ts';
@@ -41,7 +42,10 @@ export function createReviewLayer(
   configuration: ReviewConfiguration,
   dependencies: ReviewDependencies,
 ): Layer.Layer<ReviewApplication, Error> {
-  const deps = dependencies;
+  const deps = {
+    ...dependencies,
+    drivers: dependencies.drivers.map((driver) => guardSelectedCredentials(driver, configuration.selectedCredentials)),
+  };
   return Layer.succeed(ReviewApplication, {
     review: (request) =>
       Effect.gen(function* () {

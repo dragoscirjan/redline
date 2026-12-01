@@ -165,7 +165,8 @@ export class ReviewWriter {
             if (published === undefined || checked.id !== published.id) throw new Error('Finding identity mismatch');
             if (published.suggestion !== undefined) {
               const revision = published.side === 'RIGHT' ? context.head : context.base;
-              const path = published.side === 'RIGHT' ? context.file.newPath : context.file.oldPath;
+              const path =
+                published.side === 'RIGHT' ? context.file.newPath : (context.file.oldPath ?? context.file.newPath);
               const span = context.sources
                 .find((source) => source.revision === revision && source.path === path)
                 ?.text.split('\n')

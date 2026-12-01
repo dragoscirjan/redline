@@ -1,4 +1,5 @@
 import type { JsonObject } from '../model-runtime/types.ts';
+import { MAX_FIX_PROMPT_CHARS, MAX_SUGGESTION_CHARS } from './remediation.ts';
 /** Fixed generation constraints are a subset of the v4 contract, not a replacement for validation. */
 const text = (maxLength = 2000, minLength = 1) => ({ type: 'string', minLength, maxLength });
 const enumeration = (...values: string[]) => ({ type: 'string', enum: values });
@@ -106,16 +107,33 @@ export const IMPACT_ANALYSIS_SCHEMA = object({
   limitation: text(500, 0),
 });
 export const DIRECT_REVIEW_GENERATION_SCHEMA: JsonObject = {
-  ...object({ ...reviewProperties, impactAnalysis: IMPACT_ANALYSIS_SCHEMA }),
+  // Candidate schemas are isolated by the report parser, not by whole-response SDK validation.
+  ...object({ ...reviewProperties, findings: array({}, 10), impactAnalysis: IMPACT_ANALYSIS_SCHEMA }),
   required: [...Object.keys(reviewProperties).filter((key) => key !== 'reason'), 'impactAnalysis'],
 };
 export const PUBLISHED_FINDING_SCHEMA = {
   ...object({
     ...finding,
+    behavioralContract: text(4096),
+    failureScenario: text(4096),
+    reachability: text(4096),
+    rootCause: text(4096),
+    impact: text(4096),
+    blastRadius: text(4096),
+    uncertainty: text(4096),
+    fix: text(4096),
+    regressionTest: text(4096),
+    graphReferences: array({ ...graph, properties: { ...graph.properties, query: text(2048) } }, 8),
+    impactPath: {
+      ...finding.impactPath,
+      properties: { ...finding.impactPath.properties, limitation: text(2048) },
+      required: ['status', 'steps'],
+    },
+    verification: object({ status: { const: 'unverified', type: 'string' }, reason: text(1024) }),
     remediationStatus: enumeration('guidance', 'proposed'),
     id: text(26),
-    fixPrompt: text(32768),
-    suggestion: text(32768),
+    fixPrompt: text(MAX_FIX_PROMPT_CHARS),
+    suggestion: text(MAX_SUGGESTION_CHARS),
   }),
   required: [...Object.keys(finding), 'remediationStatus', 'id', 'fixPrompt'],
 };

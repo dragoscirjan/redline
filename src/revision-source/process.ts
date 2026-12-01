@@ -44,6 +44,24 @@ export async function repositoryBoundary(directory: string): Promise<string> {
   }
 }
 
+/** Resolve the same canonical worktree root for configuration exclusions and capture. */
+export async function repositoryRoot(
+  directory: string,
+  environment: NodeJS.ProcessEnv,
+  signal: AbortSignal,
+): Promise<string> {
+  const canonical = await realpath(directory);
+  const boundary = await repositoryBoundary(canonical);
+  const command = await executable('git', environment.PATH ?? '', boundary);
+  const git = new GitCommand(command, canonical, gitEnvironment(command, environment), signal);
+  const raw = new TextDecoder('utf-8', { fatal: true }).decode(await git.run(['rev-parse', '--show-toplevel']));
+  if (!raw.endsWith('\n')) throw new LocalOperationError('Git returned an unterminated path');
+  const ending = process.platform === 'win32' && raw.endsWith('\r\n') ? 2 : 1;
+  const root = await realpath(raw.slice(0, -ending));
+  if (inside(root, command)) throw new LocalOperationError('Git executable is inside the reviewed repository');
+  return root;
+}
+
 export async function executable(name: string, path: string, repository: string): Promise<string> {
   for (const directory of path.split(delimiter)) {
     if (!isAbsolute(directory) || inside(repository, directory)) continue;

@@ -1,5 +1,6 @@
 import { compileSchema, jsonBytes } from '../mcp/schema.ts';
 import { IMPACT_ANALYSIS_SCHEMA, PUBLISHED_FINDING_SCHEMA, SOURCE_EVIDENCE_SCHEMA } from './generation-schema.ts';
+import { FILE_REVIEW_DOCUMENT_VERSION, parseFileReviewDocument } from './report.ts';
 import type { ReviewDocument } from './types.ts';
 import { warmupReportSchema } from './warmup-report.ts';
 const text = (maxLength = 4096) => ({ type: 'string', maxLength });
@@ -234,11 +235,40 @@ export const REVIEW_DOCUMENT_SCHEMA = object({
   ),
 });
 const validate = compileSchema(REVIEW_DOCUMENT_SCHEMA, 131072);
+function validatePublishedCandidates(fileId: string, findings: readonly unknown[]): void {
+  // Conditional and cross-field v4 rules are outside the deliberately finite schema dialect.
+  const parsed = parseFileReviewDocument(
+    JSON.stringify({
+      version: FILE_REVIEW_DOCUMENT_VERSION,
+      fileId,
+      outcome: findings.length === 0 ? 'clean' : 'findings',
+      findings,
+      contextRequests: [],
+    }),
+  );
+  if (parsed.rejectedCandidates.length !== 0 || parsed.findings.length !== findings.length)
+    throw new Error('Invalid published finding contract');
+}
 export function parseReviewDocument(value: unknown): ReviewDocument {
   jsonBytes(value, 16 * 1024 * 1024);
   if (!validate(value)) throw new Error('Invalid review artifact schema');
   // The closed runtime schema establishes the serialized interface, not source validity.
   const document = value as ReviewDocument;
+  for (const record of document.records)
+    validatePublishedCandidates(
+      record.fileId,
+      record.findings.map(({ id: _id, fixPrompt: _fixPrompt, suggestion: _suggestion, ...finding }) => finding),
+    );
+  document.findings.forEach(
+    ({
+      triggerFileId,
+      triggerPath: _triggerPath,
+      id: _id,
+      fixPrompt: _fixPrompt,
+      suggestion: _suggestion,
+      ...finding
+    }) => validatePublishedCandidates(triggerFileId, [finding]),
+  );
   if (
     document.coverage.complete !== (document.status === 'completed') ||
     document.records.filter((record) => record.outcome !== 'omitted').length !== document.coverage.reviewedFiles ||

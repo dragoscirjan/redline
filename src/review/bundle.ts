@@ -299,10 +299,16 @@ export async function loadReviewBundle(capture: CapturedRevision, signal: AbortS
       const path = prefix === '' ? entry.name : prefix + '/' + entry.name;
       if (entry.isDirectory()) await visit(path, depth + 1);
       else if (entry.isFile()) {
-        const text = await readCapturedText(sourceRoot, path, 128 * 1024, signal);
-        sourceBytes += Buffer.byteLength(text);
-        if (sourceBytes > 256 * 1024 * 1024) throw new Error('Captured source byte limit');
-        sourceHashes.set(JSON.stringify([manifest.head, path]), hash(text));
+        try {
+          const text = await readCapturedText(sourceRoot, path, 128 * 1024, signal, (bytes) => {
+            sourceBytes += bytes;
+            if (sourceBytes > 256 * 1024 * 1024) throw new Error('Captured source byte limit');
+          });
+          sourceHashes.set(JSON.stringify([manifest.head, path]), hash(text));
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof Error && 'code' in error && error.code === 'binary-source')) throw error;
+        }
       } else throw new Error('Captured source contains a link or unsupported entry');
     }
   };
@@ -311,16 +317,17 @@ export async function loadReviewBundle(capture: CapturedRevision, signal: AbortS
   for (const file of manifest.files)
     if (file.baseFile !== null) {
       try {
-        const text = await readCapturedText(root, file.baseFile, 2 * 1024 * 1024, signal);
-        baseBytes += Buffer.byteLength(text);
-        if (baseBytes > 256 * 1024 * 1024) throw new Error('Captured base byte limit');
+        const text = await readCapturedText(root, file.baseFile, 2 * 1024 * 1024, signal, (bytes) => {
+          baseBytes += bytes;
+          if (baseBytes > 256 * 1024 * 1024) throw new Error('Captured base byte limit');
+        });
         sourceHashes.set(JSON.stringify([manifest.base, file.oldPath ?? file.newPath]), hash(text));
       } catch (error) {
         signal.throwIfAborted();
         if (!(
           error instanceof Error &&
           'code' in error &&
-          ['ENOENT', 'source-byte-limit'].includes(String(error.code))
+          ['ENOENT', 'source-byte-limit', 'binary-source'].includes(String(error.code))
         ))
           throw error;
       }
@@ -381,7 +388,8 @@ export async function loadAuthoritativeContext(
     sources.push({ revision, path, text });
   };
   if (file.newPath !== null) await add(bundle.manifest.head, file.newPath, false);
-  if (file.oldPath !== null && file.baseFile !== null) await add(bundle.manifest.base, file.oldPath, false);
+  const basePath = file.oldPath ?? file.newPath;
+  if (basePath !== null && file.baseFile !== null) await add(bundle.manifest.base, basePath, false);
   for (const evidence of [...findings.flatMap((finding) => finding.supportingEvidence), ...additionalEvidence]) {
     signal.throwIfAborted();
     try {

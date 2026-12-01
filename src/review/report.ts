@@ -530,7 +530,7 @@ export class FileReviewValidator {
     if (side.get(finding.startLine) === undefined || side.get(finding.endLine) === undefined)
       throw new Error('Finding endpoints are not changed lines');
     if (side.get(finding.startLine) !== finding.evidence) throw new Error('Finding evidence differs from the diff');
-    const path = finding.side === 'RIGHT' ? context.file.newPath : context.file.oldPath;
+    const path = finding.side === 'RIGHT' ? context.file.newPath : (context.file.oldPath ?? context.file.newPath);
     const revision = finding.side === 'RIGHT' ? context.head : context.base;
     const source = context.sources.find((source) => source.path === path && source.revision === revision);
     const lines = source?.text.split('\n');

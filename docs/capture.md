@@ -41,6 +41,8 @@ Only PATH and the Windows system-root setting are retained from the supplied hos
 
 The example applies a caller deadline of 30 seconds. Successful capture returns artifact locations and explicit coverage. `dispose()` removes owned scratch Git metadata; successful artifacts remain at the selected destination. On failure or cancellation, the adapter removes its own partial output and scratch data. It does not remove pre-existing destinations.
 
+Required artifact writes are not best effort. A failed source, diff, base-file, revision, manifest or capture-metadata write fails capture. Cleanup does not undo concurrent changes to the source repository.
+
 ![Committed-revision capture resolves immutable IDs, writes source and bundle artifacts, then returns a handle whose dispose method removes scratch metadata.](/diagrams/git-capture-sequence.svg)
 
 [Open the full-size capture sequence](/diagrams/git-capture-sequence.svg).
@@ -73,6 +75,7 @@ Concurrent changes to captured working files, index bytes or HEAD cause failure 
 | -------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `capture.json`                   | Requested/resolved identities, selection, index digest when applicable, inert links and coverage. |
 | `source/`                        | Bounded regular-file contents at captured head. No linked targets or submodule contents.          |
+| `bundle/revisions.txt`           | Resolved base/head object IDs, matching the manifest and capture metadata.                        |
 | `bundle/manifest.json`           | Authoritative changed-file list, diff/base references and deterministic review eligibility.       |
 | `bundle/diffs/`                  | Per-file authoritative patches.                                                                   |
 | `bundle/base-files/`             | Captured base content where required.                                                             |
@@ -81,6 +84,12 @@ Concurrent changes to captured working files, index bytes or HEAD cause failure 
 Eligibility uses built-in exclusions plus any valid `.redline/review-eligibility.json` from the trusted committed base. Head or working-tree policy edits cannot change their own eligibility. Binary files, lock files and generated/vendor directories are excluded deterministically. The scratch index is cleared before bundle generation so captured working-tree attributes do not become a classification policy. Required base blobs must be captured successfully; cancellation, timeouts and byte-limit failures are not converted into missing base files. Gitlink base entries remain inert rather than being treated as source blobs.
 
 The bundle is context, not a review result. No findings, clean-review verdict or publication object is produced.
+
+## Unsupported inputs and modes
+
+Capture requires a non-bare Git worktree with a committed `HEAD`. Resolve unmerged index entries and stage intent-to-add files before capture. Materialize sparse or skip-worktree entries first. Unsupported index states fail without changing the source index.
+
+The adapter does not fetch missing commits, initialize submodules, follow symlink targets or execute reviewed code. Jujutsu and Mercurial adapters, review orchestration and validated review-result persistence remain unimplemented. A capture bundle is not a review report.
 
 ## Bounds and failure behavior
 

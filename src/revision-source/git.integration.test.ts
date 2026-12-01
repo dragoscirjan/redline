@@ -19,6 +19,7 @@ import { pathToFileURL } from 'node:url';
 import { execaSync } from 'execa';
 import { afterEach, describe, expect, it } from 'vitest';
 import { GitRevisionSource } from './git.ts';
+import { executable } from './process.ts';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -88,6 +89,197 @@ interface Manifest {
 }
 
 describe('Git revision capture', () => {
+  it.skipIf(process.platform === 'win32').each([
+    ['working file', 'hash-object', 'working tree changed during capture'],
+    ['index', 'write-tree', 'Git index or HEAD changed during capture'],
+    ['HEAD', 'write-tree', 'Git index or HEAD changed during capture'],
+    ['untracked selection', 'hash-object', 'untracked file selection changed during capture'],
+    ['source write', 'cat-file', 'EEXIST'],
+    ['revision identity write', 'cat-file', 'EISDIR'],
+    ['diff write', 'log', 'EISDIR'],
+    ['base write', 'log', 'EISDIR'],
+    ['manifest write', 'log', 'EISDIR'],
+    ['bundle readme write', 'log', 'EISDIR'],
+    ['capture identity write', 'log', 'EISDIR'],
+    ['base artifact', 'show', 'Git show failed'],
+  ] as const)('fails closed on %s and removes only its owned partial artifacts', async (change, trigger, message) => {
+    const fixture = await repository();
+    const indexPath = join(fixture.directory, '.git/index');
+    const index = await readFile(indexPath);
+    const tools = join(fixture.root, 'tools');
+    await mkdir(tools);
+    const hostGit = await executable('git', fixture.environment.PATH ?? '', fixture.directory);
+    const marker = join(tools, 'scratch.json');
+    const outputDirectory = join(fixture.root, 'capture');
+    // The trusted wrapper injects one fault at a known Git boundary, without sleeps or repository hooks.
+    await writeFile(
+      join(tools, 'git'),
+      `#!${process.execPath}
+const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const args = process.argv.slice(2);
+const repository = ${JSON.stringify(fixture.directory)};
+const git = ${JSON.stringify(hostGit)};
+const marker = ${JSON.stringify(marker)};
+if (process.cwd() !== repository && args.includes(${JSON.stringify(trigger)}) && !fs.existsSync(marker)) {
+  fs.writeFileSync(marker, JSON.stringify({ directory: process.cwd() }));
+  switch (${JSON.stringify(change)}) {
+    case 'working file':
+      fs.writeFileSync(${JSON.stringify(join(fixture.directory, 'example.ts'))}, 'export const value = 3;\\n');
+      break;
+    case 'index':
+    case 'HEAD': {
+      const command = ${JSON.stringify(change)} === 'index' ? ['read-tree', ${JSON.stringify(fixture.base)}]
+        : ['update-ref', 'HEAD', ${JSON.stringify(fixture.base)}];
+      const result = spawnSync(git, ['-C', repository, ...command], { stdio: 'inherit' });
+      if (result.status !== 0) process.exit(1);
+      break;
+    }
+    case 'untracked selection':
+      fs.writeFileSync(${JSON.stringify(join(fixture.directory, 'arrived.txt'))}, 'concurrent file\\n');
+      break;
+    case 'source write':
+    case 'revision identity write':
+    case 'diff write':
+    case 'base write':
+    case 'manifest write':
+    case 'bundle readme write':
+    case 'capture identity write': {
+      const paths = ${JSON.stringify({ 'source write': join('source', 'example.ts'), 'revision identity write': join('bundle', 'revisions.txt'), 'diff write': join('bundle', 'diffs', '000001.diff'), 'base write': join('bundle', 'base-files', '000001'), 'manifest write': join('bundle', 'manifest.json'), 'bundle readme write': join('bundle', 'README.md'), 'capture identity write': 'capture.json' })};
+      fs.mkdirSync(require('node:path').join(${JSON.stringify(outputDirectory)}, paths[${JSON.stringify(change)}]), { recursive: true });
+      break;
+    }
+    case 'base artifact':
+      process.exit(1);
+  }
+}
+const result = spawnSync(git, args, { stdio: 'inherit' });
+process.exit(result.status ?? 1);
+`,
+      { mode: 0o755 },
+    );
+    const operation = new GitRevisionSource(
+      {
+        repository: fixture.directory,
+        base: fixture.base,
+        target: { kind: 'worktree', mode: 'all', untracked: false },
+        outputDirectory,
+      },
+      { ...fixture.environment, PATH: tools },
+    )
+      .capture(AbortSignal.timeout(30_000))
+      .then(async (captured) => {
+        await captured.dispose();
+        return captured;
+      });
+    await expect(operation).rejects.toThrow(message);
+    const scratch: { readonly directory: string } = JSON.parse(await readFile(marker, 'utf8'));
+    await expect(lstat(scratch.directory)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(lstat(outputDirectory)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(fixture.git('rev-parse', 'HEAD')).toBe(change === 'HEAD' ? fixture.base : fixture.head);
+    expect((await readFile(indexPath)).equals(index)).toBe(change !== 'index');
+    expect(fixture.git('rev-parse', ':example.ts')).toBe(
+      fixture.git('rev-parse', `${change === 'index' ? fixture.base : fixture.head}:example.ts`),
+    );
+    expect(await readFile(join(fixture.directory, 'example.ts'), 'utf8')).toBe(
+      `export const value = ${change === 'working file' ? 3 : 2};\n`,
+    );
+    expect((await readdir(fixture.directory)).sort()).toEqual([
+      '.git',
+      ...(change === 'untracked selection' ? ['arrived.txt'] : []),
+      'example.ts',
+    ]);
+  });
+
+  it.each(['staged', 'unstaged', 'all'] as const)(
+    'rejects unsupported index states in %s mode without changing them',
+    async (mode) => {
+      const fixture = await repository();
+      for (const state of ['intent-to-add', 'skip-worktree', 'unmerged'] as const) {
+        fixture.git('read-tree', fixture.head);
+        if (state === 'intent-to-add') {
+          await writeFile(join(fixture.directory, 'pending.ts'), 'pending\n');
+          fixture.git('add', '--intent-to-add', 'pending.ts');
+        } else if (state === 'skip-worktree') {
+          fixture.git('update-index', '--skip-worktree', 'example.ts');
+        } else {
+          const baseBlob = fixture.git('rev-parse', `${fixture.base}:example.ts`);
+          const headBlob = fixture.git('rev-parse', `${fixture.head}:example.ts`);
+          execaSync('git', ['-C', fixture.directory, 'update-index', '--index-info'], {
+            env: fixture.environment,
+            extendEnv: false,
+            input: `0 ${baseBlob}\texample.ts\n100644 ${baseBlob} 1\texample.ts\n100644 ${headBlob} 2\texample.ts\n100644 ${baseBlob} 3\texample.ts\n`,
+          });
+        }
+        const index = await readFile(join(fixture.directory, '.git/index'));
+        const outputDirectory = join(fixture.root, `capture-${state}`);
+        const operation = new GitRevisionSource(
+          {
+            repository: fixture.directory,
+            base: fixture.head,
+            target: { kind: 'worktree', mode, untracked: false },
+            outputDirectory,
+          },
+          fixture.environment,
+        )
+          .capture(AbortSignal.timeout(30_000))
+          .then(async (captured) => {
+            await captured.dispose();
+            return captured;
+          });
+        await expect(operation).rejects.toThrow(
+          state === 'unmerged' ? 'unmerged or unsupported Git index/tree' : 'intent-to-add and sparse indexes',
+        );
+        await expect(lstat(outputDirectory)).rejects.toMatchObject({ code: 'ENOENT' });
+        expect(await readFile(join(fixture.directory, '.git/index'))).toEqual(index);
+        expect(fixture.git('rev-parse', 'HEAD')).toBe(fixture.head);
+        expect(await readFile(join(fixture.directory, 'example.ts'), 'utf8')).toBe('export const value = 2;\n');
+      }
+    },
+  );
+
+  it('ignores ambient Git configuration, repository selectors and execution settings', async () => {
+    const fixture = await repository();
+    const invalidConfig = join(fixture.root, 'invalid.gitconfig');
+    await writeFile(invalidConfig, 'not a valid Git configuration\n');
+    const absent = join(fixture.root, 'absent');
+    const index = await readFile(join(fixture.directory, '.git/index'));
+    const captured = await new GitRevisionSource(
+      {
+        repository: fixture.directory,
+        base: fixture.base,
+        target: { kind: 'revision', head: fixture.head, comparison: 'direct' },
+        outputDirectory: join(fixture.root, 'capture'),
+      },
+      {
+        ...fixture.environment,
+        GIT_CONFIG_GLOBAL: invalidConfig,
+        GIT_CONFIG_SYSTEM: invalidConfig,
+        GIT_CONFIG_COUNT: '1',
+        GIT_CONFIG_KEY_0: 'core.repositoryformatversion',
+        GIT_CONFIG_VALUE_0: 'invalid',
+        GIT_DIR: absent,
+        GIT_COMMON_DIR: absent,
+        GIT_WORK_TREE: absent,
+        GIT_INDEX_FILE: absent,
+        GIT_OBJECT_DIRECTORY: absent,
+        GIT_ALTERNATE_OBJECT_DIRECTORIES: absent,
+        GIT_EXEC_PATH: absent,
+        GIT_EXTERNAL_DIFF: absent,
+        GIT_SSH_COMMAND: absent,
+      },
+    ).capture(AbortSignal.timeout(30_000));
+    try {
+      expect(captured.contextSnapshot).toMatchObject({ base: fixture.base, head: fixture.head });
+      expect(await readFile(join(captured.sourceDirectory, 'example.ts'), 'utf8')).toBe('export const value = 2;\n');
+      expect(await readFile(join(fixture.directory, '.git/index'))).toEqual(index);
+      expect(fixture.git('status', '--porcelain')).toBe('');
+      await expect(lstat(absent)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await captured.dispose();
+    }
+  });
+
   it('keeps gitlink base entries inert without treating them as missing blob failures', async () => {
     const fixture = await repository();
     fixture.git('update-index', '--add', '--cacheinfo', '160000', fixture.head, 'submodule');

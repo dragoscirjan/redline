@@ -248,6 +248,122 @@ describe('package distribution', () => {
     );
   });
 
+  it.each(['node', 'bun'] as const)(
+    'captures all Git selections with the offline-installed package under %s',
+    async (runtime) => {
+      const repository = join(root, `capture-repository-${runtime}`);
+      await mkdir(repository);
+      const gitEnvironment = {
+        ...env,
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+        GIT_AUTHOR_NAME: 'Test',
+        GIT_AUTHOR_EMAIL: 'test@localhost',
+        GIT_COMMITTER_NAME: 'Test',
+        GIT_COMMITTER_EMAIL: 'test@localhost',
+        GIT_AUTHOR_DATE: '2000-01-01T00:00:00Z',
+        GIT_COMMITTER_DATE: '2000-01-01T00:00:00Z',
+      };
+      const git = (...args: string[]): string =>
+        execaSync(
+          'git',
+          [
+            '-C',
+            repository,
+            '-c',
+            'core.hooksPath=/dev/null',
+            '-c',
+            'core.fsmonitor=false',
+            '-c',
+            'commit.gpgsign=false',
+            ...args,
+          ],
+          { env: gitEnvironment, extendEnv: false, maxBuffer: 1024 * 1024 },
+        ).stdout;
+      git('init', '--quiet', '--template=');
+      await writeFile(join(repository, 'example.ts'), 'base\n');
+      git('add', '.');
+      git('commit', '--quiet', '-m', 'base');
+      const base = git('rev-parse', 'HEAD');
+      await writeFile(join(repository, 'example.ts'), 'committed\n');
+      git('add', '.');
+      git('commit', '--quiet', '-m', 'head');
+      const head = git('rev-parse', 'HEAD');
+      await writeFile(join(repository, 'example.ts'), 'staged\n');
+      git('add', '.');
+      await writeFile(join(repository, 'example.ts'), 'working\n');
+      const index = readFileSync(join(repository, '.git/index'));
+      const status = git('status', '--porcelain');
+      const source = runtime === 'node' ? 'dist/revision-source/git.js' : 'src/revision-source/git.ts';
+      const script = `
+      import { readFileSync, existsSync } from 'node:fs';
+      import { join } from 'node:path';
+      import { GitRevisionSource } from ${JSON.stringify('./node_modules/@dragoscirjan/redline/' + source)};
+      const results = [];
+      for (const selection of ['revision', 'staged', 'unstaged', 'all']) {
+        const outputDirectory = join(${JSON.stringify(root)}, 'capture-' + ${JSON.stringify(runtime)} + '-' + selection);
+        const captured = await new GitRevisionSource({
+          repository: ${JSON.stringify(repository)},
+          base: selection === 'revision' ? ${JSON.stringify(base)} : ${JSON.stringify(head)},
+          target: selection === 'revision' ? { kind: 'revision', head: ${JSON.stringify(head)}, comparison: 'direct' }
+            : { kind: 'worktree', mode: selection, untracked: false },
+          outputDirectory,
+        }, process.env).capture(AbortSignal.timeout(30_000));
+        try {
+          const manifest = JSON.parse(readFileSync(join(captured.reviewDirectory, 'manifest.json'), 'utf8'));
+          const metadata = JSON.parse(readFileSync(join(outputDirectory, 'capture.json'), 'utf8'));
+          results.push({
+            selection,
+            source: readFileSync(join(captured.sourceDirectory, 'example.ts'), 'utf8'),
+            baseSource: readFileSync(join(captured.reviewDirectory, manifest.files[0].baseFile), 'utf8'),
+            manifest: { base: manifest.base, head: manifest.head },
+            metadata: { base: metadata.base, head: metadata.head },
+            snapshot: { base: captured.contextSnapshot.base, head: captured.contextSnapshot.head },
+            revisions: readFileSync(join(captured.reviewDirectory, 'revisions.txt'), 'utf8'),
+          });
+        } finally {
+          await captured.dispose();
+        }
+        if (!existsSync(join(captured.reviewDirectory, 'manifest.json'))) throw new Error('dispose removed capture artifacts');
+      }
+      console.log(JSON.stringify(results));
+    `;
+      const result = execaSync(runtime, ['--input-type=module', '-e', script], {
+        cwd: installed,
+        env,
+        extendEnv: false,
+        maxBuffer: 1024 * 1024,
+        timeout: 60_000,
+      });
+      interface CaptureResult {
+        readonly selection: string;
+        readonly source: string;
+        readonly baseSource: string;
+        readonly manifest: { readonly base: string; readonly head: string };
+        readonly metadata: { readonly base: string; readonly head: string };
+        readonly snapshot: { readonly base: string; readonly head: string };
+        readonly revisions: string;
+      }
+      const results: readonly CaptureResult[] = JSON.parse(result.stdout);
+      expect(results).toMatchObject([
+        { selection: 'revision', source: 'committed\n', baseSource: 'base\n', manifest: { base, head } },
+        { selection: 'staged', source: 'staged\n', baseSource: 'committed\n' },
+        { selection: 'unstaged', source: 'working\n', baseSource: 'staged\n' },
+        { selection: 'all', source: 'working\n', baseSource: 'committed\n' },
+      ]);
+      for (const captured of results) {
+        expect(captured.metadata).toEqual(captured.manifest);
+        expect(captured.snapshot).toEqual(captured.manifest);
+        expect(captured.revisions).toBe(`base=${captured.manifest.base}\nhead=${captured.manifest.head}\n`);
+      }
+      expect(readFileSync(join(repository, '.git/index'))).toEqual(index);
+      expect(readFileSync(join(repository, 'example.ts'), 'utf8')).toBe('working\n');
+      expect(git('rev-parse', 'HEAD')).toBe(head);
+      expect(git('status', '--porcelain')).toBe(status);
+    },
+    60_000,
+  );
+
   it('ships each approved architecture module for both runtime paths', () => {
     const paths = archive.files.map((entry) => entry.path);
     expect(paths).toEqual(

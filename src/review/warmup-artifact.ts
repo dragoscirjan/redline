@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { link, lstat, open, realpath, unlink, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CapturedRevision } from '../revision-source/types.ts';
 import { parseWarmupReport, type WarmupReport } from './warmup-report.ts';
 
 function within(root: string, path: string): boolean {
   const child = relative(root, path);
-  return child === '' || (!child.startsWith('..') && !isAbsolute(child));
+  return child === '' || (child !== '..' && !child.startsWith(`..${sep}`) && !isAbsolute(child));
 }
 function identity(report: WarmupReport, capture: CapturedRevision): void {
   const expected = capture.contextSnapshot;
@@ -65,9 +65,14 @@ export async function readWarmupReport(capture: CapturedRevision): Promise<Warmu
     const stat = await handle.stat();
     if (!stat.isFile() || stat.size > 131072) throw new Error('Invalid warmup artifact size');
     const buffer = Buffer.alloc(131073);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    if (bytesRead > 131072) throw new Error('Invalid warmup artifact size');
-    const report = parseWarmupReport(JSON.parse(buffer.subarray(0, bytesRead).toString('utf8')));
+    let bytes = 0;
+    while (bytes < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, bytes, buffer.length - bytes, bytes);
+      if (bytesRead === 0) break;
+      bytes += bytesRead;
+    }
+    if (bytes > 131072) throw new Error('Invalid warmup artifact size');
+    const report = parseWarmupReport(JSON.parse(buffer.subarray(0, bytes).toString('utf8')));
     identity(report, capture);
     return report;
   } finally {

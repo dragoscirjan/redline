@@ -134,6 +134,8 @@ export function parseWarmupReport(value: unknown): WarmupReport {
     index.indexOrReuse,
     index.query,
   ];
+  const attempted = (operation: OperationObservation): boolean =>
+    operation.status !== 'not-called' && operation.status !== 'not-configured';
   if (
     observations.some((item) =>
       item.status === 'not-configured'
@@ -144,8 +146,8 @@ export function parseWarmupReport(value: unknown): WarmupReport {
       (component) => !component.discovered && component.probe.status === 'success',
     ) ||
     (index.indexOrReuse.status === 'success' && index.action === null) ||
-    (index.query.status === 'success' && index.indexOrReuse.status !== 'success') ||
-    (index.indexOrReuse.status === 'success' && index.probe.status !== 'success') ||
+    (attempted(index.query) && index.indexOrReuse.status !== 'success') ||
+    (attempted(index.indexOrReuse) && index.probe.status !== 'success') ||
     index.ready !== ready ||
     report.gate !== warmupGate(report) ||
     (report.model.status === 'valid') !== (report.model.claims !== null) ||

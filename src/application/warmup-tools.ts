@@ -6,6 +6,7 @@ import type { ReviewToolResult, ToolDispatcher } from '../mcp/tools.ts';
 import { parseModelBinding } from '../model-runtime/contracts.ts';
 import type { ConversationTool } from '../model-runtime/types.ts';
 import { WARMUP_COMPONENTS, type OperationObservation, type WarmupReport } from '../review/warmup-report.ts';
+import { BudgetFailure } from './budget.ts';
 import type { WarmupContext, WarmupOperation, WarmupRequest } from './warmup.ts';
 
 export function snapshotWarmupRequest(value: unknown): WarmupRequest {
@@ -41,7 +42,7 @@ export function snapshotWarmupRequest(value: unknown): WarmupRequest {
     keys(indexing, ['mode', 'provider', 'required', 'probe', 'indexOrReuse', 'query']);
     if (
       indexing.mode !== 'selected' ||
-      !['cgc', 'gitnexus'].includes(String(indexing.provider)) ||
+      (indexing.provider !== 'cgc' && indexing.provider !== 'gitnexus') ||
       typeof indexing.required !== 'boolean'
     )
       throw new Error('Invalid indexing selection');
@@ -117,6 +118,11 @@ export function prepareWarmupTools(
     )
       add('index_query', selected.query, indexing.query, indexing.indexOrReuse, 'query');
   }
+  const observationError = (): ReviewToolResult => ({
+    status: 'tool-error',
+    content: [{ type: 'text', text: 'Warmup observation or prerequisite did not succeed.' }],
+    redacted: false,
+  });
   const tools: ToolDispatcher = {
     call: (call, toolContext) =>
       Effect.gen(function* () {
@@ -127,97 +133,99 @@ export function prepareWarmupTools(
           selected.operation.call.kind !== 'mcp' ||
           call.connectionId !== selected.operation.call.connectionId ||
           Object.keys(record(call.arguments)).length !== 0 ||
-          selected.observation.status !== 'not-called' ||
-          (selected.requires !== undefined && selected.requires.status !== 'success')
+          selected.observation.status !== 'not-called'
         )
           return yield* Effect.fail(new Error('Warmup operation denied'));
+        if (selected.requires !== undefined && selected.requires.status !== 'success') return observationError();
         const started = performance.now();
         selected.observation.status = 'failed';
-        return yield* context.tools.call(selected.operation.call, toolContext).pipe(
-          Effect.flatMap((result) =>
-            Effect.try({
-              try: (): ReviewToolResult => {
-                selected.observation.status = result.status;
-                if (result.status !== 'success') return result;
-                jsonBytes(result.structuredContent, 65536);
-                if (!selected.validate(result.structuredContent)) throw new Error('Invalid warmup observation');
-                if (selected.indexStage !== undefined) {
-                  const data = record(result.structuredContent);
-                  const snapshot = toolContext.capture.contextSnapshot;
-                  if (
-                    snapshot === undefined ||
-                    data.repository !== snapshot.repository ||
-                    data.head !== snapshot.head ||
-                    data.sourceDirectory !== toolContext.capture.sourceDirectory
-                  )
-                    throw new Error('Warmup identity mismatch');
-                  if (selected.indexStage === 'prepare') {
-                    if (data.action !== 'index' && data.action !== 'reuse') throw new Error('Missing index operation');
-                    metadata.action = data.action;
-                  } else {
-                    if (
-                      data.action !== 'query' ||
-                      !Array.isArray(data.matches) ||
-                      data.matches.length === 0 ||
-                      data.matches.some((path: unknown) => typeof path !== 'string')
-                    )
-                      throw new Error('Missing query evidence');
-                  }
-                  if (
-                    data.persistence !== undefined &&
-                    !['shared', 'session-only', 'unknown'].includes(String(data.persistence))
-                  )
-                    throw new Error('Invalid persistence observation');
-                  if (
-                    data.databasePath !== undefined &&
-                    data.databasePath !== null &&
-                    typeof data.databasePath !== 'string'
-                  )
-                    throw new Error('Invalid database path observation');
-                  metadata.persistence =
-                    data.persistence === 'shared' || data.persistence === 'session-only' ? data.persistence : 'unknown';
-                  metadata.databasePath = typeof data.databasePath === 'string' ? data.databasePath : null;
-                }
-                return result;
-              },
-              catch: () => {
-                selected.observation.status = 'invalid';
-                return new Error('Invalid warmup observation');
-              },
-            }),
-          ),
-          Effect.flatMap((result) => {
-            if (selected.indexStage !== 'query' || result.status !== 'success') return Effect.succeed(result);
-            return Effect.gen(function* () {
-              // The result contract above established a non-empty array of paths.
-              const paths = record(result.structuredContent).matches as string[];
-              const witness = {
-                kind: 'capture' as const,
-                name: 'read_file' as const,
-                arguments: { path: paths[0], startLine: 1, endLine: 1 },
-              };
-              const reservation = yield* context.budget.reserve({
-                kind: 'tool',
-                outputTokens: 0,
-                requestBytes: Buffer.byteLength(JSON.stringify(witness)),
-                conversationBytes: 0,
-              });
-              yield* context.tools.call(witness, toolContext).pipe(
-                Effect.onExit((exit) =>
-                  context.budget.record({
-                    reservation,
-                    responseBytes: Exit.isSuccess(exit) ? Buffer.byteLength(JSON.stringify(exit.value)) : 0,
-                  }),
-                ),
-              );
-              return result;
-            }).pipe(
-              Effect.mapError(() => {
+        const execute = Effect.gen(function* () {
+          const result = yield* context.tools.call(selected.operation.call, toolContext);
+          if (result.status !== 'success') {
+            selected.observation.status = 'tool-error';
+            return result;
+          }
+          const changes: Partial<typeof metadata> = {};
+          yield* Effect.try({
+            try: () => {
+              jsonBytes(result.structuredContent, 65536);
+              if (!selected.validate(result.structuredContent)) throw new Error('Invalid warmup observation');
+              if (selected.indexStage === undefined) return;
+              const data = record(result.structuredContent);
+              const snapshot = toolContext.capture.contextSnapshot;
+              if (
+                snapshot === undefined ||
+                data.repository !== snapshot.repository ||
+                data.head !== snapshot.head ||
+                data.sourceDirectory !== toolContext.capture.sourceDirectory
+              )
+                throw new Error('Warmup identity mismatch');
+              if (selected.indexStage === 'prepare') {
+                if (data.action !== 'index' && data.action !== 'reuse') throw new Error('Missing index operation');
+                changes.action = data.action;
+              } else if (
+                data.action !== 'query' ||
+                !Array.isArray(data.matches) ||
+                data.matches.length === 0 ||
+                data.matches.some((path: unknown) => typeof path !== 'string')
+              )
+                throw new Error('Missing query evidence');
+              if (data.persistence !== undefined) {
+                if (
+                  data.persistence !== 'shared' &&
+                  data.persistence !== 'session-only' &&
+                  data.persistence !== 'unknown'
+                )
+                  throw new Error('Invalid persistence observation');
+                changes.persistence = data.persistence;
+              }
+              if (data.databasePath !== undefined) {
+                if (data.databasePath !== null && typeof data.databasePath !== 'string')
+                  throw new Error('Invalid database path observation');
+                changes.databasePath = data.databasePath;
+              }
+            },
+            catch: () => {
+              selected.observation.status = 'invalid';
+              return new Error('Invalid warmup observation');
+            },
+          });
+          if (selected.indexStage === 'query') {
+            // The result contract established a non-empty array of paths.
+            const paths = record(result.structuredContent).matches as string[];
+            const witness = {
+              kind: 'capture' as const,
+              name: 'read_file' as const,
+              arguments: { path: paths[0], startLine: 1, endLine: 1 },
+            };
+            const reservation = yield* context.budget.reserve({
+              kind: 'tool',
+              outputTokens: 0,
+              requestBytes: Buffer.byteLength(JSON.stringify(witness)),
+              conversationBytes: 0,
+            });
+            yield* context.tools.call(witness, toolContext).pipe(
+              Effect.onExit((exit) =>
+                context.budget.record({
+                  reservation,
+                  responseBytes: Exit.isSuccess(exit) ? Buffer.byteLength(JSON.stringify(exit.value)) : 0,
+                }),
+              ),
+              Effect.mapError((error) => {
+                if (error instanceof BudgetFailure) return error;
                 selected.observation.status = 'invalid';
                 return new Error('Invalid captured query evidence');
               }),
             );
-          }),
+          }
+          Object.assign(metadata, changes);
+          selected.observation.status = 'success';
+          return result;
+        });
+        return yield* execute.pipe(
+          Effect.catch((error) =>
+            error instanceof BudgetFailure ? Effect.fail(error) : Effect.succeed(observationError()),
+          ),
           Effect.ensuring(
             Effect.sync(() => {
               selected.observation.durationMs = performance.now() - started;

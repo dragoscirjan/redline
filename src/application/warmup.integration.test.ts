@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Effect } from 'effect';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { parseWarmupReport } from '../review/warmup-report.ts';
 import { claims, warmupFixture } from './warmup.fixture.ts';
 
@@ -94,14 +94,28 @@ it('redacts extracted bearer values when trusted configuration supplies an autho
   expect(await readFile(join(fixture.reviewDirectory, 'warmup.json'), 'utf8')).not.toContain(secret);
 });
 
-it('persists invalid model output as a blocked diagnostic without keeping raw output', async () => {
-  const fixture = await warmupFixture({ disabled: true, candidate: { ready: true, raw: 'untrusted' } });
-  cleanup.push(fixture.close);
-  expect(await Effect.runPromise(fixture.run())).toMatchObject({
-    gate: 'blocked',
-    model: { status: 'invalid', claims: null },
-  });
-});
+it.each([null, { ready: true, raw: 'untrusted' }])(
+  'persists invalid model output %j without keeping raw output',
+  async (candidate) => {
+    const fixture = await warmupFixture({ disabled: true, candidate });
+    cleanup.push(fixture.close);
+    expect(await Effect.runPromise(fixture.run())).toMatchObject({
+      gate: 'blocked',
+      model: { status: 'invalid', claims: null },
+    });
+  },
+);
+
+it.each([['gitnexus'], ['cgc'], null, 1, {}])(
+  'rejects non-string provider %j before diagnostic work',
+  async (provider) => {
+    const fixture = await warmupFixture();
+    cleanup.push(fixture.close);
+    Object.assign(fixture.request.indexing, { provider });
+    await expect(Effect.runPromise(fixture.run())).rejects.toThrow('Invalid warmup request');
+    expect(await Effect.runPromise(fixture.budget.snapshot())).toMatchObject({ modelCalls: 0, toolCalls: 0 });
+  },
+);
 
 it('warns about optional failed component probes without reporting them as ready', async () => {
   const fixture = await warmupFixture({ disabled: true, calls: ['probe_context_mode'], toolError: true });
@@ -116,10 +130,30 @@ it('warns about optional failed component probes without reporting them as ready
 });
 
 it('bounds discovery by the same absolute run deadline as model and tool work', async () => {
-  const fixture = await warmupFixture({ hangDiscovery: true, budgetTimeoutMs: 300 });
+  const fixture = await warmupFixture({ hangDiscovery: true, budgetTimeoutMs: 10000 });
   cleanup.push(fixture.close);
-  await expect(Effect.runPromise(fixture.run())).rejects.toThrow('Budget deadline');
-}, 1500);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const controller = new AbortController();
+  const run = Effect.runPromise(fixture.run(), { signal: controller.signal });
+  const settled = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  try {
+    await Promise.race([
+      fixture.discoveryStarted,
+      run.then(() => {
+        throw new Error('Warmup completed before discovery');
+      }),
+    ]);
+    await vi.advanceTimersByTimeAsync(10000);
+    await expect(run).rejects.toThrow('Budget deadline');
+  } finally {
+    controller.abort();
+    await settled;
+    vi.useRealTimers();
+  }
+});
 
 it('rejects query readiness when its supporting file is absent from captured source', async () => {
   const fixture = await warmupFixture({
@@ -132,6 +166,119 @@ it('rejects query readiness when its supporting file is absent from captured sou
     gate: 'blocked',
     indexing: { ready: false, query: { status: 'invalid' } },
   });
+});
+
+it.each([false, true])('preserves validated metadata after invalid query evidence, required=%s', async (required) => {
+  const fixture = await warmupFixture({
+    required,
+    calls: ['index_probe', 'index_prepare', 'index_query'],
+    results: {
+      index: { persistence: 'shared', databasePath: '/trusted/prepared' },
+      query: { matches: ['not-captured.ts'], persistence: 'session-only', databasePath: '/unverified/query' },
+    },
+  });
+  cleanup.push(fixture.close);
+  expect(await Effect.runPromise(fixture.run())).toMatchObject({
+    gate: required ? 'blocked' : 'ready',
+    model: { status: 'valid' },
+    indexing: {
+      ready: false,
+      action: 'index',
+      persistence: 'shared',
+      databasePath: '/trusted/prepared',
+      query: { status: 'invalid' },
+    },
+  });
+});
+
+it.each([['shared'], null, 1, {}])(
+  'rejects non-string persistence %j without publishing prepare metadata',
+  async (persistence) => {
+    const fixture = await warmupFixture({
+      required: true,
+      calls: ['index_probe', 'index_prepare'],
+      results: { index: { action: 'reuse', persistence, databasePath: '/unvalidated' } },
+    });
+    cleanup.push(fixture.close);
+    expect(await Effect.runPromise(fixture.run())).toMatchObject({
+      gate: 'blocked',
+      model: { status: 'valid' },
+      indexing: {
+        ready: false,
+        action: null,
+        persistence: 'unknown',
+        databasePath: null,
+        indexOrReuse: { status: 'invalid' },
+        query: { status: 'not-called' },
+      },
+    });
+  },
+);
+
+it('retains known preparation metadata when a valid query omits those fields', async () => {
+  const fixture = await warmupFixture({
+    calls: ['index_probe', 'index_prepare', 'index_query'],
+    results: {
+      index: { persistence: 'shared', databasePath: '/trusted/prepared' },
+      query: { persistence: undefined, databasePath: undefined },
+    },
+  });
+  cleanup.push(fixture.close);
+  expect(await Effect.runPromise(fixture.run())).toMatchObject({
+    gate: 'ready',
+    indexing: {
+      ready: true,
+      persistence: 'shared',
+      databasePath: '/trusted/prepared',
+      query: { status: 'success' },
+    },
+  });
+});
+
+it.each([false, true])('keeps dependent stages uncalled after a failed probe, required=%s', async (required) => {
+  const fixture = await warmupFixture({
+    required,
+    toolError: true,
+    calls: ['index_probe', 'index_prepare', 'index_query'],
+  });
+  cleanup.push(fixture.close);
+  expect(await Effect.runPromise(fixture.run())).toMatchObject({
+    gate: required ? 'blocked' : 'ready',
+    model: { status: 'valid' },
+    indexing: {
+      ready: false,
+      probe: { status: 'tool-error' },
+      indexOrReuse: { status: 'not-called' },
+      query: { status: 'not-called' },
+    },
+  });
+});
+
+it('lets the model finish diagnostics after an invalid optional component observation', async () => {
+  const fixture = await warmupFixture({ disabled: true, calls: ['probe_context_mode'] });
+  cleanup.push(fixture.close);
+  const component = fixture.request.components['context-mode'];
+  if (component === undefined) throw new Error('Missing component fixture');
+  Object.assign(component.resultSchema, {
+    properties: { available: { type: 'boolean' } },
+    required: ['available'],
+  });
+  expect(await Effect.runPromise(fixture.run())).toMatchObject({
+    gate: 'ready',
+    model: { status: 'valid' },
+    components: { 'context-mode': { probe: { status: 'invalid' } } },
+  });
+});
+
+it('does not recover a shared-budget failure as an optional observation warning', async () => {
+  const fixture = await warmupFixture({ maxToolCalls: 4, calls: ['index_probe', 'index_prepare', 'index_query'] });
+  cleanup.push(fixture.close);
+  expect(await Effect.runPromise(fixture.run())).toMatchObject({
+    gate: 'blocked',
+    model: { status: 'failed' },
+    indexing: { ready: false, query: { status: 'failed' } },
+  });
+  expect(await Effect.runPromise(fixture.budget.snapshot())).toMatchObject({ modelCalls: 3, toolCalls: 4 });
 });
 
 it('rejects unknown trusted request settings rather than silently accepting them', async () => {
@@ -152,6 +299,19 @@ it('records a safe failure code when a model response exposes its selected crede
   });
   expect(await readFile(join(fixture.reviewDirectory, 'warmup.json'), 'utf8')).not.toContain(secret);
 });
+
+it.each(['synthetic-repository', 'b'.repeat(40), 'redline-warmup-'])(
+  'rejects credential overlap with capture identity before diagnostic work, %s',
+  async (toolSecret) => {
+    const fixture = await warmupFixture({ toolSecret });
+    cleanup.push(fixture.close);
+    await expect(Effect.runPromise(fixture.run())).rejects.toThrow(
+      'Warmup capture identity cannot be persisted safely',
+    );
+    expect(await Effect.runPromise(fixture.budget.snapshot())).toMatchObject({ modelCalls: 0, toolCalls: 0 });
+    await expect(readFile(join(fixture.reviewDirectory, 'warmup.json'))).rejects.toThrow('ENOENT');
+  },
+);
 
 it('charges discovery to the same call and byte allowance used by the conversation', async () => {
   const fixture = await warmupFixture({ disabled: true });
@@ -188,6 +348,21 @@ it('leaves persistence explicitly unknown when the selected tool does not report
   });
 });
 
+it('does not discover an unused optional connection when no tool calls are allowed', async () => {
+  const fixture = await warmupFixture({ disabled: true, maxToolCalls: 0 });
+  cleanup.push(fixture.close);
+  fixture.request.components = {};
+  expect(await Effect.runPromise(fixture.run())).toMatchObject({ gate: 'ready', model: { status: 'valid' } });
+  expect((await Effect.runPromise(fixture.budget.snapshot())).toolCalls).toBe(0);
+});
+
+it('still discovers required connections without configured warmup operations', async () => {
+  const fixture = await warmupFixture({ disabled: true, maxToolCalls: 0, mcpRequired: true });
+  cleanup.push(fixture.close);
+  fixture.request.components = {};
+  await expect(Effect.runPromise(fixture.run())).rejects.toThrow('Budget tool-calls');
+});
+
 it('does not expose indexing operations when indexing is disabled', async () => {
   const fixture = await warmupFixture({ disabled: true, calls: ['index_prepare'] });
   cleanup.push(fixture.close);
@@ -222,11 +397,21 @@ it('cancels owned warmup work and never persists a ready report after interrupti
     () => undefined,
     (error: unknown) => error,
   );
-  await fixture.discoveryStarted;
-  controller.abort();
-  expect(await failure).toBeInstanceOf(Error);
-  expect((await Effect.runPromise(fixture.budget.snapshot())).cancelled).toBe(true);
-  await expect(readFile(join(fixture.reviewDirectory, 'warmup.json'))).rejects.toThrow('ENOENT');
+  try {
+    await Promise.race([
+      fixture.discoveryStarted,
+      run.then(() => {
+        throw new Error('Warmup completed before discovery');
+      }),
+    ]);
+    controller.abort();
+    expect(await failure).toBeInstanceOf(Error);
+    expect((await Effect.runPromise(fixture.budget.snapshot())).cancelled).toBe(true);
+    await expect(readFile(join(fixture.reviewDirectory, 'warmup.json'))).rejects.toThrow('ENOENT');
+  } finally {
+    controller.abort();
+    await failure;
+  }
 });
 
 it.each([false, true])('reports missing selected indexing without fallback, required=%s', async (required) => {

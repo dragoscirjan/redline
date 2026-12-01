@@ -92,8 +92,25 @@ export class WarmupService {
       });
       const snapshot = context.toolContext.capture.contextSnapshot;
       if (snapshot === undefined) return yield* Effect.fail(new Error('Warmup requires capture identity'));
+      const identity = { ...snapshot, sourceDirectory: context.toolContext.capture.sourceDirectory };
+      if (JSON.stringify(redaction.redact(identity)) !== JSON.stringify(identity))
+        return yield* Effect.fail(new Error('Warmup capture identity cannot be persisted safely'));
+      const operations = [
+        ...Object.values(request.components),
+        ...(request.indexing.mode === 'selected'
+          ? [request.indexing.probe, request.indexing.indexOrReuse, request.indexing.query]
+          : []),
+      ];
+      const connections = new Set(
+        operations.flatMap((operation) => (operation?.call.kind === 'mcp' ? [operation.call.connectionId] : [])),
+      );
       const catalogs = new Map<string, McpToolCatalog>();
       for (const [id, session] of context.toolContext.sessions) {
+        const required = yield* Effect.try({
+          try: () => context.toolContext.mcp.isRequired(session),
+          catch: () => new Error('Invalid warmup session'),
+        });
+        if (!connections.has(id) && !required) continue;
         const reservation = yield* context.budget.reserve({
           kind: 'tool',
           outputTokens: 0,
@@ -202,7 +219,7 @@ export class WarmupService {
         kind: 'warmup-diagnostics' as const,
         promptId: WARMUP_PROMPT_ID,
         runId: randomUUID(),
-        identity: { ...snapshot, sourceDirectory: context.toolContext.capture.sourceDirectory },
+        identity,
         model,
         components,
         indexing: observedIndex,

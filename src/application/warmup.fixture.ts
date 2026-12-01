@@ -27,12 +27,14 @@ export interface WarmupFixtureOptions {
   disabled?: boolean;
   action?: 'index' | 'reuse';
   result?: Record<string, unknown>;
+  results?: Readonly<Record<string, Record<string, unknown>>>;
   toolError?: boolean;
   secret?: string;
   toolSecret?: string;
   redactionValues?: readonly string[];
   hangDiscovery?: boolean;
   budgetTimeoutMs?: number;
+  maxToolCalls?: number;
   missingTools?: boolean;
   mcpRequired?: boolean;
   missingSession?: boolean;
@@ -74,6 +76,7 @@ export async function warmupFixture(options: WarmupFixtureOptions = {}) {
         databasePath: null,
         matches: ['example.ts'],
         ...options.result,
+        ...options.results?.[call.params.name],
       },
     }));
     response.once('close', () => void sdk.close());
@@ -93,7 +96,7 @@ export async function warmupFixture(options: WarmupFixtureOptions = {}) {
     response.end(
       JSON.stringify(
         name === undefined
-          ? chatReply(JSON.stringify(options.candidate ?? claims))
+          ? chatReply(JSON.stringify(options.candidate === undefined ? claims : options.candidate))
           : {
               ...chatReply(),
               choices: [
@@ -148,7 +151,7 @@ export async function warmupFixture(options: WarmupFixtureOptions = {}) {
   const budget = new RunBudget({
     timeoutMs: options.budgetTimeoutMs ?? 15000,
     maxModelCalls: 15,
-    maxToolCalls: 15,
+    maxToolCalls: options.maxToolCalls ?? 15,
     maxOutputTokens: 7500,
     maxRequestBytes: 3000000,
     maxResponseBytes: 3000000,

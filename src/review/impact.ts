@@ -33,23 +33,32 @@ export function validateImpact(
   context: AuthoritativeReviewContext,
   indexerReady: boolean,
   indexQueryObserved: boolean,
+  indexerSelected = false,
 ): FileImpactAnalysis {
   for (const caller of impact.callers) {
     if (caller.revision !== context.head) throw new Error('Impact caller must cite captured head');
     validateSourceEvidence(caller, context);
   }
   const missingQuery = indexerReady && !indexQueryObserved && impact.status === 'checked';
+  const unavailable = indexerSelected && !indexerReady && impact.status === 'checked';
   return {
     ...impact,
     indexQueryObserved,
-    ...(missingQuery
+    ...(unavailable
       ? {
           status: 'partial' as const,
-          summary:
-            'The selected indexer query was not observed in this file conversation; indexed impact checking is incomplete.',
+          summary: 'The selected indexer was unavailable; this file used captured-source analysis only.',
           limitation:
-            'No successful selected-indexer query was observed. Caller citations do not prove complete caller coverage.',
+            'The selected indexer was unavailable. Captured-source analysis does not establish indexed caller coverage.',
         }
-      : {}),
+      : missingQuery
+        ? {
+            status: 'partial' as const,
+            summary:
+              'The selected indexer query was not observed in this file conversation; indexed impact checking is incomplete.',
+            limitation:
+              'No successful selected-indexer query was observed. Caller citations do not prove complete caller coverage.',
+          }
+        : {}),
   };
 }

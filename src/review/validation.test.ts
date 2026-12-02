@@ -147,6 +147,20 @@ describe('authoritative finding validation', () => {
     ).toThrow('hunk');
   });
 
+  it.each(['different-path', 'same-type', 'third-block'] as const)('rejects invalid %s type-change blocks', (kind) => {
+    const deleted =
+      'diff --git a/run.ts b/run.ts\ndeleted file mode 120000\n--- a/run.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-target.ts\n';
+    const header = kind === 'different-path' ? 'diff --git a/other.ts b/other.ts' : 'diff --git a/run.ts b/run.ts';
+    const mode = kind === 'same-type' ? '120000' : '100644';
+    const added = `${header}\nnew file mode ${mode}\n--- /dev/null\n+++ b/run.ts\n@@ -0,0 +1,4 @@\n+function run() {\n+  const request = pending;\n+return retry(request);\n+}\n`;
+    expect(() =>
+      new FileReviewValidator().validateFinding(finding(), {
+        ...context,
+        diff: deleted + added + (kind === 'third-block' ? added : ''),
+      }),
+    ).toThrow('hunk');
+  });
+
   it('accepts a changed trigger only when its captured source also agrees', () => {
     const validated = new FileReviewValidator().validateFinding(finding(), context);
     expect(validated).toMatchObject({ ...finding(), id: expect.stringMatching(/^f-[0-9a-f]{24}$/u) });

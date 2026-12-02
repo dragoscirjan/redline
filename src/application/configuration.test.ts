@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Effect } from 'effect';
@@ -69,6 +69,74 @@ describe('trusted local configuration', () => {
       await expect(Effect.runPromise(loadConfiguration({ path: inside, repository, environment: {} }))).rejects.toThrow(
         'configuration',
       );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['directory', 'file'] as const)('loads external configuration through a symlinked %s', async (kind) => {
+    const root = await mkdtemp(join(tmpdir(), 'redline-config-alias-'));
+    try {
+      const repository = join(root, 'repository');
+      const settings = join(root, 'settings');
+      await Promise.all([mkdir(repository), mkdir(settings)]);
+      execaSync('git', ['init', '--quiet', '--template=', repository]);
+      const actual = join(settings, 'review.json');
+      await writeFile(actual, JSON.stringify(localConfiguration()));
+      const alias = join(root, 'alias');
+      await symlink(kind === 'directory' ? settings : actual, alias, kind === 'directory' ? 'dir' : 'file');
+      const loaded = await Effect.runPromise(
+        loadConfiguration({
+          path: kind === 'directory' ? join(alias, 'review.json') : alias,
+          repository,
+          environment: { PATH: process.env.PATH, SELECTED_MODEL_KEY: 'synthetic-selected-token' },
+        }),
+      );
+      expect(loaded.selectedCredentials).toEqual({ SELECTED_MODEL_KEY: 'synthetic-selected-token' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('accepts the same stdio configuration when its executable and cwd are outside the repository', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'redline-config-stdio-'));
+    try {
+      const repository = join(root, 'repository');
+      await mkdir(repository);
+      execaSync('git', ['init', '--quiet', '--template=', repository]);
+      const path = join(root, 'review.json');
+      await writeFile(
+        path,
+        JSON.stringify({
+          ...localConfiguration(),
+          mcp: [
+            {
+              id: 'tool',
+              required: true,
+              tools: [],
+              transport: {
+                kind: 'stdio',
+                executable: process.execPath,
+                args: [],
+                cwd: root,
+                environment: {},
+                credentials: {},
+              },
+            },
+          ],
+        }),
+      );
+      const loaded = await Effect.runPromise(
+        loadConfiguration({
+          path,
+          repository,
+          environment: { PATH: process.env.PATH, SELECTED_MODEL_KEY: 'synthetic-selected-token' },
+        }),
+      );
+      expect(loaded.mcp).toMatchObject([
+        { id: 'tool', transport: { kind: 'stdio', executable: process.execPath, cwd: root } },
+      ]);
+      expect(loaded.selectedCredentials).toEqual({ SELECTED_MODEL_KEY: 'synthetic-selected-token' });
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -148,6 +216,53 @@ describe('trusted local configuration', () => {
         'Invalid trusted review configuration',
       );
       expect(credentialReads).toBe(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects credentialed remote HTTP before reading selected credential values', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'redline-config-tls-'));
+    try {
+      const repository = join(root, 'repository');
+      await mkdir(repository);
+      execaSync('git', ['init', '--quiet', '--template=', repository]);
+      const path = join(root, 'review.json');
+      await writeFile(
+        path,
+        JSON.stringify({
+          ...localConfiguration(),
+          mcp: [
+            {
+              id: 'remote',
+              required: true,
+              tools: [],
+              transport: {
+                kind: 'http',
+                url: 'http://192.168.1.2/mcp',
+                headers: {},
+                credentials: { Authorization: 'TOOL_KEY' },
+              },
+            },
+          ],
+        }),
+      );
+      let reads = 0;
+      const environment = {
+        PATH: process.env.PATH,
+        get SELECTED_MODEL_KEY(): string {
+          reads++;
+          return 'synthetic-selected-token';
+        },
+        get TOOL_KEY(): string {
+          reads++;
+          return 'synthetic-tool-token';
+        },
+      };
+      await expect(Effect.runPromise(loadConfiguration({ path, repository, environment }))).rejects.toThrow(
+        'Invalid trusted review configuration',
+      );
+      expect(reads).toBe(0);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -144,6 +144,12 @@ export function configuration(value: unknown, profile: ExecutionProfile): McpSer
       throw new McpFailure('invalid-destination');
     const headers = stringMap(input.headers);
     const credentials = stringMap(input.credentials);
+    const loopback =
+      url.hostname === 'localhost' ||
+      url.hostname === '[::1]' ||
+      /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/u.test(url.hostname);
+    if (url.protocol === 'http:' && Object.keys(credentials).length > 0 && !loopback)
+      throw new McpFailure('invalid-destination');
     const names = new Set<string>();
     for (const [key, value] of [...Object.entries(headers), ...Object.entries(credentials)]) {
       const lower = key.toLowerCase();

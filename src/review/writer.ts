@@ -102,8 +102,20 @@ export class ReviewWriter {
       try: async (signal) => {
         const allowance = new ToolAllowance();
         allowance.register(redaction.secrets);
-        const plain = JSON.parse(JSON.stringify(value));
-        const document = parseReviewDocument(allowance.redact(plain));
+        const plain = parseReviewDocument(JSON.parse(JSON.stringify(value)));
+        const safeSuggestion = (finding: { readonly suggestion?: string | undefined }) => {
+          if (finding.suggestion === undefined || allowance.redact(finding.suggestion) === finding.suggestion)
+            return finding;
+          // A redacted diff cannot faithfully replace the authoritative raw source span.
+          return Object.fromEntries(Object.entries(finding).filter(([key]) => key !== 'suggestion'));
+        };
+        const document = parseReviewDocument(
+          allowance.redact({
+            ...plain,
+            records: plain.records.map((record) => ({ ...record, findings: record.findings.map(safeSuggestion) })),
+            findings: plain.findings.map(safeSuggestion),
+          }),
+        );
         const output = resolve(destination.outputDirectory),
           capture = destination.capture;
         if (

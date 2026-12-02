@@ -270,6 +270,11 @@ export function parseReviewDocument(value: unknown): ReviewDocument {
     }) => validatePublishedCandidates(triggerFileId, [finding]),
   );
   if (
+    document.records.some((record) => record.outcome === 'omitted') &&
+    (document.coverage.complete || document.coverage.files.status === 'completed')
+  )
+    throw new Error('Omitted required files cannot claim complete coverage');
+  if (
     document.coverage.complete !== (document.status === 'completed') ||
     document.records.filter((record) => record.outcome !== 'omitted').length !== document.coverage.reviewedFiles ||
     document.records.filter((record) => record.outcome === 'omitted').length !== document.coverage.omittedFiles ||

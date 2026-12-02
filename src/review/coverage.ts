@@ -93,10 +93,8 @@ export function reviewCoverage(
       facet('unavailable', false, 'Model-led source analysis is not an independently attested traversal inventory.'),
     ],
     relationships: {
-      sourceConfirmed: records.reduce(
-        (n, record) => n + record.findings.reduce((n, finding) => n + finding.supportingEvidence.length, 0),
-        0,
-      ),
+      // Valid source citations do not attest the relationships claimed between them.
+      sourceConfirmed: 0,
       providerDerived: 0,
       providerDisagreement: [],
       unresolvedSymbols: [],

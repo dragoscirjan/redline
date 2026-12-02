@@ -288,6 +288,7 @@ export async function loadReviewBundle(capture: CapturedRevision, signal: AbortS
   }
   let sourceBytes = 0,
     entries = 0;
+  const inventory: string[] = [];
   if ((await realpath(sourceRoot)) !== sourceRoot) throw new Error('Unsafe captured source root');
   const hash = (text: string) => createHash('sha256').update(text).digest('hex');
   const visit = async (prefix: string, depth: number): Promise<void> => {
@@ -299,6 +300,7 @@ export async function loadReviewBundle(capture: CapturedRevision, signal: AbortS
       const path = prefix === '' ? entry.name : prefix + '/' + entry.name;
       if (entry.isDirectory()) await visit(path, depth + 1);
       else if (entry.isFile()) {
+        inventory.push(path);
         try {
           const text = await readCapturedText(sourceRoot, path, 128 * 1024, signal, (bytes) => {
             sourceBytes += bytes;
@@ -313,6 +315,7 @@ export async function loadReviewBundle(capture: CapturedRevision, signal: AbortS
     }
   };
   await visit('', 0);
+  sourceHashes.set(JSON.stringify(['inventory', manifest.head]), hash(JSON.stringify(inventory.sort())));
   let baseBytes = 0;
   for (const file of manifest.files)
     if (file.baseFile !== null) {
@@ -373,11 +376,13 @@ export async function loadAuthoritativeContext(
     if (revision !== bundle.manifest.base && revision !== bundle.manifest.head) return;
     const owner = bundle.manifest.files.find((candidate) => (candidate.oldPath ?? candidate.newPath) === path);
     if (revision === bundle.manifest.base && owner?.baseFile == null) return;
+    const expected = bundle.sourceHashes.get(JSON.stringify([revision, path]));
+    // Unavailable base text was never admitted as evidence; later changes to admitted bytes still fail closed.
+    if (revision === bundle.manifest.base && expected === undefined) return;
     const text =
       revision === bundle.manifest.head
         ? await readCapturedText(bundle.sourceRoot, path, 128 * 1024, signal)
         : await readCapturedText(bundle.root, owner?.baseFile ?? '', 2 * 1024 * 1024, signal);
-    const expected = bundle.sourceHashes.get(JSON.stringify([revision, path]));
     if (expected === undefined || createHash('sha256').update(text).digest('hex') !== expected)
       throw new Error('Captured source changed');
     if (related) {

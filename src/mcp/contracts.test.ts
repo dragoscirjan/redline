@@ -91,9 +91,51 @@ describe('MCP trusted configuration, unit', () => {
       credentials: { TOKEN: 'synthetic-secret' },
     });
   });
-  it('accepts explicit local/private HTTP destinations and selected credentials', () => {
+  it('accepts explicit loopback HTTP destinations and selected credentials', () => {
     expect(configuration(http(), 'docker').transport).toEqual(http().transport);
   });
+  it.each([
+    'http://example.invalid/mcp',
+    'http://192.168.1.2/mcp',
+    'http://10.0.0.2/mcp',
+    'http://[fd00::1]/mcp',
+    'http://localhost.example.invalid/mcp',
+    'http://127.0.0.1.example.invalid/mcp',
+    'http://0.0.0.0/mcp',
+  ])('rejects credentialed non-loopback HTTP before I/O: %s', (url) => {
+    const input = http();
+    expect(() => configuration({ ...input, transport: { ...input.transport, url } }, 'local')).toThrow(
+      'invalid-destination',
+    );
+  });
+  it.each([
+    'http://localhost/mcp',
+    'http://127.0.0.1/mcp',
+    'http://127.12.3.4/mcp',
+    'http://127.1/mcp',
+    'http://[::1]/mcp',
+    'https://example.invalid/mcp',
+    'https://192.168.1.2/mcp',
+  ])('preserves credentialed HTTPS or loopback HTTP: %s', (url) => {
+    const input = http();
+    expect(configuration({ ...input, transport: { ...input.transport, url } }, 'local').transport).toMatchObject({
+      url: new URL(url).href,
+      credentials: input.transport.credentials,
+    });
+  });
+  it('preserves explicitly selected unauthenticated non-loopback HTTP', () => {
+    const input = http();
+    expect(
+      configuration(
+        { ...input, transport: { ...input.transport, url: 'http://example.invalid/mcp', credentials: {} } },
+        'local',
+      ).transport,
+    ).toMatchObject({
+      url: 'http://example.invalid/mcp',
+      credentials: {},
+    });
+  });
+
   it.each(['local', 'docker'] as const)('permits trusted write-capable selections only outside CI: %s', (profile) => {
     const input = stdio();
     input.tools = [{ name: 'write', readOnly: false }];

@@ -127,6 +127,12 @@ export async function callCapturedTool(
     const limit = integer(args.limit, 1000);
     const inventory = await files(capture.sourceDirectory, allowance, signal);
     const head = capture.contextSnapshot?.head;
+    const checkInventory = (value: { paths: string[]; inert: number }): void => {
+      if (capture.sourceHashes === undefined) return;
+      if (value.inert !== 0) throw new McpFailure('capture-changed');
+      check(['inventory', head], JSON.stringify(value.paths));
+    };
+    checkInventory(inventory);
     if (capture.sourceHashes !== undefined)
       inventory.paths = inventory.paths.filter((path) => capture.sourceHashes?.has(JSON.stringify([head, path])));
     const coverage = capture.coverage ?? null;
@@ -182,6 +188,7 @@ export async function callCapturedTool(
         complete: omitted === 0 && !capped && !captureIncomplete,
       };
     }
+    if (capture.sourceHashes !== undefined) checkInventory(await files(capture.sourceDirectory, allowance, signal));
   } else throw new McpFailure('unknown-captured-tool');
   jsonBytes(result, allowance.limits.messageBytes);
   return result;

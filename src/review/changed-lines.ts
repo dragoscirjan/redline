@@ -19,8 +19,27 @@ export function parseChangedLines(diff: string, label: string): ChangedLines {
     lastNewEnd = 0,
     inHunk = false,
     seenHunk = false;
+  let header: string | undefined, deletedMode: string | undefined, addedMode: string | undefined;
+  let blocks = 0,
+    typeChangeStarted = false;
   const invalid = () => new Error(label + ' contains an invalid or truncated hunk');
   for (const raw of diff.split('\n')) {
+    if (raw.startsWith('diff --git ')) {
+      if (inHunk || oldRemaining !== 0 || newRemaining !== 0) throw invalid();
+      if (blocks === 0) header = raw;
+      else if (blocks !== 1 || raw !== header || deletedMode === undefined || !seenHunk) throw invalid();
+      blocks++;
+      continue;
+    }
+    if (!inHunk && raw.startsWith('deleted file mode ')) {
+      if (blocks !== 1) throw invalid();
+      deletedMode = raw.slice('deleted file mode '.length);
+      continue;
+    }
+    if (!inHunk && raw.startsWith('new file mode ') && blocks === 2) {
+      addedMode = raw.slice('new file mode '.length);
+      continue;
+    }
     if (raw.startsWith('@@')) {
       if (oldRemaining !== 0 || newRemaining !== 0) throw invalid();
       const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:.*)$/u.exec(raw);
@@ -29,6 +48,27 @@ export function parseChangedLines(diff: string, label: string): ChangedLines {
       oldRemaining = match[2] === undefined ? 1 : Number(match[2]);
       newLine = Number(match[3]);
       newRemaining = match[4] === undefined ? 1 : Number(match[4]);
+      if (blocks === 2 && !typeChangeStarted) {
+        const mode = /^(?:100644|100755|120000|160000)$/u;
+        if (
+          deletedMode === undefined ||
+          addedMode === undefined ||
+          !mode.test(deletedMode) ||
+          !mode.test(addedMode) ||
+          deletedMode.slice(0, 3) === addedMode.slice(0, 3) ||
+          lastNewEnd !== 0 ||
+          lastOldEnd === 0 ||
+          oldLine !== 0 ||
+          oldRemaining !== 0 ||
+          newLine !== 1 ||
+          newRemaining === 0
+        )
+          throw invalid();
+        // Git emits separate deletion/addition blocks for one path's file-type transition.
+        lastOldEnd = 0;
+        lastNewEnd = 0;
+        typeChangeStarted = true;
+      }
       if (
         ![oldLine, newLine, oldRemaining, newRemaining, oldLine + oldRemaining, newLine + newRemaining].every(
           Number.isSafeInteger,
@@ -75,6 +115,6 @@ export function parseChangedLines(diff: string, label: string): ChangedLines {
     } else throw invalid();
     if (oldRemaining === 0 && newRemaining === 0) inHunk = false;
   }
-  if (oldRemaining !== 0 || newRemaining !== 0) throw invalid();
+  if (oldRemaining !== 0 || newRemaining !== 0 || (blocks === 2 && !typeChangeStarted)) throw invalid();
   return { left, right, contextLeft, contextRight };
 }

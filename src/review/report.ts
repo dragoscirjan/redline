@@ -83,9 +83,9 @@ function enumValue<const T extends readonly string[]>(value: unknown, values: T,
   return value as T[number];
 }
 
-function boundedString(value: unknown, label: string, maximumLength: number): string {
+function boundedString(value: unknown, label: string, maximumLength: number, allowEmpty = false): string {
   if (typeof value !== 'string') throw new Error(`${label} must be a string`);
-  if (value.length === 0 || value.length > maximumLength) throw new Error(`${label} is invalid`);
+  if ((!allowEmpty && value.length === 0) || value.length > maximumLength) throw new Error(`${label} is invalid`);
   if (value.includes('\0')) throw new Error(`${label} contains a NUL byte`);
   return value;
 }
@@ -136,7 +136,7 @@ function parseSourceEvidence(value: unknown, label: string): SourceEvidence {
     revision,
     path: boundedString(value.path, `${label}.path`, 4_096),
     ...range,
-    evidence: boundedString(value.evidence, `${label}.evidence`, 4_096),
+    evidence: boundedString(value.evidence, `${label}.evidence`, 4_096, true),
   };
 }
 
@@ -307,7 +307,7 @@ function parseRichFinding(
     confidence: value.confidence,
     side: enumValue(value.side, SIDES, 'finding.side') as FindingSide,
     ...range,
-    evidence: boundedString(value.evidence, 'finding.evidence', 4_096),
+    evidence: boundedString(value.evidence, 'finding.evidence', 4_096, true),
     supportingEvidence,
     graphReferences,
     impactPath,
@@ -377,7 +377,7 @@ function parseLegacyFinding(value: unknown): ReviewFinding {
     confidence: value.confidence,
     side: enumValue(value.side, SIDES, 'finding.side') as FindingSide,
     ...range,
-    evidence: boundedString(value.evidence, 'finding.evidence', 4_096),
+    evidence: boundedString(value.evidence, 'finding.evidence', 4_096, true),
     supportingEvidence: [],
     graphReferences: [],
     impactPath: {

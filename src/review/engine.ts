@@ -161,7 +161,14 @@ export class ReviewEngine {
       if (authorityDigest(authority) !== authorityDigest(resolved))
         return yield* Effect.fail(new Error('Captured source changed'));
       const impactAnalysis = yield* Effect.try({
-        try: () => validateImpact(impact, resolved, context.indexingReady === true, indexQueryObserved),
+        try: () =>
+          validateImpact(
+            impact,
+            resolved,
+            context.indexingReady === true,
+            indexQueryObserved,
+            indexing.mode === 'selected',
+          ),
         catch: () => new Error('Invalid impact source evidence'),
       });
       const result = yield* Effect.try({

@@ -1,16 +1,40 @@
 import { realpath } from 'node:fs/promises';
-import { dirname, basename, isAbsolute, relative, resolve, sep } from 'node:path';
+import { dirname, basename, isAbsolute, relative, sep } from 'node:path';
 import { Effect } from 'effect';
 import type { McpServerConfiguration } from '../mcp/contracts.ts';
-import { configuration as parseMcpServer } from '../mcp/contracts.ts';
+import { configuration as parseMcpServer, credentialRedactionValues } from '../mcp/contracts.ts';
 import { integer, json, keys, object, parseModelBinding, parseModelRequest, text } from '../model-runtime/contracts.ts';
 import type { ModelBinding, ConversationRequest } from '../model-runtime/types.ts';
+import { REVIEW_DOCUMENT_SCHEMA } from '../review/document.ts';
 import type { FindingScope } from '../review/types.ts';
 import { readCapturedText } from '../revision-source/files.ts';
 import { repositoryRoot } from '../revision-source/process.ts';
 import { RunBudget, type RunLimits } from './budget.ts';
 import { snapshotWarmupRequest } from './warmup-tools.ts';
 import type { WarmupRequest } from './warmup.ts';
+
+function fixedArtifactLiterals(): readonly string[] {
+  const literals = new Set<string>(['[REDACTED]']);
+  const pending: unknown[] = [REVIEW_DOCUMENT_SCHEMA];
+  const visited = new Set<object>();
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (value === null || typeof value !== 'object' || visited.has(value)) continue;
+    visited.add(value);
+    if (Array.isArray(value)) {
+      pending.push(...value);
+      continue;
+    }
+    const schema = value as Record<string, unknown>;
+    if (typeof schema.const === 'string') literals.add(schema.const);
+    if (Array.isArray(schema.enum)) for (const item of schema.enum) if (typeof item === 'string') literals.add(item);
+    if (schema.properties !== null && typeof schema.properties === 'object' && !Array.isArray(schema.properties))
+      for (const key of Object.keys(schema.properties)) literals.add(key);
+    pending.push(...Object.values(schema));
+  }
+  return [...literals];
+}
+const ARTIFACT_LITERALS = fixedArtifactLiterals();
 
 export interface ConfigurationInputs {
   readonly path: string;
@@ -200,8 +224,9 @@ export function loadConfiguration(inputs: ConfigurationInputs): Effect.Effect<Re
         const rel = relative(repository, path);
         return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
       };
-      if (within(await realpath(inputs.path))) throw new Error('Repository configuration denied');
-      const raw = await readCapturedText(dirname(resolve(inputs.path)), basename(inputs.path), 1048576, signal);
+      const path = await realpath(inputs.path);
+      if (within(path)) throw new Error('Repository configuration denied');
+      const raw = await readCapturedText(dirname(path), basename(path), 1048576, signal);
       const parsed = parseConfiguration(JSON.parse(raw));
       const references = new Set<string>();
       for (const binding of parsed.bindings)
@@ -222,6 +247,12 @@ export function loadConfiguration(inputs: ConfigurationInputs): Effect.Effect<Re
           return [reference, value];
         }),
       );
+      if (
+        credentialRedactionValues(selectedCredentials).some((secret) =>
+          ARTIFACT_LITERALS.some((literal) => literal.includes(secret)),
+        )
+      )
+        throw new Error('Selected credentials are incompatible with artifact metadata');
       return { ...parsed, selectedCredentials: Object.freeze(selectedCredentials) };
     },
     catch: () => new Error('Invalid trusted review configuration'),

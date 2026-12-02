@@ -30,6 +30,16 @@ it('downgrades a checked indexed-impact claim without a successful per-file sele
   expect(validateImpact(impact, context, true, true)).toMatchObject({ status: 'checked', indexQueryObserved: true });
   expect(validateImpact(impact, context, false, false)).toMatchObject({ status: 'checked', indexQueryObserved: false });
 });
+it('records unavailable selected indexing without downgrading disabled source-only checking', () => {
+  expect(validateImpact(impact, context, false, false, true)).toMatchObject({
+    status: 'partial',
+    indexQueryObserved: false,
+    limitation:
+      'The selected indexer was unavailable. Captured-source analysis does not establish indexed caller coverage.',
+  });
+  expect(validateImpact(impact, context, false, false)).toMatchObject({ status: 'checked', limitation: '' });
+});
+
 it('keeps existing impact metadata separate from the unchanged v4 finding document', () => {
   const parsed = parseImpactCandidate({
     version: 4,

@@ -37,14 +37,18 @@ Alternatively, replace head/comparison with `--worktree <staged|unstaged|all>`. 
 | --------- | ------------------------------------------------------------------ |
 | `0`       | A completed review, with or without findings.                      |
 | `1`       | Incomplete, failed, deadline-exhausted, or artifact-write failure. |
-| `2`       | Invalid arguments or configuration.                                |
+| `2`       | Startup argument or configuration validation failed.               |
 | `130`     | Cancelled.                                                         |
 
 Findings do not themselves make execution fail. Missing required coverage must not produce a complete clean review.
 
+Capture-time output checks return `1`. For example, an existing absolute output directory passes startup argument validation but is rejected during capture.
+
+The shared deadline also bounds artifact finalization. If it interrupts writing, the application returns `deadline-exhausted` and retains any files already written. A partial artifact set is not a complete review. Retry with a new output directory; the runtime does not overwrite or automatically remove the partial run.
+
 ## Persist validated artifacts
 
-Retain the [capture artifacts](./capture.md#inspect-artifacts) and root `warmup.json`. The review outputs are:
+Retain the [capture artifacts](./capture.md#inspect-artifacts). Root `warmup.json` is written only when warmup produced a report. A warmup failure without a report can still produce failed review artifacts; in that case, the missing `warmup.json` is not a separate artifact-write failure. The review outputs are:
 
 - `reviews/<fileId>.json` and `reviews/<fileId>.md` for each file record.
 - `reviews/summary.json` and `reviews/summary.md` for the execution summary.
@@ -52,7 +56,9 @@ Retain the [capture artifacts](./capture.md#inspect-artifacts) and root `warmup.
 
 Keep model finding-document version 4. Direct-runtime candidates retain the parked native `impactAnalysis` metadata alongside that finding portion. Validate and remove the impact metadata before parsing v4; re-resolve its caller citations from captured head and downgrade checked indexing claims without a successful per-file selected query. Migrate persisted file records from version 4 to 5, summaries from version 3 to 4, and aggregate reviews from version 2 to 3. Replace harness metadata with direct-runtime identity and explicit binding, driver, and native-API metadata. Include capture identity, policy digest, usage, coverage, omissions, and candidate rejection reasons. Never invent legacy harness identities for direct drivers.
 
-Validate findings against authoritative changed lines and captured source before authoritative output. Redact selected credentials before persistence, including errors, diagnostics, suggestions, and fix prompts. Use bounded, create-only writes and do not overwrite existing runs. An artifact-write failure is an execution failure, not success without reports.
+Validate findings against authoritative changed lines and captured source before authoritative output. Redact selected credentials before persistence, including errors, diagnostics, suggestions, and fix prompts. Startup rejects selected credentials whose sensitive representations collide with fixed artifact field names, literals, or the redaction marker. This preserves schema validity without exempting metadata from redaction.
+
+A unified suggestion is omitted if credential redaction would change its bytes. Keep the validated finding and redacted fix guidance; do not treat a redacted diff as an exact replacement for raw source. Use bounded, create-only writes and do not overwrite existing runs. An artifact-write failure is an execution failure, not success without reports.
 
 Disable result-cache reuse until N07-A. Keep verifier activation gated. Restore the policy as version 13 with only the direct-runtime instruction changes required by this migration. Preserve the existing review criteria. Do not import archived runtime code into production.
 

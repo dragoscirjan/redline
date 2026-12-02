@@ -8,13 +8,8 @@ function normalize(value: string): string {
 }
 
 function evidenceAnchor(finding: PullRequestFinding): readonly string[] {
-  const supporting = finding.supportingEvidence.map((source) =>
-    JSON.stringify([source.revision, source.path, source.startLine, source.evidence]),
-  );
-  return [
-    JSON.stringify([finding.triggerPath, finding.side, finding.startLine, finding.endLine, finding.evidence]),
-    ...supporting,
-  ];
+  // Shared context citations do not establish that distinct triggers have one faulty operation.
+  return [JSON.stringify([finding.triggerPath, finding.side, finding.startLine, finding.endLine, finding.evidence])];
 }
 
 function score(finding: PullRequestFinding): readonly number[] {

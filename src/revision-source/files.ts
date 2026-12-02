@@ -39,6 +39,7 @@ export async function readCapturedText(
   signal.throwIfAborted();
   charge(0);
   const destination = await safeCapturedPath(root, sourcePath);
+  if ((await lstat(destination)).isSymbolicLink()) throw new McpFailure('symlink-denied');
   const handle = await open(destination, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const before = await handle.stat();

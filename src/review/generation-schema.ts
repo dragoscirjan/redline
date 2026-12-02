@@ -17,7 +17,7 @@ const source = object({
   path: text(4096),
   startLine: integer(),
   endLine: integer(),
-  evidence: text(4096),
+  evidence: text(4096, 0),
 });
 const graph = object({
   provider: text(64),
@@ -52,7 +52,7 @@ const finding = {
   side: enumeration('LEFT', 'RIGHT'),
   startLine: integer(),
   endLine: integer(),
-  evidence: text(4096),
+  evidence: text(4096, 0),
   supportingEvidence: array(source, 12),
   graphReferences: array(graph, 8),
   impactPath: object({

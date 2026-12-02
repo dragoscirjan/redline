@@ -62,7 +62,7 @@ The owner-approved successor to the temporary local warmup-only stop is a servic
 | Cancellation, absolute deadline exhaustion or artifact write failure                                    | The effect fails; no successful handoff                                                                          |
 | Other exhausted call/token/byte allowances                                                              | No ready handoff; bounded failed diagnostics may still be persisted                                              |
 
-`ready` permits a future coordinator to continue within the same capture and live session scope. It does not mean all optional components work, prove cross-process index reuse or establish review coverage. After closing sessions or changing capture identity, warm up again. No CLI command now continues into a review, and no CLI warmup-only stop was silently removed.
+`ready` permits the shared application coordinator to continue into the local review within the same capture and live session scope. It does not mean all optional components work, prove cross-process index reuse or establish review coverage. After closing sessions or changing capture identity, warm up again. The local review CLI consumes this gate; this module's diagnostic API remains distinct from the review command.
 
 Warmup discovers connections referenced by configured operations and all required connections. Unused optional sessions consume no discovery calls. Discovery, model turns, tool calls and the supporting captured-source read share the supplied allowance. One absolute run deadline also covers validation and persistence. Existing MCP limits bound transport, schemas and connection work separately. There is no second model/tool loop or hidden retry policy.
 
@@ -94,7 +94,7 @@ const report = await Effect.runPromise(
 process.stdout.write(formatWarmupReport(report, { color: false }));
 ```
 
-This excerpt does not construct credentials, connections or configuration. Its scope ends after warmup; a future coordinator must keep the same scope around any dependent review work.
+This excerpt does not construct credentials, connections or configuration. Its scope ends after warmup. The shared application coordinator keeps the same scope around warmup and its dependent local review work.
 
 Pass only a core-returned or core-loaded report to the formatter. It validates the projection and strips terminal control characters from untrusted text. Set color explicitly. Interactive progress uses a spinner; redirected output uses plain lifecycle lines. Success, failure and cancellation clear the spinner and stop its timer. Progress never prints raw failure details.
 

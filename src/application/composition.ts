@@ -49,11 +49,11 @@ export function createReviewLayer(
   return Layer.succeed(ReviewApplication, {
     review: (request) =>
       Effect.gen(function* () {
+        const outputDirectory = request.outputDirectory;
+        if (outputDirectory === undefined) return yield* Effect.fail(new Error('Explicit output directory required'));
         const initial = yield* deps.budget.snapshot();
         return yield* Effect.scoped(
           Effect.gen(function* () {
-            if (request.outputDirectory === undefined)
-              return yield* Effect.fail(new Error('Explicit output directory required'));
             const warmupBinding = yield* deps.bindings.resolve('warmup', configuration, deps.drivers);
             const driver = deps.drivers[0];
             if (driver === undefined) return yield* Effect.fail(new Error('No selected driver'));
@@ -189,15 +189,15 @@ export function createReviewLayer(
                   );
             yield* deps.writer.write(
               document,
-              { outputDirectory: request.outputDirectory, capture: captured, bundle },
+              { outputDirectory, capture: captured, bundle },
               { secrets: configuration.selectedCredentials },
             );
-            return { status: document.status, outputDirectory: request.outputDirectory };
+            return { status: document.status, outputDirectory };
           }),
         ).pipe(
           Effect.timeoutOrElse({
             duration: initial.remainingMs,
-            orElse: () => Effect.fail(new BudgetFailure('deadline')),
+            orElse: () => Effect.succeed({ status: 'deadline-exhausted' as const, outputDirectory }),
           }),
           Effect.onInterrupt(() => deps.budget.cancel()),
         );

@@ -1,7 +1,8 @@
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { watch } from 'node:fs';
+import { mkdir, readFile, readdir, writeFile, rm, symlink, cp } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 import { Effect } from 'effect';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { CodeContextProvider } from '../code-context/provider.ts';
 import { McpClient } from '../mcp/client.ts';
 import { ToolDispatcher } from '../mcp/tools.ts';
@@ -161,6 +162,262 @@ it.each(['single-line', 'blank-line-heavy', 'maximum-span'] as const)(
     }
   },
 );
+
+it('persists exact blank-line trigger and supporting evidence', async () => {
+  const evidence = {
+    role: 'contract' as const,
+    revision: 'pending',
+    path: 'run.ts',
+    startLine: 3,
+    endLine: 3,
+    evidence: '',
+  };
+  const fixture = await reviewFixture({
+    version: 4,
+    fileId: '000001',
+    outcome: 'findings',
+    contextRequests: [],
+    findings: [finding({ evidence: '', supportingEvidence: [evidence] })],
+  });
+  try {
+    await writeFile(join(fixture.repository, 'run.ts'), 'one\ntwo\n\n');
+    fixture.git('add', 'run.ts');
+    fixture.git('commit', '--quiet', '-m', 'changed blank line');
+    fixture.head = fixture.git('rev-parse', 'HEAD');
+    evidence.revision = fixture.head;
+    expect((await run(fixture)).status).toBe('completed');
+    const review = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
+    expect(review.findings).toMatchObject([{ evidence: '', supportingEvidence: [{ evidence: '' }] }]);
+    expect(review.coverage).toMatchObject({ complete: true, rejectedCandidates: 0 });
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each(['complete', 'files-status'] as const)(
+  'rejects omitted records with inconsistent %s coverage',
+  async (kind) => {
+    const fixture = await reviewFixture();
+    try {
+      await run(fixture);
+      const review = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
+      review.records[0].outcome = 'omitted';
+      review.records[0].reason = 'Required source was unavailable.';
+      review.coverage.reviewedFiles = 0;
+      review.coverage.omittedFiles = 1;
+      if (kind === 'files-status') {
+        review.status = 'incomplete';
+        review.coverage.complete = false;
+      }
+      expect(() => parseReviewDocument(review)).toThrow('Omitted required files');
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it('does not count source citations as independently confirmed relationships', async () => {
+  const evidence = {
+    role: 'contract' as const,
+    revision: 'pending',
+    path: 'run.ts',
+    startLine: 3,
+    endLine: 3,
+    evidence: 'return retry(request);',
+  };
+  const fixture = await reviewFixture({
+    version: 4,
+    fileId: '000001',
+    outcome: 'findings',
+    contextRequests: [],
+    findings: [finding({ supportingEvidence: [evidence] })],
+  });
+  evidence.revision = fixture.head;
+  try {
+    await run(fixture);
+    const review = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
+    expect(review.findings[0].supportingEvidence).toHaveLength(1);
+    expect(review.coverage.relationships.sourceConfirmed).toBe(0);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('keeps independently changed callers separate when they cite the same contract', async () => {
+  const evidence = {
+    role: 'contract' as const,
+    revision: 'pending',
+    path: 'contract.ts',
+    startLine: 1,
+    endLine: 1,
+    evidence: 'Cancellation must reach each request.',
+  };
+  const fixture = await reviewFixture(
+    {
+      version: 4,
+      fileId: '000001',
+      outcome: 'findings',
+      contextRequests: [],
+      findings: [
+        finding({ evidence: 'return retry(first);', supportingEvidence: [evidence] }),
+        finding({ startLine: 4, endLine: 4, evidence: 'return retry(second);', supportingEvidence: [evidence] }),
+      ],
+    },
+    { baseFiles: { 'contract.ts': evidence.evidence + '\n' } },
+  );
+  try {
+    await writeFile(join(fixture.repository, 'run.ts'), 'one\ntwo\nreturn retry(first);\nreturn retry(second);\n');
+    fixture.git('add', 'run.ts');
+    fixture.git('commit', '--quiet', '-m', 'independent retry callers');
+    fixture.head = fixture.git('rev-parse', 'HEAD');
+    evidence.revision = fixture.head;
+    await run(fixture);
+    const review = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
+    expect(review.findings).toHaveLength(2);
+    expect(review.synthesis.groups).toHaveLength(2);
+    expect(review.synthesis.decisions.map((decision: { status: string }) => decision.status)).toEqual([
+      'unverified',
+      'unverified',
+    ]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('reviews RIGHT findings when a captured symlink becomes a regular text file', async () => {
+  const fixture = await reviewFixture({
+    version: 4,
+    fileId: '000001',
+    outcome: 'findings',
+    contextRequests: [],
+    findings: [finding()],
+  });
+  try {
+    await rm(join(fixture.repository, 'run.ts'));
+    await symlink('target.ts', join(fixture.repository, 'run.ts'));
+    fixture.git('add', 'run.ts');
+    fixture.git('commit', '--quiet', '-m', 'symlink base');
+    fixture.base = fixture.git('rev-parse', 'HEAD');
+    await rm(join(fixture.repository, 'run.ts'));
+    await writeFile(join(fixture.repository, 'run.ts'), 'one\ntwo\nreturn retry(request);\n');
+    fixture.git('add', 'run.ts');
+    fixture.git('commit', '--quiet', '-m', 'regular text head');
+    fixture.head = fixture.git('rev-parse', 'HEAD');
+    expect((await run(fixture)).status).toBe('completed');
+    const review = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
+    expect(review.findings).toMatchObject([{ side: 'RIGHT', startLine: 3, evidence: 'return retry(request);' }]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('returns a deadline status when the shared deadline interrupts artifact finalization', async () => {
+  const fixture = await reviewFixture();
+  fixture.configuration.run.timeoutMs = 5000;
+  const prefix = relative(fixture.root, join(fixture.outputDirectory, 'reviews')).replaceAll('\\', '/');
+  let entered!: () => void;
+  const firstArtifact = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const watcher = watch(fixture.root, { recursive: true }, (_event, file) => {
+    const path = String(file ?? '').replaceAll('\\', '/');
+    if (path.startsWith(prefix + '/') && path.endsWith('.json')) entered();
+  });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  let pending: ReturnType<typeof run> | undefined;
+  try {
+    pending = run(fixture);
+    void pending.catch(() => undefined);
+    await Promise.race([
+      firstArtifact,
+      pending.then(() => {
+        throw new Error('Review ended before artifact finalization was observed');
+      }),
+    ]);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(await pending).toMatchObject({ status: 'deadline-exhausted', outputDirectory: fixture.outputDirectory });
+    expect((await readdir(join(fixture.outputDirectory, 'reviews'))).length).toBeGreaterThan(0);
+  } finally {
+    watcher.close();
+    vi.useRealTimers();
+    await pending?.catch(() => undefined);
+    await fixture.close();
+  }
+});
+
+it.each(['test', 'version', '[REDACTED]'])(
+  'rejects selected credential collisions with fixed artifact metadata before capture: %s',
+  async (secret) => {
+    const fixture = await reviewFixture();
+    fixture.environment.SELECTED_MODEL_KEY = secret;
+    try {
+      await expect(run(fixture)).rejects.toThrow('Invalid trusted review configuration');
+      expect(fixture.modelRequests).toEqual([]);
+      expect(fixture.toolAuthorizations).toEqual([]);
+      await expect(readdir(fixture.outputDirectory)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it('retains a finding as redacted guidance when suggestion source contains a selected credential', async () => {
+  const secret = 'synthetic-late-publication-credential';
+  const middle = `const token = "${secret}";`;
+  const fixture = await reviewFixture(
+    {
+      version: 4,
+      fileId: '000001',
+      outcome: 'findings',
+      contextRequests: [],
+      findings: [
+        finding({
+          startLine: 3,
+          endLine: 5,
+          evidence: 'new first',
+          remediationStatus: 'proposed',
+          suggestedChange: 'replacement;',
+        }),
+      ],
+    },
+    { baseFiles: { 'run.ts': `one\ntwo\nold first\n${middle}\nold last\n` } },
+  );
+  try {
+    await writeFile(join(fixture.repository, 'run.ts'), `one\ntwo\nnew first\n${middle}\nnew last\n`);
+    fixture.git('add', 'run.ts');
+    fixture.git('commit', '--quiet', '-m', 'changed endpoints around unchanged credential');
+    fixture.head = fixture.git('rev-parse', 'HEAD');
+    await run(fixture);
+    const review = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
+    const output = join(fixture.root, 'redacted-artifacts');
+    await mkdir(output);
+    await Promise.all([
+      cp(join(fixture.outputDirectory, 'source'), join(output, 'source'), { recursive: true }),
+      cp(join(fixture.outputDirectory, 'bundle'), join(output, 'bundle'), { recursive: true }),
+    ]);
+    const capture = {
+      sourceDirectory: join(output, 'source'),
+      reviewDirectory: join(output, 'bundle'),
+      contextSnapshot: review.identity,
+      coverage: review.coverage.capture,
+      dispose: async () => {},
+    };
+    await Effect.runPromise(
+      new ReviewWriter().write(review, { outputDirectory: output, capture }, { secrets: { selected: secret } }),
+    );
+    const published = JSON.parse(await readFile(join(output, 'reviews/review.json'), 'utf8'));
+    expect(published.findings).toMatchObject([{ evidence: 'new first', remediationStatus: 'proposed' }]);
+    expect(published.findings[0]).not.toHaveProperty('suggestion');
+    expect(published.findings[0].fixPrompt).toContain('[REDACTED]');
+    for (const artifact of ['review.json', 'review.md', 'summary.json', 'summary.md', '000001.json', '000001.md']) {
+      const text = await readFile(join(output, 'reviews', artifact), 'utf8');
+      expect(text.length).toBeGreaterThan(0);
+      expect(text).not.toContain(secret);
+    }
+  } finally {
+    await fixture.close();
+  }
+});
 
 it('persists a complete source-backed impact path without a limitation', async () => {
   const source = {

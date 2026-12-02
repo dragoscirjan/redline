@@ -733,12 +733,33 @@ it('does not recover a modified captured source by retrying against the wrong by
 });
 
 it('cancels model work at the shared deadline and uses the remaining budget for an incomplete report', async () => {
-  const fixture = await reviewFixture(undefined, { delayReviewMs: 2000 });
+  let entered!: () => void;
+  const modelStarted = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const fixture = await reviewFixture(undefined, {
+    delayReviewMs: 2000,
+    onReview: async () => {
+      entered();
+    },
+  });
   fixture.configuration.run.timeoutMs = 1000;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  let pending: ReturnType<typeof run> | undefined;
   try {
     const started = performance.now();
-    expect((await run(fixture)).status).toBe('deadline-exhausted');
-    expect(performance.now() - started).toBeLessThan(1600);
+    pending = run(fixture);
+    void pending.catch(() => undefined);
+    await Promise.race([
+      modelStarted,
+      pending.then(() => {
+        throw new Error('Review ended before model cancellation could be observed');
+      }),
+    ]);
+    // Expire model work at 900 ms, preserving the existing 100 ms finalization allowance.
+    await vi.advanceTimersByTimeAsync(900);
+    expect((await pending).status).toBe('deadline-exhausted');
+    expect(performance.now() - started).toBeLessThanOrEqual(1000);
     const review = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
     expect(review).toMatchObject({
       status: 'deadline-exhausted',
@@ -746,6 +767,8 @@ it('cancels model work at the shared deadline and uses the remaining budget for 
       usage: { pendingModelCalls: 0 },
     });
   } finally {
+    vi.useRealTimers();
+    await pending?.catch(() => undefined);
     await fixture.close();
   }
 });

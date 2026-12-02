@@ -1,6 +1,6 @@
 import { watch } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile, rm, symlink, cp } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { Effect } from 'effect';
 import { expect, it, vi } from 'vitest';
 import { CodeContextProvider } from '../code-context/provider.ts';
@@ -314,15 +314,24 @@ it('reviews RIGHT findings when a captured symlink becomes a regular text file',
 it('returns a deadline status when the shared deadline interrupts artifact finalization', async () => {
   const fixture = await reviewFixture();
   fixture.configuration.run.timeoutMs = 5000;
-  const prefix = relative(fixture.root, join(fixture.outputDirectory, 'reviews')).replaceAll('\\', '/');
   let entered!: () => void;
-  const firstArtifact = new Promise<void>((resolve) => {
+  let failed!: (error: unknown) => void;
+  const firstArtifact = new Promise<void>((resolve, reject) => {
     entered = resolve;
+    failed = reject;
   });
-  const watcher = watch(fixture.root, { recursive: true }, (_event, file) => {
-    const path = String(file ?? '').replaceAll('\\', '/');
-    if (path.startsWith(prefix + '/') && path.endsWith('.json')) entered();
+  // The event filename is optional; observe the actual artifact directory on every notification.
+  const watcher = watch(fixture.root, { recursive: true }, () => {
+    void readdir(join(fixture.outputDirectory, 'reviews')).then(
+      (paths) => {
+        if (paths.some((path) => path.endsWith('.json'))) entered();
+      },
+      (error: unknown) => {
+        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) failed(error);
+      },
+    );
   });
+  watcher.on('error', failed);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   let pending: ReturnType<typeof run> | undefined;
   try {

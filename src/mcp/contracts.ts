@@ -144,6 +144,12 @@ export function configuration(value: unknown, profile: ExecutionProfile): McpSer
       throw new McpFailure('invalid-destination');
     const headers = stringMap(input.headers);
     const credentials = stringMap(input.credentials);
+    const loopback =
+      url.hostname === 'localhost' ||
+      url.hostname === '[::1]' ||
+      /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/u.test(url.hostname);
+    if (url.protocol === 'http:' && Object.keys(credentials).length > 0 && !loopback)
+      throw new McpFailure('invalid-destination');
     const names = new Set<string>();
     for (const [key, value] of [...Object.entries(headers), ...Object.entries(credentials)]) {
       const lower = key.toLowerCase();
@@ -167,6 +173,26 @@ export function configuration(value: unknown, profile: ExecutionProfile): McpSer
 }
 export function failure(error: unknown): McpFailure {
   return error instanceof McpFailure ? error : new McpFailure('operation-failed');
+}
+
+/** HTTP trims space/tab at header edges; native history can JSON-encode tokens twice. */
+export function credentialRedactionValues(credentials: Readonly<Record<string, string>>): readonly string[] {
+  const secrets = new Set<string>();
+  const trimHeader = (value: string) => value.replace(/^[ \t]+|[ \t]+$/gu, '');
+  for (const raw of Object.values(credentials)) {
+    for (const value of [raw, trimHeader(raw)]) {
+      const bearer = /^Bearer[ \t]+(.+)$/iu.exec(value)?.[1];
+      for (const token of [value, bearer, bearer === undefined ? undefined : trimHeader(bearer)]) {
+        if (token === undefined || token === '') continue;
+        let escaped = token;
+        for (let depth = 0; depth < 3; depth++) {
+          secrets.add(escaped);
+          escaped = JSON.stringify(escaped).slice(1, -1);
+        }
+      }
+    }
+  }
+  return [...secrets];
 }
 
 /** One allowance per MCP runtime, shared by every connection and captured-source call. */
@@ -224,11 +250,7 @@ export class ToolAllowance {
       throw new McpFailure('catalog-limit');
   }
   register(credentials: Readonly<Record<string, string>>): void {
-    for (const value of Object.values(credentials)) {
-      if (value.length === 0) continue;
-      this.secrets.add(value);
-      this.secrets.add(JSON.stringify(value).slice(1, -1));
-    }
+    for (const value of credentialRedactionValues(credentials)) this.secrets.add(value);
     this.matcher = undefined;
   }
   redact(value: unknown): unknown {

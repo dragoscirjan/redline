@@ -6,6 +6,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execa, execaSync } from 'execa';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { reviewFixture } from './src/application/review.fixture.ts';
 import { claims as warmupClaims } from './src/application/warmup.fixture.ts';
 import { fixtureHttp } from './src/mcp/http.fixture.ts';
 import { conversationLimits, conversationRequest } from './src/model-runtime/conversation.fixture.ts';
@@ -144,7 +145,7 @@ describe('package distribution', () => {
       npm_config_fund: 'false',
       npm_config_update_notifier: 'false',
     };
-    for (const name of ['package.json', 'README.md', 'LICENSE', 'bin', 'src']) {
+    for (const name of ['package.json', 'README.md', 'LICENSE', 'bin', 'src', 'prompts']) {
       await cp(join(project, name), join(staged, name), { recursive: true });
     }
     // Exercise the actual package allowlist with historical content present.
@@ -692,10 +693,10 @@ describe('package distribution', () => {
       maxBuffer: 1024 * 1024,
     });
     expect(JSON.parse(result.stdout)).toMatchObject({
-      phase: 'scaffold',
-      review: 'not-implemented',
-      modelRuntime: 'not-implemented',
-      mcp: 'not-implemented',
+      phase: 'local-review',
+      review: 'local-git',
+      modelRuntime: 'openai-chat-and-responses',
+      mcp: 'configured-local',
       publication: 'not-implemented',
       docker: 'scaffold-only',
     });
@@ -754,7 +755,7 @@ describe('package distribution', () => {
   });
 
   it.each(['node', 'bun'])(
-    'loads the installed review prototype with %s and rejects its unimplemented body',
+    'loads the installed review service with %s and rejects missing trusted configuration',
     (runtime) => {
       const source = runtime === 'node' ? 'dist/application/review.js' : 'src/application/review.ts';
       const script = `
@@ -775,7 +776,7 @@ describe('package distribution', () => {
         extendEnv: false,
         maxBuffer: 1024 * 1024,
       });
-      expect(result.stdout).toContain('Not implemented');
+      expect(result.stdout).toContain('requires trusted configuration');
     },
   );
 
@@ -833,6 +834,54 @@ describe('package distribution', () => {
     expect(JSON.parse(result.stdout)).toEqual({ source: 'after\n', base, head });
   });
 
+  it.each(['node', 'bun'])(
+    'runs an installed %s command through SDK/MCP loopbacks to validated artifacts',
+    async (runtime) => {
+      const fixture = await reviewFixture();
+      try {
+        const configuration = join(fixture.root, 'configuration.json');
+        await writeFile(configuration, JSON.stringify(fixture.configuration));
+        const binary = join(installed, 'node_modules/@dragoscirjan/redline/bin/redline.mjs');
+        const result = await execa(
+          process.execPath,
+          [
+            binary,
+            'review',
+            '--repository',
+            fixture.repository,
+            '--base',
+            fixture.base,
+            '--head',
+            fixture.head,
+            '--comparison',
+            'direct',
+            '--config',
+            configuration,
+            '--output',
+            fixture.outputDirectory,
+          ],
+          {
+            cwd: installed,
+            env: { ...env, ...fixture.environment, REDLINE_ENV: runtime },
+            extendEnv: false,
+            reject: false,
+            maxBuffer: 1048576,
+          },
+        );
+        expect({
+          exitCode: result.exitCode,
+          stderr: result.stderr.includes('UNSANDBOXED'),
+          completed: result.stdout.includes('completed'),
+        }).toEqual({ exitCode: 0, stderr: true, completed: true });
+        const document = JSON.parse(readFileSync(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
+        expect(document).toMatchObject({ version: 3, status: 'completed', coverage: { complete: true } });
+        expect(fixture.calls).toContain('echo');
+      } finally {
+        await fixture.close();
+      }
+    },
+  );
+
   it.each([
     ['node', 'redline.mjs', 'review'],
     ['node', 'redline.mjs', 'rpc'],
@@ -852,7 +901,10 @@ describe('package distribution', () => {
     expect({
       exitCode: result.exitCode,
       stdout: result.stdout,
-      unavailable: result.stderr.includes('execution is not implemented'),
-    }).toEqual({ exitCode: 2, stdout: '', unavailable: true });
+      rejected:
+        command === 'rpc'
+          ? result.stderr.includes('execution is not implemented')
+          : result.stderr.includes('invalid command or option'),
+    }).toEqual({ exitCode: 2, stdout: '', rejected: true });
   });
 });

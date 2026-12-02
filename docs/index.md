@@ -1,75 +1,160 @@
-# Check the local implementation
+# Run a local Git review
 
-This guide is for developers working on Initiative 4.0. Git capture, bounded MCP/tools, native OpenAI turns, bounded conversations and warmup diagnostics work through module APIs; the complete review engine does not. This page describes the local command, not the previously published package.
+Review a committed or working-tree change and write validated JSON and Markdown without changing the source checkout. This guide describes the current unreleased checkout, not a claim about the published npm package.
 
-## Prerequisites
+## Prepare the checkout and approve disclosure
 
-Use the approved task checkout with the pinned Node, Bun and pnpm tools and locked dependencies already installed. Follow the repository's `CONTRIBUTING.md` for setup and approval requirements. No model credentials or network services are needed for these checks.
-
-## Build and inspect status
-
-From the worktree root, build the Node distribution:
+Use the [approved contributor setup](https://github.com/dragoscirjan/redline/blob/main/CONTRIBUTING.md#setup-and-development), with the pinned Node/Bun and pnpm dependencies. Build before selecting Node:
 
 ```sh
 mise run build
+node bin/redline.mjs status --json
 ```
 
-The build generates compiled files in `dist/`. Then inspect the local command:
+The status includes `phase: "local-review"`, `review: "local-git"`, and `publication: "not-implemented"`. Status does not contact a model or inspect review inputs. Bun can run source directly with `REDLINE_ENV=bun bun bin/redline.mjs status --json`.
+
+Before running a review, approve sending captured source to the selected model. Model calls can incur charges. Configured MCP connections are a separate disclosure and permission decision. Bare local execution is unsandboxed. MCP tools can access files, networks or commands under their configured host permissions. Redline does not run reviewed builds or scripts itself.
+
+The minimal example below has no external MCP connections. It still gives the model bounded captured-source tools. Do not select publication credentials as model or tool credentials.
+
+## Create private configuration
+
+Choose configuration and output paths outside the canonical reviewed repository. For example, create private parent directories under your home directory:
 
 ```sh
-mise exec -- node bin/redline.mjs --help
-mise exec -- node bin/redline.mjs status --json
+mkdir -p -m 700 "$HOME/.config/redline" "$HOME/.local/state/redline/reviews"
 ```
 
-Help identifies review execution as unavailable. The JSON status includes `phase: "scaffold"`, `review: "not-implemented"`, and `publication: "not-implemented"`.
+Create `$HOME/.config/redline/review.json` with the following content. Replace `YOUR_MODEL_ID` with your selected Chat Completions model. This example declares tool support and high reasoning effort. Confirm that your model supports those controls, or change the capability declaration and controls to match your selected profile. The declaration is not a live-provider compatibility claim.
 
-To use Bun's TypeScript path through the same launcher:
+```json
+{
+  "version": 1,
+  "profile": "local",
+  "bindings": [
+    {
+      "id": "local-review",
+      "driver": "openai",
+      "protocol": "openai-chat-completions",
+      "provider": "openai",
+      "baseURL": "https://api.openai.com/v1",
+      "model": "YOUR_MODEL_ID",
+      "credential": { "kind": "api-key", "reference": "REDLINE_MODEL_KEY" },
+      "capabilities": {
+        "tools": true,
+        "strictJson": false,
+        "temperature": false,
+        "reasoningEfforts": ["high"],
+        "reasoningSummaries": []
+      },
+      "controls": {
+        "maxOutputTokens": 4096,
+        "limits": {
+          "timeoutMs": 30000,
+          "maxRequestBytes": 1048576,
+          "maxResponseBytes": 1048576,
+          "toolTimeoutMs": 10000,
+          "maxToolResultBytes": 65536
+        },
+        "reasoning": { "effort": "high" }
+      }
+    }
+  ],
+  "roles": { "warmup": "local-review", "review": "local-review" },
+  "run": {
+    "timeoutMs": 120000,
+    "maxModelCalls": 20,
+    "maxToolCalls": 50,
+    "maxOutputTokens": 20000,
+    "maxRequestBytes": 16777216,
+    "maxResponseBytes": 16777216,
+    "maxConversationBytes": 2097152
+  },
+  "review": {
+    "findingScope": "defects",
+    "concurrency": 1,
+    "maxAttempts": 2,
+    "timeoutIncrementMs": 1000
+  },
+  "mcp": [],
+  "warmup": { "components": {}, "indexing": { "mode": "disabled" } }
+}
+```
+
+All groups are required. Unknown settings fail. Configuration discovery, legacy flag migration and ambient SDK credential lookup are disabled. Binding IDs explicitly select the warmup and review roles. Credentials remain isolated per selected binding and MCP connection. Reasoning controls are never forced off.
+
+In Bash, read the selected credential without putting it into command history or command arguments:
+
+```bash
+read -r -s -p "Model API key: " REDLINE_MODEL_KEY
+export REDLINE_MODEL_KEY
+printf '\n'
+```
+
+The reference names this exact environment variable. Redline selects only declared references, not every variable in the environment. See the [contract](./local-review-contract.md) and [native binding rules](./model-drivers.md#binding-and-capability-rules) for other profiles. For OpenAI Responses, select `openai-responses` and declare only supported reasoning summaries.
+
+## Review committed revisions
+
+Replace `/absolute/path/to/repository` with the repository you want to review. The `HEAD~1` example requires two available commits. Choose a new output directory; its parent must exist. Redline refuses existing output rather than overwriting it.
+
+This command sends source to the configured model and can incur charges:
 
 ```sh
-mise exec -- env REDLINE_ENV=bun node bin/redline.mjs status --json
+node bin/redline.mjs review \
+  --repository /absolute/path/to/repository \
+  --base HEAD~1 --head HEAD --comparison direct \
+  --config "$HOME/.config/redline/review.json" \
+  --output "$HOME/.local/state/redline/reviews/first-review"
 ```
 
-Bun reports the same scaffold capabilities. Neither status command contacts a model, discovers MCP tools, reads review inputs or creates review artifacts. For working module APIs, see [Git capture](./capture.md), [bounded MCP/tools](./mcp.md), [native OpenAI turns](./model-drivers.md), [bounded conversations](./conversations.md), and [warmup diagnostics](./warmup.md). The `mcp` and `modelRuntime` status fields still describe unavailable application/CLI integration, not those module APIs.
+Use `--comparison merge-base` to compare against the resolved merge base. Redline does not fetch missing history. Use `REDLINE_ENV=bun bun bin/redline.mjs review` with the same arguments for Bun. `redline-review` accepts the same arguments without the `review` subcommand.
 
-## Recognize unavailable operations
+The command prints the unsandboxed-execution warning before capture/model work. It then prints execution status and the artifact directory. A `completed` status does not mean there are no findings or that the verdict is mergeable.
 
-```sh
-mise exec -- node bin/redline.mjs review
-mise exec -- node bin/redline.mjs rpc
-```
+## Review a working-tree snapshot
 
-Each command prints an unavailable diagnostic and exits with code `2`. This is intentional. There is no hidden fallback to the historical implementation and no clean-review result. The `redline-review` executable also rejects review execution.
+Replace `--head HEAD --comparison direct` with `--worktree staged`, `--worktree unstaged`, or `--worktree all`. Set `--base HEAD` for changes against the current commit. Add `--untracked` only when you want eligible untracked files included in `unstaged` or `all` mode. It is invalid with `staged` or a committed target.
 
-The disconnected Effect application prototype declares `review(request)` and a normal dependency layer. Its body fails with `Not implemented` until review execution is implemented. This placeholder is not a domain error contract. The proposed structure is described in the [architecture guide](./architecture.md).
+Capture preserves the source index and working tree. Concurrent changes during capture can cause explicit consistency failure. Changes made to the original checkout after capture do not change the review's captured bytes. See [capture selections and exclusions](./capture.md#select-working-tree-changes).
 
-## Validate a change
+## Inspect the result
+
+Open `<output>/reviews/review.md` for the execution status, deterministic verdict and findings. `<output>/reviews/review.json` is the authoritative machine-readable result. The writer validates its schema, identity, coverage and finding evidence again before persistence.
+
+| Path                                 | Contents                                                                                 |
+| ------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `capture.json`, `source/`, `bundle/` | Immutable Git identity, captured source, authoritative manifest, patches and base files. |
+| `bundle/warmup.json`                 | Validated warmup diagnostics when that stage can persist them.                           |
+| `warmup.json`                        | The run-root copy of completed warmup diagnostics.                                       |
+| `reviews/<fileId>.json` and `.md`    | Version-5 file records, attempts, rejected candidates and remediation guidance.          |
+| `reviews/summary.json` and `.md`     | Version-4 execution summary and Markdown projection.                                     |
+| `reviews/review.json` and `.md`      | Version-3 aggregate review, coverage, verdict and synthesis.                             |
+
+Findings require both endpoints on changed diff lines and byte-identical start-line evidence. Supporting evidence must resolve from captured base/head source. Graph references require action-produced provenance; this local integration supplies no indexed graph facts, so graph-only provenance cannot become a validated finding. Configured MCP tools can still help the model discover source candidates. Static-head fallback supplies bounded literal-import candidates, not an exhaustive dependency graph or proof that missing callers/tests do not exist.
+
+Each direct-runtime candidate also includes the existing `impactAnalysis` metadata, even on clean files. Core keeps it separate from the unchanged v4 finding document, revalidates caller citations against captured head source, and records successful per-file selected-indexer queries. A checked indexed-impact claim without such a query becomes partial. These are model-reported impact notes, not an exhaustive or independently verified caller inventory.
+
+The finding criteria are unchanged in prompt version 13. Source validation is not independent semantic verification. A source-validated defect can produce a blocked verdict while execution still completes successfully. Result-cache reuse and independent candidate/fix verification are disabled.
+
+| Exit code | Meaning                                                            |
+| --------- | ------------------------------------------------------------------ |
+| `0`       | Completed review, with or without findings. Read the verdict.      |
+| `1`       | Incomplete, failed, deadline-exhausted, or artifact-write failure. |
+| `2`       | Invalid arguments or trusted configuration.                        |
+| `130`     | Cancelled.                                                         |
+
+Retries, warmup and file conversations share one allowance. Concurrency never creates a fresh per-file budget. The application reserves up to 10% of the original timeout, capped at one second, for finalization. It does not extend the deadline. The writer uses bounded, create-only files. A write failure fails execution and does not erase completed artifacts. Cancellation or an early capture failure can prevent final review artifacts; retained capture/diagnostics are not a completed review.
+
+If required tools, source, candidate validation or warmup fail, do not interpret an empty findings array as clean. Read omissions, rejected candidates and required limitations. Fix configuration/source availability and choose a new output directory for another run.
+
+## Verify without paid calls
+
+From the approved checkout, run:
 
 ```sh
 mise run validate
 ```
 
-The gate runs type checking, active Vitest/Bats tests and this site's build. Package tests stage and compile files in temporary directories, pack production dependencies locally, and install with network access disabled and scripts ignored. They check Node and Bun, including real installed-module Git capture, the unfinished review method and archive exclusion. Capture integration tests also exercise immutable snapshots, bounds, trusted-base eligibility, cancellation and cleanup. MCP tests use real stdio children and loopback HTTP/SSE servers; installed Node/Bun artifacts execute the bounded client and multi-turn native model/MCP conversations. Conversation tests check candidate JSON, shared bounds, usage and cancellation, not validated findings. These are not live external integration tests.
+The tests use temporary Git repositories, actual SDK/MCP loopbacks and offline-installed Node/Bun packages. They cover command-to-artifact behavior, native API differences, selected credentials, partial coverage, retries, deadlines, captured-byte validation and source immutability. They do not prove live-provider quality, billing behavior, mixed-SDK acceptance, Docker execution, forge/editor use, or usability with actual users.
 
-The suite also verifies the archive manifest and its approved exceptions, Docker context/image definitions, and the scaffold-only CI definition. See [archive identities and delivery checks](./architecture.md#archive-identities-and-exceptions). These are static checks, not a Docker smoke test or evidence that GitHub Actions has run.
-
-Historical tests are not part of the active suite. Passing these checks is not proof of review correctness or live model support.
-
-## Read test coverage
-
-From the approved, trusted checkout root, run the normal test task:
-
-```sh
-mise run test
-```
-
-Every Vitest run enables V8 coverage. Successful runs show statement, branch, function and line percentages in the terminal for active `src/**/*.ts` files, including files that the selected tests never import. Open `coverage/index.html` in a browser to inspect uncovered lines. The report directory is Git-ignored. No percentage threshold changes the test exit status.
-
-Tests are colocated with their owning code or configuration. Archives, generated output, colocated test files and `*.fixture.*` helpers are outside the measured source set. Bats checks and separate Node/Bun subprocesses are not included in these percentages. Prototype coverage does not establish implemented review behavior.
-
-Focused Vitest runs also replace `coverage/`. Their reports describe only that selected run, not the full suite. Run `mise run test` again to regenerate the full-suite report.
-
-## Recover from setup failures
-
-If the launcher reports a missing compiled entrypoint, run `mise run build` before using Node. If a pinned tool or dependency is missing, follow the contribution setup procedure; do not switch package managers or bypass the dependency policy.
-
-For architecture and the next implementation boundaries, read [what remains unfinished](./architecture.md#unfinished-bodies).
+RPC, publication, other native SDK families, Pi Durable and production automation remain unavailable. Local validation does not authorize publication or release.

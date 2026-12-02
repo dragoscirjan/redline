@@ -28,9 +28,8 @@ export class ReviewApplication extends Context.Service<
 >()('@dragoscirjan/redline/application/ReviewApplication') {
   static readonly layer = Layer.succeed(ReviewApplication, {
     review: (_request: ReviewRequest): Effect.Effect<ReviewResult, Error> => {
-      // Capture the change, warm up model/tools, review files, validate and write artifacts.
-      // Keep lifecycle and budgets shared across stages; publication remains separate.
-      return Effect.fail(new Error('Not implemented: ReviewApplication.review'));
+      // Executable entrypoints must provide createReviewLayer with explicit trusted dependencies.
+      return Effect.fail(new Error('ReviewApplication requires trusted configuration'));
     },
   });
 }

@@ -5,7 +5,7 @@ import { vi } from 'vitest';
 export const unitSource = resolve('/unit-capture/source');
 export const unitBundle = resolve('/unit-capture/bundle');
 export function fileStat(size: number, mtimeMs = 0) {
-  return { size, mtimeMs, ctimeMs: 0, isFile: () => true };
+  return { size, mtimeMs, ctimeMs: 0, dev: 1, ino: 1, isFile: () => true };
 }
 export function directoryEntry(name: string, kind: 'file' | 'directory' | 'link' = 'file') {
   return { name, isFile: () => kind === 'file', isDirectory: () => kind === 'directory' };
@@ -34,7 +34,12 @@ export const memoryFs = {
   links: new Set<string>(),
   handles,
   realpath: vi.fn<(path: string) => Promise<string>>(),
-  lstat: vi.fn<(path: string) => Promise<{ isDirectory(): boolean; isSymbolicLink(): boolean }>>(),
+  lstat:
+    vi.fn<
+      (
+        path: string,
+      ) => Promise<{ isDirectory(): boolean; isSymbolicLink(): boolean; isFile(): boolean; dev: number; ino: number }>
+    >(),
   open: vi.fn<(path: string, flags: number) => Promise<MemoryHandle>>(),
   opendir: vi.fn<(path: string) => Promise<AsyncIterable<ReturnType<typeof directoryEntry>>>>(),
   put(path: string, value: string | Buffer): void {
@@ -55,6 +60,9 @@ export const memoryFs = {
     this.lstat.mockReset().mockImplementation(async (path) => ({
       isDirectory: () => this.directories.has(path) && !this.links.has(path),
       isSymbolicLink: () => this.links.has(path),
+      isFile: () => this.files.has(path) && !this.links.has(path),
+      dev: 1,
+      ino: 1,
     }));
     this.open.mockReset().mockImplementation(async (path, flags) => {
       if (this.links.has(path) && (flags & constants.O_NOFOLLOW) !== 0) throw new Error('ELOOP');

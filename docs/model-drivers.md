@@ -3,7 +3,7 @@
 Use the module API to execute one native OpenAI model turn. [#255](https://github.com/dragoscirjan/redline/issues/255) implements Chat Completions and Responses with the official `openai@7.65.0` SDK. `src/model-runtime/drivers/openai.ts` stays the entrypoint. Provider-private state, transport, schema checks, tests and wire fixtures live in `src/model-runtime/drivers/openai/`; shared contracts stay at `src/model-runtime/`. See the [entrypoint/dependency-folder layout](./architecture.md#entrypoints-and-dependency-folders). SDK and wire types remain inside the driver boundary.
 
 ::: warning Not a review command
-The CLI still supports help/status and rejects review/RPC execution. `OpenAiDriver` does not execute tools, run a conversation, validate findings against Git evidence, or publish a report. The separate [direct-SDK/Effect conversation module](./conversations.md) now executes trusted tool calls and returns candidate JSON. Pi Durable and application composition remain unimplemented. This is one SDK family, not the concurrent mixed-family review required by #258.
+The [local review CLI](./index.md) now composes this driver with capture, warmup, validation and artifacts. RPC remains unavailable. `OpenAiDriver` does not execute tools, run a conversation, validate findings against Git evidence, or publish a report. The separate [direct-SDK/Effect conversation module](./conversations.md) now executes trusted tool calls and returns candidate JSON. Pi Durable remains unimplemented. This is one SDK family, not the concurrent mixed-family review required by #258.
 :::
 
 ## Verify the module without credentials
@@ -55,7 +55,7 @@ export const operation = new OpenAiDriver().generate(binding, request);
 
 The import paths above are relative to the repository root. These are composition modules, not new CLI flags or stable npm root exports. Execute the Effect only when the selected endpoint and disclosure are authorized. A real call sends the supplied message/tool/schema data to that endpoint and may incur provider charges.
 
-`parseModelBinding()` and `parseModelRequest()` in `src/model-runtime/contracts.ts` validate runtime data. The driver validates inputs again before dispatch. Required settings have no inferred defaults; unknown fields fail rather than becoming arbitrary SDK options. `ModelBindings.resolve()`, credential-reference resolution, and the global configuration loader remain unimplemented.
+`parseModelBinding()` and `parseModelRequest()` in `src/model-runtime/contracts.ts` validate runtime data. The driver validates inputs again before dispatch. Required settings have no inferred defaults; unknown fields fail rather than becoming arbitrary SDK options. The [local configuration contract](./local-review-contract.md) now implements explicit role bindings and selected environment references outside the reviewed repository.
 
 ### Binding and capability rules
 
@@ -110,7 +110,7 @@ Continuation, text, and tool results may contain reviewed source and private rea
 | Schemas                | At most 512 schema nodes, depth 12, and 128 properties per schema object, within the overall request bound.                                                                                                                                                                                                            |
 | JSON data              | At most 20,000 nodes and depth 32; individual arrays have at most 4,096 elements.                                                                                                                                                                                                                                      |
 
-SDK automatic retries are disabled. One `generate()` invocation makes at most one native request. A shared Effect driver instance can serve concurrent bindings without swapping global credentials. The dispatch transport reconstructs allowed headers, does not forward ambient SDK credentials/custom headers, and rejects invalid JSON content types or UTF-8. Caller Effect interruption reaches the active HTTP request. These are per-turn controls. The [conversation module](./conversations.md#budget-semantics) composes them with a shared run allowance; complete review-stage budgeting remains unimplemented.
+SDK automatic retries are disabled. One `generate()` invocation makes at most one native request. A shared Effect driver instance can serve concurrent bindings without swapping global credentials. The dispatch transport reconstructs allowed headers, does not forward ambient SDK credentials/custom headers, and rejects invalid JSON content types or UTF-8. Caller Effect interruption reaches the active HTTP request. These are per-turn controls. The [conversation module](./conversations.md#budget-semantics) composes them with a shared run allowance; the local application now applies that allowance across capture, warmup, review and finalization.
 
 `ModelFailure` exposes a bounded code, optional numeric HTTP status, and any already-observed normalized usage/native finish metadata. Refused, incomplete, schema-invalid, and late turns must not lose known billed usage. If usage was omitted or no valid envelope was received, counters remain unknown, not zero or estimates. The conversation coordinator now reserves each attempt, retains unknown output-token reservations and aggregates known failed-turn usage without resetting its shared allowance.
 
@@ -118,6 +118,6 @@ Codes distinguish `invalid-binding`, `invalid-request`, `unsupported-control`, `
 
 ## Configuration migration and remaining evidence
 
-The owner approved a module-only deliverable. No configuration file shape, CLI flag, environment-variable precedence, or legacy flag migration is introduced. Those migration decisions are explicitly deferred; no mapping is invented and no old behavior is claimed preserved by an unimplemented loader. CLI status fields continue to describe the unavailable application integration, not these working module APIs.
+The earlier module-only deliverable did not choose configuration or CLI migration. The owner subsequently approved the [local review contract for #262](./local-review-contract.md). The CLI now requires explicit external configuration and resolves exact selected environment references. It does not discover legacy configuration, map legacy flags or use ambient SDK credentials. This does not activate other execution profiles, SDK families or publication.
 
 Tests prove deterministic native SDK loopback behavior, failure/byte/cancellation controls, and real installed Node/Bun calls. They do not prove live-provider support for a model profile, provider billing, review quality, complete review budgeting, mixed SDK families, Docker execution, RPC, publication, or Pi Durable recovery. Live/paid checks and broader runtime activation require separate approval.

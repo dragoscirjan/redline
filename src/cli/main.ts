@@ -1,8 +1,13 @@
 import { readFile } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 import { Command, CommanderError } from 'commander';
+import { Effect } from 'effect';
+import { createLocalReviewLayer } from '../application/composition.ts';
+import { loadConfiguration } from '../application/configuration.ts';
+import { ReviewApplication, type ReviewRequest } from '../application/review.ts';
 import { applicationStatus } from '../application/status.ts';
+import { ToolAllowance } from '../mcp/contracts.ts';
 
-/** The package metadata is local distribution input, not model or repository content. */
 async function packageVersion(): Promise<string> {
   const metadata: unknown = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
   if (
@@ -10,23 +15,62 @@ async function packageVersion(): Promise<string> {
     typeof metadata !== 'object' ||
     !('version' in metadata) ||
     typeof metadata.version !== 'string'
-  ) {
+  )
     throw new Error('Invalid package metadata');
-  }
   return metadata.version;
 }
-
-/** No review/configuration/model/tool work is performed by this scaffold entrypoint. */
+interface Options {
+  repository: string;
+  base: string;
+  config: string;
+  output: string;
+  head?: string;
+  comparison?: string;
+  worktree?: string;
+  untracked?: boolean;
+}
+function reviewRequest(options: Options): ReviewRequest {
+  if (![options.repository, options.config, options.output].every(isAbsolute))
+    throw new Error('Invalid absolute paths');
+  if (options.worktree !== undefined) {
+    const mode = ['staged', 'unstaged', 'all'].find((mode) => mode === options.worktree);
+    if (
+      mode === undefined ||
+      options.head !== undefined ||
+      options.comparison !== undefined ||
+      (mode === 'staged' && options.untracked)
+    )
+      throw new Error('Invalid worktree target');
+    return {
+      repository: options.repository,
+      base: options.base,
+      target: { kind: 'worktree', mode: mode as 'staged' | 'unstaged' | 'all', untracked: options.untracked === true },
+      outputDirectory: options.output,
+    };
+  }
+  if (options.head === undefined || options.untracked || !['direct', 'merge-base'].includes(options.comparison ?? ''))
+    throw new Error('Invalid revision target');
+  return {
+    repository: options.repository,
+    base: options.base,
+    target: {
+      kind: 'revision',
+      head: options.head,
+      comparison: options.comparison === 'direct' ? 'direct' : 'merge-base',
+    },
+    outputDirectory: options.output,
+  };
+}
 export async function main(
   args: readonly string[] = process.argv.slice(2),
-  _environment: NodeJS.ProcessEnv = process.env,
+  environment: NodeJS.ProcessEnv = process.env,
 ): Promise<number> {
   let exitCode = 0;
   try {
     const version = await packageVersion();
     const command = new Command()
       .name('redline')
-      .description('Initiative 4.0 scaffold. Review execution is not implemented.')
+      .description('Bounded direct-runtime local Git reviews. RPC and publication are unavailable.')
       .version(version)
       .exitOverride()
       .configureOutput({
@@ -35,33 +79,94 @@ export async function main(
     command
       .command('status')
       .description('Show implemented and unavailable capabilities')
-      .option('--json', 'Print machine-readable scaffold status')
+      .option('--json', 'Print machine-readable status')
       .action((options: { json?: boolean }) => {
         process.stdout.write(
           options.json === true
             ? JSON.stringify(applicationStatus(version)) + '\n'
-            : 'Redline Initiative 4.0: scaffold\nReview, model, MCP and publication execution are not implemented.\nLocal execution uses Node or Bun; a standalone binary is not implemented.\nDocker delivery is scaffold-only.\n',
+            : 'Redline Initiative 4.0: local review\nGit capture, OpenAI SDK conversations, configured MCP tools and validated review artifacts are implemented.\nRPC and publication are not implemented. Local execution is unsandboxed. Docker delivery is scaffold-only.\n',
         );
       });
-    for (const name of ['review', 'rpc']) {
-      command
-        .command(name)
-        .description('Unavailable during Initiative 4.0 scaffolding')
-        .allowUnknownOption()
-        .allowExcessArguments()
-        .action(() => {
-          process.stderr.write('redline: ' + name + ' execution is not implemented in the Initiative 4.0 scaffold\n');
+    command
+      .command('review')
+      .description('Review immutable Git changes using explicit trusted local configuration')
+      .requiredOption('--repository <absolute-path>', 'Repository to capture')
+      .requiredOption('--base <revision>', 'Base revision')
+      .requiredOption('--config <absolute-path>', 'Trusted configuration outside the reviewed repository')
+      .requiredOption('--output <absolute-path>', 'New output directory outside the reviewed repository')
+      .option('--head <revision>', 'Committed head revision')
+      .option('--comparison <direct|merge-base>', 'Committed comparison mode')
+      .option('--worktree <staged|unstaged|all>', 'Working-tree snapshot mode')
+      .option('--untracked', 'Include eligible untracked files')
+      .action(async (options: Options) => {
+        let request: ReviewRequest;
+        let configuration;
+        try {
+          request = reviewRequest(options);
+          configuration = await Effect.runPromise(
+            loadConfiguration({ path: options.config, repository: options.repository, environment }),
+          );
+        } catch {
+          process.stderr.write(
+            'redline: invalid review arguments or trusted configuration; run redline review --help\n',
+          );
           exitCode = 2;
-        });
-    }
+          return;
+        }
+        process.stderr.write(
+          'WARNING: UNSANDBOXED local execution. Explicitly configured MCP tools can access files, networks, or commands. Redline does not run reviewed builds or scripts itself.\n',
+        );
+        const controller = new AbortController();
+        const cancel = () => controller.abort();
+        process.once('SIGINT', cancel);
+        process.once('SIGTERM', cancel);
+        try {
+          const result = await Effect.runPromise(
+            Effect.gen(function* () {
+              const application = yield* ReviewApplication;
+              return yield* application.review(request);
+            }).pipe(Effect.provide(createLocalReviewLayer(configuration, request, environment))),
+            { signal: controller.signal },
+          );
+          const redaction = new ToolAllowance();
+          redaction.register(configuration.selectedCredentials);
+          process.stdout.write(
+            'Review ' +
+              result.status +
+              '. Artifacts: ' +
+              JSON.stringify(redaction.redact(result.outputDirectory)) +
+              '\n',
+          );
+          exitCode = result.status === 'completed' ? 0 : result.status === 'cancelled' ? 130 : 1;
+        } catch {
+          exitCode = controller.signal.aborted ? 130 : 1;
+          process.stderr.write(
+            controller.signal.aborted
+              ? 'redline: review cancelled\n'
+              : 'redline: review failed; retained artifacts are not erased\n',
+          );
+        } finally {
+          process.removeListener('SIGINT', cancel);
+          process.removeListener('SIGTERM', cancel);
+        }
+      });
+    command
+      .command('rpc')
+      .description('Unavailable')
+      .allowUnknownOption()
+      .allowExcessArguments()
+      .action(() => {
+        process.stderr.write('redline: rpc execution is not implemented\n');
+        exitCode = 2;
+      });
     command.action(() => {
       command.outputHelp();
     });
     await command.parseAsync([...args], { from: 'user' });
     return exitCode;
   } catch (error) {
-    if (error instanceof CommanderError) return error.exitCode;
-    process.stderr.write('redline: scaffold command failed\n');
+    if (error instanceof CommanderError) return error.exitCode === 0 ? 0 : 2;
+    process.stderr.write('redline: command failed\n');
     return 1;
   }
 }

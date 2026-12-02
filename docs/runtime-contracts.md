@@ -3,7 +3,7 @@
 Use this record to distinguish native model drivers, the implemented direct conversation module, and the proposed durable executor. The owner approved the shared contract and Pi Durable scaffold in [#277](https://github.com/dragoscirjan/redline/issues/277), following the runtime comparison from [#241, N01](https://github.com/dragoscirjan/redline/issues/241).
 
 ::: warning Direct conversation module, not durable activation
-`ConversationRunner` is the shared interface. [#243](./conversations.md) now implements `ModelConversation` with direct SDKs, MCP and Effect, returning candidate JSON. `PiDurableConversation` still returns an explicit `Not implemented` failure. There is no Pi Durable dependency, runtime selector, durable storage, review application or CLI integration. Production policy remains direct SDKs and MCP with Effect managing bounded execution. This contract does not approve production Pi Durable activation or change that policy.
+`ConversationRunner` is the shared interface. [#243](./conversations.md) now implements `ModelConversation` with direct SDKs, MCP and Effect, returning candidate JSON. `PiDurableConversation` still returns an explicit `Not implemented` failure. There is no Pi Durable dependency, runtime selector, durable storage or durable CLI integration. The separate [direct-runtime local review application](./index.md) is now implemented. Production policy remains direct SDKs and MCP with Effect managing bounded execution. This contract does not approve production Pi Durable activation or change that policy.
 :::
 
 The earlier standalone recovery probe has been removed with its development dependencies. Its historical test results do not establish that the integrated executor works.
@@ -55,7 +55,7 @@ ReviewEngine
   -> Redline finding validation, coverage checks, and authoritative JSON
 ```
 
-This is a target design, not a working call chain. Trusted application composition would choose one implementation for a conversation. Reviewed source, model output, and tool results cannot choose it, change bindings, or select policy. There is no new public configuration flag or plugin registry.
+The direct-SDK local-review branch now executes. The Pi Durable branch remains a target design, not a working call chain. Trusted application composition would choose one implementation for a conversation. Reviewed source, model output, and tool results cannot choose it, change bindings, or select policy. There is no new public configuration flag or plugin registry.
 
 ### Execution ownership
 
@@ -88,7 +88,7 @@ The future durable state and lifecycle contracts must resolve all of the followi
 - Define how the review coordinator restores file progress and the shared allowance. Conversation recovery alone must not reset overall review accounting or omit coverage. Revalidate recovered candidates against captured source before authoritative output.
 - Preserve binding-local reasoning and native controls. The required concurrent two-SDK-family review remains separate acceptance evidence; two providers or endpoints behind one abstraction do not prove it.
 
-The scoped [MCP contract](./mcp.md) and [OpenAI driver contract](./model-drivers.md) remain independent module deliverables. #255 implements the first native SDK family, with global configuration and legacy flag migration explicitly deferred by the owner. The direct conversation module does not reopen tool permissions, complete N01's broader migration matrix or activate the CLI/review application. For #259, the owner approved replacing temporary warmup-only stopping with a module-level `ready`/`blocked` gate. Required failures block and optional failures warn. This [warmup handoff](./warmup.md#interpret-the-gate) does not activate CLI composition, which remains in N04-B/232-B.
+The scoped [MCP contract](./mcp.md) and [OpenAI driver contract](./model-drivers.md) remain independent module contracts. #255 implemented the first SDK family while deferring configuration migration. The owner subsequently approved the [local configuration, CLI and artifact contract for #262](./local-review-contract.md). The local application now consumes #259's `ready`/`blocked` warmup gate. Required failures block and optional failures warn. This does not reopen tool permissions, complete the broader migration matrix, enable publication or establish mixed-SDK acceptance.
 
 ## Check the current scaffold
 
@@ -107,7 +107,7 @@ The expected result is successful type checking and passing conversation, scaffo
 | Application/review-engine injection | Type checking verifies dependencies use the shared interface. Vitest alone does not check these erased TypeScript contracts.                               | Working application composition or review orchestration.                        |
 | Installed Node/Bun packages         | The shared modules and durable scaffold import safely without Pi Durable, pi-ai, or Chord. Installed Node/Bun execute direct native SDK/MCP conversations. | Durable Bun support, native API compatibility, Docker execution, or sandboxing. |
 
-The public boundaries were checked in red/green slices. Direct conversation loopbacks and installed Node/Bun calls now have [their own evidence](./conversations.md#verify-without-live-services). Conversation-integrated crash/restart, durable redaction/cancellation, storage failure/contention, installed durable-runtime, and artifact validation scenarios remain unimplemented and unverified. Direct execution tests do not establish durable conformance. OpenAI single-turn loopbacks and MCP module checks retain their separate evidence. Live/paid models, actual forge publication, Docker build/run, and performance/quality comparisons retain separate approvals.
+The public boundaries were checked in red/green slices. Direct conversation loopbacks and installed Node/Bun calls now have [their own evidence](./conversations.md#verify-without-live-services). Conversation-integrated crash/restart, durable redaction/cancellation, storage failure/contention, installed durable-runtime, and durable-artifact validation scenarios remain unimplemented and unverified. Local non-durable review validation and installed CLI loopbacks now have [their own evidence](./index.md#verify-without-paid-calls). Direct execution tests do not establish durable conformance. OpenAI single-turn loopbacks and MCP module checks retain their separate evidence. Live/paid models, actual forge publication, Docker build/run, and performance/quality comparisons retain separate approvals.
 
 ## Sources and evidence limits
 

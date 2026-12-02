@@ -1,0 +1,93 @@
+# Local review contract for #262
+
+This record defines the owner-approved local-review contract for [#262](https://github.com/dragoscirjan/redline/issues/262). The local command now implements this contract. Deterministic loopback evidence does not establish live-provider quality, mixed-SDK acceptance or production automation. The owner approved the contract and the parser/validator, `ReviewApplication`, and actual CLI test boundaries in the implementation session.
+
+## Select trusted configuration
+
+The command requires `--config <absolute-path>` outside the canonical reviewed repository. It does not discover configuration, map legacy flags, or use ambient SDK credentials. Strict version-1 JSON requires these groups:
+
+| Group      | Contract                                                                      |
+| ---------- | ----------------------------------------------------------------------------- |
+| `version`  | `1`.                                                                          |
+| `profile`  | `"local"`. Other CLI profiles fail explicitly until their integration exists. |
+| `bindings` | Existing `ModelBinding` fields plus per-binding conversation controls.        |
+| `roles`    | Explicit `warmup` and `review` binding IDs.                                   |
+| `run`      | Existing `RunLimits` shared by all stages.                                    |
+| `review`   | Finding scope, concurrency, maximum attempts, and retry timeout increment.    |
+| `mcp`      | Explicitly selected servers and tool permissions.                             |
+| `warmup`   | Existing component checks and selected/disabled indexing contract.            |
+
+Credential references name exact environment variables. Resolve only selected references and isolate their values per model binding or MCP connection. Reject unknown settings, unavailable required capabilities, and unsupported controls. Preserve owner-selected reasoning. Never substitute providers implicitly.
+
+Before execution, warn that bare local execution is unsandboxed and configured MCP tools can access files, networks, or commands. Configuration approval does not authorize reviewed scripts, repository-selected executables, inherited repository tool configuration, or broader CI permissions. The existing MCP module's local permissions and selected destinations still apply.
+
+## Invoke the command
+
+The repository, base, configuration, and output arguments are required. The output must be a new absolute directory outside the reviewed repository, with an existing parent.
+
+```text
+redline review --repository <absolute-path> --base <revision>
+  --config <absolute-path> --output <absolute-path>
+  --head <revision> --comparison <direct|merge-base>
+```
+
+Alternatively, replace head/comparison with `--worktree <staged|unstaged|all>`. Untracked files require `--untracked`. Capture retains its existing target compatibility and path rules.
+
+| Exit code | Meaning                                                            |
+| --------- | ------------------------------------------------------------------ |
+| `0`       | A completed review, with or without findings.                      |
+| `1`       | Incomplete, failed, deadline-exhausted, or artifact-write failure. |
+| `2`       | Startup argument or configuration validation failed.               |
+| `130`     | Cancelled.                                                         |
+
+Findings do not themselves make execution fail. Missing required coverage must not produce a complete clean review.
+
+Capture-time output checks return `1`. For example, an existing absolute output directory passes startup argument validation but is rejected during capture.
+
+The shared deadline also bounds artifact finalization. If it interrupts writing, the application returns `deadline-exhausted` and retains any files already written. A partial artifact set is not a complete review. Retry with a new output directory; the runtime does not overwrite or automatically remove the partial run.
+
+## Persist validated artifacts
+
+Retain the [capture artifacts](./capture.md#inspect-artifacts). Root `warmup.json` is written only when warmup produced a report. A warmup failure without a report can still produce failed review artifacts; in that case, the missing `warmup.json` is not a separate artifact-write failure. The review outputs are:
+
+- `reviews/<fileId>.json` and `reviews/<fileId>.md` for each file record.
+- `reviews/summary.json` and `reviews/summary.md` for the execution summary.
+- `reviews/review.json` and `reviews/review.md` for the authoritative aggregate review and its projection.
+
+Keep model finding-document version 4. Direct-runtime candidates retain the parked native `impactAnalysis` metadata alongside that finding portion. Validate and remove the impact metadata before parsing v4; re-resolve its caller citations from captured head and downgrade checked indexing claims without a successful per-file selected query. Migrate persisted file records from version 4 to 5, summaries from version 3 to 4, and aggregate reviews from version 2 to 3. Replace harness metadata with direct-runtime identity and explicit binding, driver, and native-API metadata. Include capture identity, policy digest, usage, coverage, omissions, and candidate rejection reasons. Never invent legacy harness identities for direct drivers.
+
+Validate findings against authoritative changed lines and captured source before authoritative output. Redact selected credentials before persistence, including errors, diagnostics, suggestions, and fix prompts. Startup rejects selected credentials whose sensitive representations collide with fixed artifact field names, literals, or the redaction marker. This preserves schema validity without exempting metadata from redaction.
+
+A unified suggestion is omitted if credential redaction would change its bytes. Keep the validated finding and redacted fix guidance; do not treat a redacted diff as an exact replacement for raw source. Use bounded, create-only writes and do not overwrite existing runs. An artifact-write failure is an execution failure, not success without reports.
+
+Disable result-cache reuse until N07-A. Keep verifier activation gated. Restore the policy as version 13 with only the direct-runtime instruction changes required by this migration. Preserve the existing review criteria. Do not import archived runtime code into production.
+
+## Implement and verify in slices
+
+Use successive red/green slices at the approved public boundaries:
+
+| Boundary                                  | What it proves                                                  | What it does not prove                                       |
+| ----------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------ |
+| Finding parser and validator              | Schema rejection and authoritative diff/source evidence checks. | Review orchestration or CLI wiring.                          |
+| `ReviewApplication`                       | Coverage, shared budgets, warmup gating, and artifacts.         | CLI argument and startup wiring.                             |
+| Actual CLI with loopback SDK/MCP fixtures | Command-to-artifact behavior without live providers.            | Live-provider quality, billing, Docker, RPC, or publication. |
+
+### Current parser implementation
+
+`parseFileReviewDocument` in `src/review/report.ts` now parses version-4 candidates and retains the version-2/version-3 compatibility migrations. It adapts the compatible pure parser from `src.pre-v4/review/report.ts` without importing that archive. The archive's executor, bundle loader, and source validator are not active dependencies.
+
+The parser enforces a 1 MiB UTF-8 input limit, six-digit manifest file IDs, at most 10 findings, bounded fields and arrays, and at most two version-4 context requests. It rejects unknown fields, invalid graph identity digests, model-claimed verification, and model-claimed verified remediation. It preserves original candidate indexes and isolates malformed candidates without changing a `findings` outcome to `clean`.
+
+These are schema checks, not source validation. Graph identity checks do not prove a graph fact is true. Syntax and schema errors do not echo raw model text, but the parsed candidate still contains untrusted text and requires selected-credential redaction before persistence.
+
+Run the parser and composition checks from the approved contributor checkout:
+
+```bash
+mise exec -- pnpm exec vitest run src/review/report.test.ts src/application/composition.integration.test.ts --coverage.enabled=false
+```
+
+Source/evidence validation, bounded orchestration, explicit local configuration, CLI composition and artifact migration now execute through one shared application. Review tests exercise actual OpenAI SDK/MCP loopbacks, and package tests execute installed Node/Bun review commands. Captured-byte fingerprints prevent source changes from becoming new authority on retry. The writer validates schema, identity, coverage and source evidence again before create-only JSON/Markdown persistence.
+
+The local integration supplies bounded static-head source candidates, not an indexed graph artifact. Graph-only provenance is rejected rather than promoted to source authority. Independent verification, cache reuse, replay, RPC and publication remain unavailable. Parsing a document alone does not establish source validity or review completeness.
+
+Protected instruction changes require separate exact-diff approval. This contract does not authorize dependency installation, live/paid calls, commits, publication, merges, releases, or workspace cleanup.

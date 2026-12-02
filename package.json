@@ -20,6 +20,7 @@
     "bin/*.mjs",
     "dist/**/*.js",
     "src/**/*.ts",
+    "prompts/v13/*.md",
     "!src/**/*.test.ts",
     "!src/**/*.fixture.*",
     "!dist/**/*.test.js",

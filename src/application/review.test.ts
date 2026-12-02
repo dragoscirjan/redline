@@ -2,8 +2,8 @@ import { Effect } from 'effect';
 import { describe, expect, it } from 'vitest';
 import { ReviewApplication, type ReviewRequest } from './review.ts';
 
-describe('review application prototype', () => {
-  it('accepts a review request but fails explicitly while its body is unimplemented', async () => {
+describe('unconfigured review application', () => {
+  it('rejects review requests without an explicitly configured application layer', async () => {
     const request: ReviewRequest = {
       repository: '/unused/repository',
       base: 'base',
@@ -14,6 +14,6 @@ describe('review application prototype', () => {
       return yield* application.review(request);
     }).pipe(Effect.provide(ReviewApplication.layer));
 
-    await expect(Effect.runPromise(review)).rejects.toThrow('Not implemented');
+    await expect(Effect.runPromise(review)).rejects.toThrow('requires trusted configuration');
   });
 });

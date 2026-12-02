@@ -123,7 +123,7 @@ export function prepareWarmupTools(
     content: [{ type: 'text', text: 'Warmup observation or prerequisite did not succeed.' }],
     redacted: false,
   });
-  const tools: ToolDispatcher = {
+  const tools: Pick<ToolDispatcher, 'call'> = {
     call: (call, toolContext) =>
       Effect.gen(function* () {
         const selected = plan.get(call.name);

@@ -67,11 +67,12 @@ for the affected languages and extensions. All implementation must also follow
 
 ### Status and design boundaries
 
-The active checkout is an Initiative 4.0 scaffold. Help/status, bounded immutable
-Git capture, scoped MCP/captured-source tool module APIs, and native OpenAI
-single-turn driver module APIs work. Bounded direct-SDK/Effect conversations
-return candidate JSON. Review orchestration, finding validation, RPC, and
-publication remain unimplemented.
+The active checkout implements Initiative 4.0 local Git review. Help/status,
+immutable capture, scoped MCP/captured-source tools, native OpenAI
+Chat/Responses conversations, finding/source validation, and JSON/Markdown
+artifacts work through one bounded direct-SDK/Effect application. RPC,
+publication, other native SDK families, result-cache reuse, independent
+verification, and Pi Durable remain unimplemented or gated.
 The preceding runtime is parked under
 `src.pre-v4/` and `archive/pre-v4/`, not an active fallback or proof of delivery.
 Replacement, evaluation, cutover, and retirement each require acceptance

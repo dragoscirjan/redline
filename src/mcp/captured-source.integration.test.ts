@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import { link, mkdtemp, mkdir, rename, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Effect } from 'effect';
 import { execaSync } from 'execa';
 import { afterEach, describe, expect, it } from 'vitest';
+import { loadReviewBundle } from '../review/bundle.ts';
 import { GitRevisionSource } from '../revision-source/git.ts';
 import type { CapturedRevision } from '../revision-source/types.ts';
 import { McpClient } from './client.ts';
@@ -70,6 +72,34 @@ describe('captured-source review tools', () => {
       await dispatch(captured, { kind: 'capture', name: 'read_diff', arguments: { fileId: '000001' } }),
     ).toMatchObject({ content: { fileId: '000001', text: '@@ -1 +1 @@\n-old\n+new\n' } });
   });
+  it.each([
+    ['list_files', 'added'],
+    ['list_files', 'deleted'],
+    ['list_files', 'renamed'],
+    ['search', 'added'],
+    ['search', 'deleted'],
+    ['search', 'renamed'],
+  ] as const)('rejects %s completeness after a captured file is %s', async (name, change) => {
+    const captured = await capture();
+    const head = 'a'.repeat(40);
+    const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+    const sourceHashes = new Map([
+      [JSON.stringify([head, 'example.ts']), hash('first\r\nsecond needle\nthird needle')],
+      [JSON.stringify([head, 'nested/other.ts']), hash('other needle\n')],
+      [JSON.stringify(['inventory', head]), hash(JSON.stringify(['example.ts', 'nested/other.ts']))],
+    ]);
+    const bound = {
+      ...captured,
+      sourceHashes,
+      contextSnapshot: { repository: '/synthetic', base: 'b'.repeat(40), head },
+    };
+    if (change === 'added') await writeFile(join(captured.sourceDirectory, 'extra.ts'), 'extra needle\n');
+    else if (change === 'deleted') await rm(join(captured.sourceDirectory, 'example.ts'));
+    else await rename(join(captured.sourceDirectory, 'example.ts'), join(captured.sourceDirectory, 'renamed.ts'));
+    const args = name === 'list_files' ? { prefix: '', limit: 100 } : { query: 'needle', limit: 100 };
+    await expect(dispatch(bound, { kind: 'capture', name, arguments: args })).rejects.toThrow('capture-changed');
+  });
+
   it('filters capture paths and preserves UTF-8 text with exact matching line numbers', async () => {
     const captured = await capture();
     await writeFile(join(captured.sourceDirectory, 'nested', 'unicode.ts'), 'π first\r\nλ needle\r\n');
@@ -344,6 +374,7 @@ describe('captured-source review tools', () => {
       }).stdout;
     git('init', '--quiet', '--template=');
     await writeFile(join(repository, 'example.ts'), 'old\n');
+    await writeFile(join(repository, 'asset.bin'), Buffer.from([0, 255]));
     git('add', '.');
     git('commit', '-qm', 'base');
     const base = git('rev-parse', 'HEAD');
@@ -360,15 +391,27 @@ describe('captured-source review tools', () => {
       environment,
     ).capture(new AbortController().signal);
     try {
+      const bundle = await loadReviewBundle(captured, AbortSignal.timeout(2000));
+      const bound = { ...captured, sourceHashes: bundle.sourceHashes };
+      expect(
+        await dispatch(bound, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 100 } }),
+      ).toMatchObject({
+        content: { files: ['example.ts'], complete: true },
+      });
+      expect(
+        await dispatch(bound, { kind: 'capture', name: 'search', arguments: { query: 'captured', limit: 100 } }),
+      ).toMatchObject({
+        content: { matches: [{ path: 'example.ts', line: 1, text: 'captured\n' }], complete: true },
+      });
       await writeFile(join(repository, 'example.ts'), 'changed-after-capture\n');
       expect(
-        await dispatch(captured, {
+        await dispatch(bound, {
           kind: 'capture',
           name: 'read_file',
           arguments: { path: 'example.ts', startLine: 1, endLine: 1 },
         }),
       ).toMatchObject({ content: { text: 'captured\n' } });
-      const diff = await dispatch(captured, { kind: 'capture', name: 'read_diff', arguments: { fileId: '000001' } });
+      const diff = await dispatch(bound, { kind: 'capture', name: 'read_diff', arguments: { fileId: '000001' } });
       expect(JSON.stringify(diff)).toContain('+captured');
       expect(JSON.stringify(diff)).not.toContain('changed-after-capture');
     } finally {

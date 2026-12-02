@@ -8,7 +8,6 @@ import { ModelBindings } from '../model-runtime/bindings.ts';
 import { ModelConversation, type ConversationRunner } from '../model-runtime/conversation.ts';
 import { AnthropicDriver } from '../model-runtime/drivers/anthropic.ts';
 import { GeminiDriver } from '../model-runtime/drivers/gemini.ts';
-import { OpenAiDriver } from '../model-runtime/drivers/openai.ts';
 import { fixtureBinding, fixtureRequest } from '../model-runtime/model.fixture.ts';
 import type { ConversationResult } from '../model-runtime/types.ts';
 import { OperationalEvents } from '../observability/service.ts';
@@ -38,6 +37,7 @@ import type { CapturedRevision } from '../revision-source/types.ts';
 import { ReviewRpcService, type RpcRunHandle } from '../rpc/service.ts';
 import { createReviewLayer } from './composition.ts';
 import type { ReviewDependencies } from './composition.ts';
+import { localConfiguration } from './configuration.fixture.ts';
 import { loadConfiguration, parseConfiguration, validateOfflineProfile } from './configuration.ts';
 import type { ReviewApplication } from './review.ts';
 import { WarmupService, type WarmupReport } from './warmup.ts';
@@ -93,16 +93,21 @@ describe('architecture prototypes', () => {
     ['file', formatFileReview],
     ['GitHub', formatGitHubReview],
   ] as const)('does not fabricate a %s report projection', (_name, format) => {
-    expect(() => format(undefined)).toThrow('Not implemented');
+    expect(() => Reflect.apply(format, undefined, [undefined])).toThrow('Not implemented');
   });
   it('keeps publication replay separate from model and tool dependencies', async () => {
     await expect(
       Effect.runPromise(
-        new PublicationService().publish(undefined, undefined, undefined, {
-          artifacts: new ReviewWriter(),
-          publisher: new GitHubPublisher(),
-          events: new OperationalEvents(),
-        }),
+        Reflect.apply(PublicationService.prototype.publish, new PublicationService(), [
+          undefined,
+          undefined,
+          undefined,
+          {
+            artifacts: new ReviewWriter(),
+            publisher: new GitHubPublisher(),
+            events: new OperationalEvents(),
+          },
+        ]),
       ),
     ).rejects.toThrow('Not implemented');
     expectTypeOf<PublicationService['publish']>().returns.toEqualTypeOf<Effect.Effect<PublicationReceipt, Error>>();
@@ -112,17 +117,20 @@ describe('architecture prototypes', () => {
   });
 
   it.each([
-    ['artifact writes', () => new ReviewWriter().write(undefined, undefined, undefined)],
     ['artifact replay reads', () => new ReviewWriter().read(undefined, undefined)],
     ['cache lookup', () => new ReviewReuseStore().lookup(undefined, undefined)],
-    ['cache persistence', () => new ReviewReuseStore().persist(undefined, undefined, undefined)],
+    [
+      'cache persistence',
+      (): Effect.Effect<unknown, Error> =>
+        Reflect.apply(ReviewReuseStore.prototype.persist, new ReviewReuseStore(), [undefined, undefined, undefined]),
+    ],
     ['operational logging', () => new OperationalEvents().record(undefined)],
     ['telemetry export', () => new OperationalEvents().exportTelemetry(undefined, undefined)],
   ] as const)('does not perform %s before implementation', async (_name, operation) => {
     await expect(Effect.runPromise(operation())).rejects.toThrow('Not implemented');
   });
-  it('does not manufacture prompts or claim that review orchestration is implemented', () => {
-    expect(buildReviewPrompt).toThrow('Not implemented');
+  it('keeps prompt inputs explicit and preserves the shared scoped engine contracts', () => {
+    expect(buildReviewPrompt).toThrow();
     expectTypeOf<typeof buildReviewPrompt>().parameter(0).toEqualTypeOf<import('../review/types.ts').FileReviewInput>();
     expectTypeOf<ReviewEngine['reviewFile']>().returns.toEqualTypeOf<
       Effect.Effect<CandidateValidationResult, Error, Scope.Scope>
@@ -137,14 +145,32 @@ describe('architecture prototypes', () => {
     expectTypeOf<typeof createReviewLayer>().returns.toEqualTypeOf<Layer.Layer<ReviewApplication, Error>>();
   });
 
-  it.each([
-    ['review parsing', () => parseFileReviewDocument('')],
-    ['suggestion rendering', () => renderSuggestion([], [])],
-    ['cross-file synthesis', () => synthesizeReview([], { fileReviews: 25, inlineComments: 100 })],
-  ] as const)('does not fabricate %s output', (_name, operation) => {
-    expect(operation).toThrow('Not implemented');
+  it('parses candidate documents but requires authoritative context for validation', () => {
+    expect(() => parseFileReviewDocument('')).toThrow('not valid JSON');
+    const document = parseFileReviewDocument(
+      JSON.stringify({
+        version: 4,
+        fileId: '000001',
+        outcome: 'clean',
+        findings: [],
+        contextRequests: [],
+      }),
+    );
+    expect(document.outcome).toBe('clean');
+    expect(() =>
+      Reflect.apply(FileReviewValidator.prototype.validateCandidates, new FileReviewValidator(), [document, undefined]),
+    ).toThrow('identity');
   });
-  it('does not validate a clean document without an authoritative validation implementation', () => {
+
+  it('keeps pure empty projections separate from a completed review', () => {
+    expect(renderSuggestion([], [])).toBe('');
+    expect(synthesizeReview([], { fileReviews: 25, inlineComments: 100 })).toMatchObject({
+      version: 1,
+      groups: [],
+      decisions: [],
+    });
+  });
+  it('does not validate a clean document without authoritative capture identity', () => {
     const document: FileReviewDocument = {
       version: 4,
       fileId: '000001',
@@ -155,7 +181,9 @@ describe('architecture prototypes', () => {
       rejectedCandidates: [],
       contextRequests: [],
     };
-    expect(() => new FileReviewValidator().validateCandidates(document, undefined)).toThrow('Not implemented');
+    expect(() =>
+      Reflect.apply(FileReviewValidator.prototype.validateCandidates, new FileReviewValidator(), [document, undefined]),
+    ).toThrow('identity');
     expectTypeOf<FileReviewValidator['validateFinding']>().returns.toEqualTypeOf<ValidatedFinding>();
     expectTypeOf<typeof buildRemediation>().returns.toEqualTypeOf<Promise<Remediation>>();
   });
@@ -181,15 +209,20 @@ describe('architecture prototypes', () => {
   });
 
   it('does not accept undecided configuration as a validated configuration', () => {
-    expect(() => parseConfiguration(undefined)).toThrow('Not implemented');
+    expect(() => parseConfiguration(undefined)).toThrow('Invalid local review configuration');
   });
-  it.each([
-    ['configuration loading', () => loadConfiguration(undefined)],
-    ['offline provisioning', () => validateOfflineProfile(undefined)],
-    ['binding resolution', () => new ModelBindings().resolve(undefined, undefined, [new OpenAiDriver()])],
-    ['credential selection', () => new ModelBindings().resolveCredential({ kind: 'none' })],
-  ] as const)('keeps %s explicitly unfinished', async (_name, operation) => {
-    await expect(Effect.runPromise(operation())).rejects.toThrow('Not implemented');
+  it('fails closed on invalid startup while preserving explicit credential-free bindings', async () => {
+    const configuration = parseConfiguration(localConfiguration());
+    await expect(
+      Effect.runPromise(loadConfiguration({ path: 'relative', repository: '/unused', environment: {} })),
+    ).rejects.toThrow('configuration');
+    await expect(Effect.runPromise(validateOfflineProfile(configuration))).rejects.toThrow('Not implemented');
+    await expect(Effect.runPromise(new ModelBindings().resolve('review', configuration, []))).rejects.toThrow(
+      'credential',
+    );
+    await expect(Effect.runPromise(new ModelBindings().resolveCredential({ kind: 'none' }))).resolves.toEqual({
+      kind: 'none',
+    });
   });
 
   const drivers = [

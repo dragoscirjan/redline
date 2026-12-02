@@ -5,7 +5,7 @@ import { lstat, mkdir, mkdtemp, open, readlink, realpath, rm, writeFile } from '
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { buildBundle, MAX_CAPTURE_FILES, type BundleGit } from '../context-bundle.ts';
-import { executable, GitCommand, gitEnvironment, inside, LocalOperationError, repositoryBoundary } from './process.ts';
+import { executable, GitCommand, gitEnvironment, inside, LocalOperationError, repositoryRoot } from './process.ts';
 import type { CaptureRequest, CapturedRevision, RevisionSource } from './types.ts';
 
 const MAX_FILES = MAX_CAPTURE_FILES;
@@ -208,13 +208,10 @@ export class GitRevisionSource implements RevisionSource {
     if (options.target.kind === 'worktree' && options.target.mode === 'staged' && options.target.untracked) {
       throw new LocalOperationError('untracked files cannot be included in a staged-only capture');
     }
-    const directory = await realpath(options.repository);
-    const boundary = await repositoryBoundary(directory);
-    const command = await executable('git', this.environment.PATH ?? '', boundary);
+    const root = await repositoryRoot(options.repository, this.environment, signal);
+    const command = await executable('git', this.environment.PATH ?? '', root);
     const env = gitEnvironment(command, this.environment);
-    let original = new GitCommand(command, directory, env, signal);
-    const root = await realpath(gitPath(await original.run(['rev-parse', '--show-toplevel'])));
-    original = new GitCommand(command, root, env, signal);
+    const original = new GitCommand(command, root, env, signal);
     const originalHead = decode.decode(await original.run(['rev-parse', '--verify', 'HEAD'])).trim();
     const refs = decode
       .decode(await original.run(['for-each-ref', '--format=%(objectname) %(refname)']))

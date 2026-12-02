@@ -3,7 +3,7 @@
 Use `ModelConversation.run()` to execute one binding-local conversation through a native driver and the existing tool dispatcher. [#243](https://github.com/dragoscirjan/redline/issues/243) implements this direct-SDK/Effect module. It returns schema-checked candidate JSON, not a validated review.
 
 ::: warning Module API, not a review command
-The [warmup module](./warmup.md) now consumes this executor for validated diagnostics and service gating. The CLI, review application, finding validation, RPC and publication remain unimplemented. This module does not activate Pi Durable, persistence, recovery, configuration loading or live providers. `PiDurableConversation` remains an explicit scaffold. See the [separate durable integration proposal](./runtime-contracts.md).
+The [warmup module](./warmup.md) now consumes this executor for validated diagnostics and service gating. The [local review application](./index.md) now consumes this executor and adds trusted configuration, finding validation and artifacts. RPC and publication remain unimplemented. The executor itself does not activate Pi Durable, persistence, recovery or live providers. `PiDurableConversation` remains an explicit scaffold. See the [separate durable integration proposal](./runtime-contracts.md).
 :::
 
 ## Prepare trusted inputs

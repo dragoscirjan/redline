@@ -25,7 +25,8 @@ It stops on the first failure and runs, in order:
 2. `mise run typecheck`: TypeScript without emission.
 3. `mise run lint`: Tempel-based ESLint checks with zero warnings allowed.
 4. `mise run test`: active Vitest/Bats tests for Git capture, bounded MCP/tools,
-   native model modules, unavailable review/RPC behavior, installed Node/Bun
+   native model modules, explicit local configuration, review validation and
+   orchestration, CLI-to-artifact behavior, unavailable RPC, installed Node/Bun
    packages, quality configuration, and delivery boundaries.
 5. `mise run docs`: VitePress build.
 6. `mise run commitlint`: Conventional Commit messages in the selected Git range.
@@ -114,9 +115,10 @@ review-quality evaluation, and Git hooks. Do not claim those passed or add
 no-op replacements; additions need a separate reviewed change. No separate docs link checker or usability-test tool is configured.
 
 Passing gates do not establish live model quality, forge publication, production
-Action compatibility, or direct-runtime delivery. Preceding-runtime live-harness
-and archived results are legacy evidence, not proof of new behavior. Rendering
-does not prove examples, comprehension, usability, services, or production behavior.
+Action compatibility, or full mixed-SDK acceptance. Local-review loopbacks are
+deterministic evidence, not live-provider or production evidence. Preceding-runtime
+live-harness and archived results remain legacy evidence. Rendering does not prove
+examples, comprehension, usability, services, or production behavior.
 
 ## Completion
 

@@ -15,6 +15,7 @@ export default defineConfig({
       { text: 'Contributor quality', link: '/quality' },
       { text: 'Architecture', link: '/architecture' },
       { text: 'Conversation contract', link: '/runtime-contracts' },
+      { text: 'Local review contract', link: '/local-review-contract' },
     ],
     sidebar: [
       { text: 'Local command', link: '/' },
@@ -26,6 +27,7 @@ export default defineConfig({
       { text: 'Contributor quality checks', link: '/quality' },
       { text: 'Architecture and limits', link: '/architecture' },
       { text: 'Conversation contract and Pi Durable', link: '/runtime-contracts' },
+      { text: 'Local review contract for #262', link: '/local-review-contract' },
     ],
   },
 });

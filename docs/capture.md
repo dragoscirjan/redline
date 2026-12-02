@@ -1,6 +1,6 @@
 # Capture a Git change
 
-Use the revision-source adapter to build a review context bundle without executing reviewed code or modifying the source repository. This is a developer module API in the current checkout, not a published command or stable package export.
+Use the revision-source adapter to build a review context bundle without executing reviewed code or modifying the source repository. This page describes the developer capture API. The [local review command](./index.md) now consumes it, but capture alone is not a review or a stable package export.
 
 ## Prerequisites and privacy
 
@@ -89,7 +89,7 @@ The bundle is context, not a review result. No findings, clean-review verdict or
 
 Capture requires a non-bare Git worktree with a committed `HEAD`. Resolve unmerged index entries and stage intent-to-add files before capture. Materialize sparse or skip-worktree entries first. Unsupported index states fail without changing the source index.
 
-The adapter does not fetch missing commits, initialize submodules, follow symlink targets or execute reviewed code. Jujutsu and Mercurial adapters, review orchestration and validated review-result persistence remain unimplemented. A capture bundle is not a review report.
+The adapter does not fetch missing commits, initialize submodules, follow symlink targets or execute reviewed code. Jujutsu and Mercurial adapters remain unimplemented. The separate [local review application](./index.md) now adds orchestration and validated review-result persistence. A capture bundle is not a review report.
 
 ## Bounds and failure behavior
 

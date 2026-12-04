@@ -10,6 +10,94 @@ import { formatFileRecord, formatFileReview } from './file/format.ts';
 import { formatGitHubFinding, formatGitHubFile, formatGitHubReview } from './github/format.ts';
 import { presentationFixture } from './review.fixture.ts';
 
+it('wraps CJK impact text by independently calculated terminal cells', async () => {
+  const fixture = await presentationFixture({
+    version: 4,
+    fileId: '000001',
+    outcome: 'clean',
+    contextRequests: [],
+    findings: [],
+    impactAnalysis: {
+      status: 'not-applicable',
+      changedSymbols: [],
+      callers: [],
+      summary: '界'.repeat(23),
+      limitation: '',
+    },
+  });
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const output = formatCliReview(fixture.result.projection, { columns: 24 });
+    // Each 界 occupies two cells. Reserving one of 24 columns allows 11 per line, not 23.
+    expect(output.split('\n').filter((line) => line.includes('界'))).toEqual(['界'.repeat(11), '界'.repeat(11), '界']);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each([
+  { name: 'combining accents', glyph: 'e\u0301', count: 24, expected: ['e\u0301'.repeat(23), 'e\u0301'] },
+  { name: 'two-cell emoji', glyph: '😀', count: 12, expected: ['😀'.repeat(11), '😀'] },
+])('preserves $name graphemes while fitting terminal cells', async ({ glyph, count, expected }) => {
+  const fixture = await presentationFixture({
+    version: 4,
+    fileId: '000001',
+    outcome: 'clean',
+    contextRequests: [],
+    findings: [],
+    impactAnalysis: {
+      status: 'not-applicable',
+      changedSymbols: [],
+      callers: [],
+      summary: glyph.repeat(count),
+      limitation: '',
+    },
+  });
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const output = formatCliReview(fixture.result.projection, { columns: 24 });
+    expect(output.split('\n').filter((line) => line.includes(glyph))).toEqual(expected);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each(['LEFT', 'RIGHT'] as const)('uses native GitHub suggestions only for applicable %s findings', async (side) => {
+  const fixture = await presentationFixture({
+    version: 4,
+    fileId: '000001',
+    outcome: 'findings',
+    contextRequests: [],
+    findings: [
+      finding({
+        side,
+        evidence: side === 'LEFT' ? 'return request;' : 'return retry(request);',
+        remediationStatus: 'proposed',
+        suggestedChange: 'return retry(request, signal);',
+      }),
+    ],
+  });
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const projection = fixture.result.projection;
+    const first = readReviewProjection(projection).findings[0];
+    if (first === undefined) throw new Error('Missing finding');
+    const body = formatGitHubFinding(
+      projection,
+      { repository: 'owner/repo', pullRequest: 260, head: fixture.head },
+      first.id,
+    );
+    expect(body.includes('```suggestion\n')).toBe(side === 'RIGHT');
+    expect(body).toContain(
+      side === 'LEFT'
+        ? 'Proposed diff, apply manually:\n\n```diff\n-return request;\n+return retry(request, signal);\n```'
+        : '```suggestion\nreturn retry(request, signal);\n```',
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
 it('keeps source-validated delete-only proposals manual and rejects changed evidence before issuing a handle', async () => {
   const fixture = await presentationFixture({
     version: 4,
@@ -168,9 +256,10 @@ it('sanitizes reviewed text, bounds narrow terminals and refuses sanitized apply
     expect(github).not.toContain('<script>');
     for (const columns of [2, 8, 24, 80]) {
       const terminal = formatCliReview(projection, { columns, isTTY: true, color: false });
-      expect(terminal.split('\n').every((line) => Array.from(line).length < columns)).toBe(true);
+      // This fixture has only ASCII and one two-cell emoji after sanitization.
+      expect(terminal.split('\n').every((line) => line.replaceAll('😀', 'xx').length < columns)).toBe(true);
       expect(terminal).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u);
-      expect(terminal.replaceAll('\n', '')).toContain('😀');
+      expect(terminal.replaceAll('\n', '')).toContain(columns === 2 ? '?' : '😀');
     }
     for (const output of [markdown, github, formatCliReview(projection)]) {
       for (const control of ['\u001b', '\u0000', '\u202e', '\r']) expect(output).not.toContain(control);

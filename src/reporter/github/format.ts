@@ -116,8 +116,8 @@ export function formatGitHubFinding(
       .filter((line) => line.startsWith('+'))
       .map((line) => line.slice(1));
     const text = replacement.join('\n');
-    // Never turn sanitization into a different apply-able change.
-    if (replacement.length > 0 && codeText(text) === text)
+    // GitHub cannot apply suggestions to removed lines or sanitized replacement bytes.
+    if (finding.side === 'RIGHT' && replacement.length > 0 && codeText(text) === text)
       lines.push('Suggested change, not test-verified:', '', codeBlock(text, 'suggestion'), '');
     else lines.push('Proposed diff, apply manually:', '', codeBlock(finding.suggestion, 'diff'), '');
   }

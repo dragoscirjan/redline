@@ -119,7 +119,7 @@ Capture preserves the source index and working tree. Concurrent changes during c
 
 ## Inspect the result
 
-The terminal prints the execution status, coverage, verdict, model-reported impact notes and validated findings. It prints no progress animation or color when redirected. `NO_COLOR` or `TERM=dumb` disables terminal color.
+The terminal prints the execution status, coverage, verdict, model-reported impact notes and validated findings. It prints no progress animation or color when redirected. `NO_COLOR` or `TERM=dumb` disables terminal color. Wrapping preserves grapheme clusters and measures terminal cells. A glyph wider than the available line becomes `?` in terminal output; saved artifacts keep the full text.
 
 The deterministic clean loopback fixture produces this summary:
 

@@ -1,4 +1,5 @@
-import { watch, writeFileSync } from 'node:fs';
+import { watch } from 'node:fs';
+import * as fileSystem from 'node:fs/promises';
 import { mkdir, readFile, readdir, writeFile, rm, symlink, cp } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Effect } from 'effect';
@@ -23,6 +24,11 @@ import { loadConfiguration } from './configuration.ts';
 import { reviewFixture } from './review.fixture.ts';
 import { ReviewApplication } from './review.ts';
 import { WarmupService } from './warmup.ts';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...original, link: vi.fn(original.link) };
+});
 
 async function run(fixture: Awaited<ReturnType<typeof reviewFixture>>, mcp?: McpClient) {
   const path = join(fixture.root, 'configuration.json');
@@ -313,24 +319,15 @@ it('reviews RIGHT findings when a captured symlink becomes a regular text file',
 
 it('retains authoritative JSON when a later Markdown destination cannot be written', async () => {
   const fixture = await reviewFixture();
-  let blocked = false;
-  let watchError: unknown;
-  const watcher = watch(fixture.root, { recursive: true }, () => {
-    if (blocked || watchError !== undefined) return;
-    try {
-      writeFileSync(join(fixture.outputDirectory, 'reviews/000001.md'), 'existing Markdown', { flag: 'wx' });
-      blocked = true;
-    } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) watchError = error;
-    }
-  });
-  watcher.on('error', (error) => {
-    watchError = error;
+  const markdown = join(fixture.outputDirectory, 'reviews/000001.md');
+  const originalLink = (await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')).link;
+  // Intercept only the filesystem boundary. The blocker exists before the actual create-only link.
+  const linkBoundary = vi.mocked(fileSystem.link).mockImplementation(async (source, destination) => {
+    if (destination === markdown) await writeFile(markdown, 'existing Markdown', { flag: 'wx' });
+    return originalLink(source, destination);
   });
   try {
     await expect(run(fixture)).rejects.toThrow('Review artifact validation or write failed');
-    expect(watchError).toBeUndefined();
-    expect(blocked).toBe(true);
     expect(
       parseReviewDocument(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'))),
     ).toMatchObject({
@@ -349,9 +346,9 @@ it('retains authoritative JSON when a later Markdown destination cannot be writt
       outcome: 'clean',
       findings: [],
     });
-    expect(await readFile(join(fixture.outputDirectory, 'reviews/000001.md'), 'utf8')).toBe('existing Markdown');
+    expect(await readFile(markdown, 'utf8')).toBe('existing Markdown');
   } finally {
-    watcher.close();
+    linkBoundary.mockImplementation(originalLink).mockClear();
     await fixture.close();
   }
 });

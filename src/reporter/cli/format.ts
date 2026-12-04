@@ -1,3 +1,4 @@
+import stringWidth from 'string-width';
 import { readReviewProjection, type ValidatedReviewProjection } from '../../review/validated-report.ts';
 import { boundedOutput, terminalText } from '../text.ts';
 
@@ -7,18 +8,44 @@ export interface CliReviewOptions {
   readonly columns?: number;
 }
 
-/** Code-point wrapping and finding sections adapted from the existing terminal reporter. */
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** Wrap whole graphemes by display cells, not UTF-16 length or code-point count. */
 function wrap(value: string, width: number): string[] {
-  let remaining = Array.from(terminalText(value));
+  const parts = Array.from(segmenter.segment(terminalText(value)), ({ segment }) => ({
+    text: segment,
+    cells: stringWidth(segment),
+  }));
   const lines: string[] = [];
-  while (remaining.length > width) {
-    const space = remaining.lastIndexOf(' ', width);
-    const end = space > 0 ? space : width;
-    lines.push(remaining.slice(0, end).join(''));
-    remaining = Array.from(remaining.slice(end).join('').trimStart());
+  let start = 0;
+  while (start < parts.length) {
+    let end = start;
+    let cells = 0;
+    let space = -1;
+    while (end < parts.length) {
+      const part = parts[end];
+      if (part === undefined || cells + part.cells > width) break;
+      if (part.text === ' ') space = end;
+      cells += part.cells;
+      end++;
+    }
+    if (end === start) {
+      // A two-cell glyph cannot fit a one-cell terminal. Keep its full text in the artifacts.
+      lines.push('?');
+      start++;
+      continue;
+    }
+    if (end < parts.length && space > start) end = space;
+    lines.push(
+      parts
+        .slice(start, end)
+        .map((part) => part.text)
+        .join(''),
+    );
+    start = end;
+    while (parts[start]?.text === ' ') start++;
   }
-  lines.push(remaining.join(''));
-  return lines;
+  return lines.length === 0 ? [''] : lines;
 }
 
 /** Final report only. The entrypoint selects terminal capabilities and owns command errors. */

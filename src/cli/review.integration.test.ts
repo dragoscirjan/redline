@@ -1,5 +1,6 @@
-import { writeFile, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { writeFile, readFile, readdir, symlink } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { execa } from 'execa';
@@ -45,6 +46,74 @@ it('runs the actual local command to validated artifacts with an unsandboxed war
     expect(result.stdout).not.toContain('\u001b');
     expect(result.stdout).not.toContain('\r');
     expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).version).toBe(3);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('emits a complete provenance manifest and an independently retainable digest through the CLI', async () => {
+  const fixture = await reviewFixture(undefined, { baseFiles: { 'asset.bin': Buffer.from([0, 255]) } });
+  try {
+    const request = await command(fixture);
+    const result = await execa('bun', request.args, request.options);
+    expect(result.exitCode).toBe(0);
+    const bytes = await readFile(join(fixture.outputDirectory, 'reviews/provenance.json'));
+    const manifest = JSON.parse(bytes.toString()) as {
+      version: number;
+      entries: { path: string; bytes: number; sha256: string }[];
+    };
+    expect(manifest.version).toBe(1);
+    const expected = (await readdir(fixture.outputDirectory, { recursive: true, withFileTypes: true }))
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(fixture.outputDirectory, join(entry.parentPath, entry.name)).split(sep).join('/'))
+      .filter(
+        (path) =>
+          path === 'capture.json' ||
+          path === 'reviews/review.json' ||
+          path.startsWith('bundle/') ||
+          path.startsWith('source/'),
+      )
+      .sort();
+    expect(manifest.entries.map((entry) => entry.path)).toEqual(expected);
+    expect(manifest.entries.find((entry) => entry.path === 'source/run.ts')).toEqual({
+      path: 'source/run.ts',
+      bytes: 31,
+      sha256: '09af06f0d0e6835d8771fa7adc3d8c10e9be393e825ae56387510795148701a1',
+    });
+    expect(manifest.entries.find((entry) => entry.path === 'source/asset.bin')?.bytes).toBe(2);
+    for (const entry of manifest.entries) {
+      const content = await readFile(join(fixture.outputDirectory, entry.path));
+      expect(entry.bytes).toBe(content.length);
+      expect(entry.sha256).toBe(createHash('sha256').update(content).digest('hex'));
+    }
+    expect(result.stdout).toContain('Provenance SHA-256: ' + createHash('sha256').update(bytes).digest('hex'));
+    expect(bytes.toString()).not.toContain(fixture.environment.SELECTED_MODEL_KEY);
+    expect(bytes.toString()).not.toContain(fixture.environment.TOOL_KEY);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('rejects linked provenance input without deleting completed review artifacts', async () => {
+  const fixture = await reviewFixture(undefined, {
+    onReview: async (root) => {
+      await writeFile(join(root, 'outside.txt'), 'must not enter the manifest');
+      await symlink(join(root, 'outside.txt'), join(root, 'review/bundle/untrusted-link'));
+    },
+  });
+  try {
+    const request = await command(fixture);
+    const result = await execa('bun', request.args, request.options);
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).not.toContain('Provenance SHA-256:');
+    expect(result.stderr).toContain('retained artifacts are not erased');
+    expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).status).toBe(
+      'completed',
+    );
+    await expect(readFile(join(fixture.outputDirectory, 'reviews/provenance.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    expect(await readFile(join(fixture.root, 'outside.txt'), 'utf8')).toBe('must not enter the manifest');
   } finally {
     await fixture.close();
   }

@@ -53,6 +53,9 @@ Retain the [capture artifacts](./capture.md#inspect-artifacts). Root `warmup.jso
 - `reviews/<fileId>.json` and `reviews/<fileId>.md` for each file record.
 - `reviews/summary.json` and `reviews/summary.md` for the execution summary.
 - `reviews/review.json` and `reviews/review.md` for the authoritative aggregate review and its projection.
+- `reviews/provenance.json` for the version-1 inventory of authoritative capture, bundle, source and aggregate review bytes.
+
+The writer emits provenance last, after JSON and Markdown succeed. The review result returns `provenanceSha256`, and the CLI prints `Provenance SHA-256: <digest>`. Retain that digest through a trusted channel outside the artifact if you intend to use future replay. A digest copied from untrusted input does not establish authority. Direct writer callers must supply the complete persisted capture, including `capture.json`. Missing/unsafe capture inputs or manifest-write failure fail execution while retaining completed reports. Replay and GitHub publication remain unimplemented; see the [approved delivery contract](./replay-publication-contract.md).
 
 Keep model finding-document version 4. Direct-runtime candidates retain the parked native `impactAnalysis` metadata alongside that finding portion. Validate and remove the impact metadata before parsing v4; re-resolve its caller citations from captured head and downgrade checked indexing claims without a successful per-file selected query. Migrate persisted file records from version 4 to 5, summaries from version 3 to 4, and aggregate reviews from version 2 to 3. Replace harness metadata with direct-runtime identity and explicit binding, driver, and native-API metadata. Include capture identity, policy digest, usage, coverage, omissions, and candidate rejection reasons. Never invent legacy harness identities for direct drivers.
 

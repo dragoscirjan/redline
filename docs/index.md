@@ -144,6 +144,9 @@ Open `<output>/reviews/review.md` for the saved Markdown report. It includes evi
 | `reviews/<fileId>.json` and `.md`    | Version-5 file records, attempts, rejected candidates and remediation guidance.          |
 | `reviews/summary.json` and `.md`     | Version-4 execution summary and Markdown projection.                                     |
 | `reviews/review.json` and `.md`      | Version-3 aggregate review, coverage, verdict and synthesis.                             |
+| `reviews/provenance.json`            | Version-1 inventory of authoritative capture, bundle, source and aggregate review bytes. |
+
+After report writing succeeds, the CLI prints `Provenance SHA-256: <digest>`. The writer hashes regular capture files, including binary source, under byte/file limits and writes the manifest last. Retain the printed digest outside the artifact through a trusted channel. Its presence does not authorize publication, and calculating a new digest from untrusted input does not establish provenance. Replay/publication commands remain unavailable. The [approved replay/publication contract](./replay-publication-contract.md) separates the implemented manifest foundation from that remaining work.
 
 Findings require both endpoints on changed diff lines and byte-identical start-line evidence. Supporting evidence must resolve from captured base/head source. Graph references require action-produced provenance; this local integration supplies no indexed graph facts, so graph-only provenance cannot become a validated finding. Configured MCP tools can still help the model discover source candidates. Static-head fallback supplies bounded literal-import candidates, not an exhaustive dependency graph or proof that missing callers/tests do not exist.
 

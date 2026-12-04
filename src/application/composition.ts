@@ -192,7 +192,12 @@ export function createReviewLayer(
               { outputDirectory, capture: captured, bundle },
               { secrets: configuration.selectedCredentials },
             );
-            return { status: document.status, outputDirectory, projection: artifacts.projection };
+            return {
+              status: document.status,
+              outputDirectory,
+              projection: artifacts.projection,
+              provenanceSha256: artifacts.provenanceSha256,
+            };
           }),
         ).pipe(
           Effect.timeoutOrElse({

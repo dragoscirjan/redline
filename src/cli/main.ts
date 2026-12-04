@@ -146,6 +146,8 @@ export async function main(
               terminalText(JSON.stringify(redaction.redact(result.outputDirectory)) ?? 'unavailable') +
               '\n',
           );
+          if (result.provenanceSha256 !== undefined)
+            process.stdout.write('Provenance SHA-256: ' + result.provenanceSha256 + '\n');
           exitCode = result.status === 'completed' ? 0 : result.status === 'cancelled' ? 130 : 1;
         } catch {
           exitCode = controller.signal.aborted ? 130 : 1;

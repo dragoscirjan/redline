@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { link, lstat, mkdir, open, realpath, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Effect } from 'effect';
+import { ToolAllowance } from '../mcp/contracts.ts';
 import { formatFileRecord, formatFileReview } from '../reporter/file/format.ts';
+import { createProvenance } from './provenance.ts';
 import type { ReviewDocument } from './types.ts';
 import {
   validateReviewForPresentation,
@@ -16,6 +18,8 @@ export interface ArtifactReferences {
   readonly directory: string;
   readonly review: string;
   readonly summary: string;
+  readonly provenance: string;
+  readonly provenanceSha256: string;
   readonly projection: ValidatedReviewProjection;
 }
 export type ArtifactTrust = unknown;
@@ -79,10 +83,21 @@ export class ReviewWriter {
         const markdown = formatFileReview(projection);
         await atomic(directory, 'summary.md', markdown, signal);
         await atomic(directory, 'review.md', markdown, signal);
+        const provenance = await createProvenance(output, signal);
+        const allowance = new ToolAllowance();
+        allowance.register(redaction.secrets);
+        if (
+          allowance.redact(provenance.text) !== provenance.text ||
+          allowance.redact(provenance.sha256) !== provenance.sha256
+        )
+          throw new Error('Provenance metadata contains a selected credential');
+        await atomic(directory, 'provenance.json', provenance.text, signal);
         return {
           directory,
           review: join(directory, 'review.json'),
           summary: join(directory, 'summary.json'),
+          provenance: join(directory, 'provenance.json'),
+          provenanceSha256: provenance.sha256,
           projection,
         };
       },

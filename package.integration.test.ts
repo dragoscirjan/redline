@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -938,6 +939,18 @@ describe('package distribution', () => {
         findings: [{ evidence: 'return retry(request);', startLine: 3, endLine: 3 }],
       });
       const reports = join(fixture.outputDirectory, 'reviews');
+      const provenance = readFileSync(join(reports, 'provenance.json'));
+      expect(JSON.parse(provenance.toString())).toMatchObject({
+        version: 1,
+        entries: expect.arrayContaining([
+          {
+            path: 'source/run.ts',
+            bytes: 31,
+            sha256: '09af06f0d0e6835d8771fa7adc3d8c10e9be393e825ae56387510795148701a1',
+          },
+        ]),
+      });
+      expect(result.stdout).toContain('Provenance SHA-256: ' + createHash('sha256').update(provenance).digest('hex'));
       expect(document.findings[0].title).toContain('[REDACTED]');
       expect(readFileSync(join(reports, 'review.md'), 'utf8')).toContain('REDACTED');
       const persisted = readdirSync(reports)

@@ -1,4 +1,4 @@
-# Allowlist the active scaffold. Historical code and local credentials stay outside the context.
+# Allowlist production build inputs. Credentials, tests and acceptance fixtures stay outside the context.
 **
 !package.json
 !pnpm-lock.yaml
@@ -10,6 +10,9 @@
 !src/**
 src/**/*.test.ts
 src/**/*.fixture.*
+!prompts/
+!prompts/v13/
+!prompts/v13/*.md
 !bin/
 !bin/*.mjs
 !scripts/

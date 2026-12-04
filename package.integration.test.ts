@@ -1,8 +1,9 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { execa, execaSync } from 'execa';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -12,6 +13,7 @@ import { fixtureHttp } from './src/mcp/http.fixture.ts';
 import { conversationLimits, conversationRequest } from './src/model-runtime/conversation.fixture.ts';
 import { chatReply, responsesReply, wireFixture } from './src/model-runtime/drivers/openai/wire.fixture.ts';
 import { fixtureBinding, fixtureRequest } from './src/model-runtime/model.fixture.ts';
+import { finding } from './src/review/report.fixture.ts';
 
 const project = fileURLToPath(new URL('./', import.meta.url));
 const architectureModules = [
@@ -228,6 +230,24 @@ describe('package distribution', () => {
 
   afterAll(async () => {
     if (root !== undefined) await rm(root, { recursive: true, force: true });
+  });
+
+  it('rejects stale JavaScript in build output without deleting unrelated generated files', async () => {
+    const output = join(root, 'stale-build');
+    const stale = join(output, 'src/harness-executor');
+    await mkdir(stale, { recursive: true });
+    const old = join(stale, 'retired.js');
+    await writeFile(old, 'throw new Error("retired code must not ship");\n');
+    const result = execaSync(process.execPath, [join(project, 'scripts/build.js'), output], {
+      cwd: installed,
+      env,
+      extendEnv: false,
+      reject: false,
+      maxBuffer: 1048576,
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('stale JavaScript');
+    expect(readFileSync(old, 'utf8')).toBe('throw new Error("retired code must not ship");\n');
   });
 
   it('ships the compiled Effect boundary without requiring a checkout build', () => {
@@ -698,8 +718,16 @@ describe('package distribution', () => {
       modelRuntime: 'openai-chat-and-responses',
       mcp: 'configured-local',
       publication: 'not-implemented',
-      docker: 'scaffold-only',
+      docker: 'local-review-candidate',
     });
+    const human = execaSync(process.execPath, [entry, 'status'], {
+      cwd: installed,
+      env: { ...env, REDLINE_ENV: runtime },
+      extendEnv: false,
+      maxBuffer: 1024 * 1024,
+    });
+    expect(human.stdout).toContain('Docker delivery is a local-review candidate.');
+    expect(human.stdout).toContain('RPC and publication are not implemented.');
   });
 
   it.each(['node', 'bun'])('persists and formats warmup diagnostics using the installed %s module', async (runtime) => {
@@ -834,53 +862,226 @@ describe('package distribution', () => {
     expect(JSON.parse(result.stdout)).toEqual({ source: 'after\n', base, head });
   });
 
-  it.each(['node', 'bun'])(
-    'runs an installed %s command through SDK/MCP loopbacks to validated artifacts',
-    async (runtime) => {
+  function reviewCommand(
+    runtime: 'node' | 'bun',
+    fixture: Awaited<ReturnType<typeof reviewFixture>>,
+    configuration = join(fixture.root, 'configuration.json'),
+    entry: 'redline.mjs' | 'redline-review.mjs' = 'redline.mjs',
+  ) {
+    return execa(
+      process.execPath,
+      [
+        join(installed, 'node_modules/@dragoscirjan/redline/bin', entry),
+        ...(entry === 'redline.mjs' ? ['review'] : []),
+        '--repository',
+        fixture.repository,
+        '--base',
+        fixture.base,
+        '--head',
+        fixture.head,
+        '--comparison',
+        'direct',
+        '--config',
+        configuration,
+        '--output',
+        fixture.outputDirectory,
+      ],
+      {
+        cwd: installed,
+        env: { ...env, ...fixture.environment, REDLINE_ENV: runtime, OPENAI_API_KEY: 'unselected-ambient-key' },
+        extendEnv: false,
+        reject: false,
+        timeout: 10000,
+        forceKillAfterDelay: 1000,
+        maxBuffer: 1048576,
+      },
+    );
+  }
+
+  it.each([
+    ['node', 'openai-chat-completions'],
+    ['node', 'openai-responses'],
+    ['bun', 'openai-chat-completions'],
+    ['bun', 'openai-responses'],
+  ] as const)('runs an installed %s command through %s and MCP to validated artifacts', async (runtime, protocol) => {
+    const fixture = await reviewFixture({
+      version: 4,
+      fileId: '000001',
+      outcome: 'findings',
+      contextRequests: [],
+      findings: [finding({ title: 'The retry exposes synthetic-tool-token in diagnostics' })],
+    });
+    try {
+      const configuration = join(fixture.root, 'configuration.json');
+      await writeFile(
+        configuration,
+        JSON.stringify({
+          ...fixture.configuration,
+          bindings: fixture.configuration.bindings.map((binding) => ({
+            ...binding,
+            protocol,
+            controls: { ...binding.controls, reasoning: { effort: 'high' } },
+          })),
+        }),
+      );
+      const before = fixture.git('status', '--porcelain');
+      const result = await reviewCommand(runtime, fixture, configuration);
+      const document = JSON.parse(readFileSync(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toContain('UNSANDBOXED');
+      expect(result.stdout).toContain('completed');
+      expect(document).toMatchObject({
+        version: 3,
+        status: 'completed',
+        coverage: { complete: true },
+        verdict: { status: 'blocked' },
+        findings: [{ evidence: 'return retry(request);', startLine: 3, endLine: 3 }],
+      });
+      const reports = join(fixture.outputDirectory, 'reviews');
+      expect(document.findings[0].title).toContain('[REDACTED]');
+      expect(readFileSync(join(reports, 'review.md'), 'utf8')).toContain('REDACTED');
+      const persisted = readdirSync(reports)
+        .map((name) => readFileSync(join(reports, name), 'utf8'))
+        .join('\n');
+      for (const secret of ['synthetic-selected-token', 'synthetic-tool-token', 'unselected-ambient-key']) {
+        expect(persisted + result.stdout + result.stderr).not.toContain(secret);
+      }
+      expect(fixture.authorizations.length).toBeGreaterThan(0);
+      expect(fixture.authorizations.every((value) => value === 'Bearer synthetic-selected-token')).toBe(true);
+      expect(fixture.toolAuthorizations).toContain('synthetic-tool-token');
+      expect(JSON.stringify(fixture.modelRequests)).not.toContain('synthetic-tool-token');
+      expect(
+        fixture.modelRequests.every((request) => {
+          const reasoning = request.reasoning;
+          return protocol === 'openai-chat-completions'
+            ? request.reasoning_effort === 'high'
+            : reasoning !== null &&
+                typeof reasoning === 'object' &&
+                'effort' in reasoning &&
+                reasoning.effort === 'high';
+        }),
+      ).toBe(true);
+      expect(fixture.git('status', '--porcelain')).toBe(before);
+      expect(readFileSync(join(fixture.outputDirectory, 'source/run.ts'), 'utf8')).toBe(
+        'one\ntwo\nreturn retry(request);\n',
+      );
+      expect(result.stdout).not.toContain('\u001b');
+      expect(fixture.calls).toContain('echo');
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  describe.each(['node', 'bun'] as const)('installed %s review failures', (runtime) => {
+    it('rejects repository-owned configuration before model disclosure', async () => {
       const fixture = await reviewFixture();
       try {
-        const configuration = join(fixture.root, 'configuration.json');
+        const configuration = join(fixture.repository, 'configuration.json');
         await writeFile(configuration, JSON.stringify(fixture.configuration));
-        const binary = join(installed, 'node_modules/@dragoscirjan/redline/bin/redline.mjs');
-        const result = await execa(
-          process.execPath,
-          [
-            binary,
-            'review',
-            '--repository',
-            fixture.repository,
-            '--base',
-            fixture.base,
-            '--head',
-            fixture.head,
-            '--comparison',
-            'direct',
-            '--config',
-            configuration,
-            '--output',
-            fixture.outputDirectory,
-          ],
-          {
-            cwd: installed,
-            env: { ...env, ...fixture.environment, REDLINE_ENV: runtime },
-            extendEnv: false,
-            reject: false,
-            maxBuffer: 1048576,
-          },
-        );
-        expect({
-          exitCode: result.exitCode,
-          stderr: result.stderr.includes('UNSANDBOXED'),
-          completed: result.stdout.includes('completed'),
-        }).toEqual({ exitCode: 0, stderr: true, completed: true });
-        const document = JSON.parse(readFileSync(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
-        expect(document).toMatchObject({ version: 3, status: 'completed', coverage: { complete: true } });
-        expect(fixture.calls).toContain('echo');
+        const result = await reviewCommand(runtime, fixture, configuration);
+        expect(result.exitCode).toBe(2);
+        expect(fixture.modelRequests).toEqual([]);
+        expect(existsSync(fixture.outputDirectory)).toBe(false);
       } finally {
         await fixture.close();
       }
-    },
-  );
+    });
+
+    it.each(['invalid-evidence', 'credential-response', 'model-budget'] as const)(
+      'retains incomplete artifacts for %s without claiming a clean review',
+      async (scenario) => {
+        const fixture = await reviewFixture(
+          scenario === 'model-budget'
+            ? undefined
+            : {
+                version: 4,
+                fileId: '000001',
+                outcome: 'findings',
+                contextRequests: [],
+                findings: [
+                  finding(
+                    scenario === 'invalid-evidence'
+                      ? { evidence: 'invented source' }
+                      : { title: 'The model returned synthetic-selected-token' },
+                  ),
+                ],
+              },
+        );
+        try {
+          if (scenario === 'model-budget') fixture.configuration.run.maxModelCalls = 1;
+          await writeFile(join(fixture.root, 'configuration.json'), JSON.stringify(fixture.configuration));
+          const result = await reviewCommand(runtime, fixture);
+          expect(result.exitCode).toBe(1);
+          expect(result.stdout).toContain('incomplete');
+          const reports = join(fixture.outputDirectory, 'reviews');
+          expect(JSON.parse(readFileSync(join(reports, 'review.json'), 'utf8'))).toMatchObject({
+            status: 'incomplete',
+            coverage: { complete: false },
+            findings: [],
+            verdict: { status: 'inconclusive' },
+          });
+          const persisted = readdirSync(reports)
+            .map((name) => readFileSync(join(reports, name), 'utf8'))
+            .join('\n');
+          expect(persisted + result.stdout + result.stderr).not.toContain('synthetic-selected-token');
+          expect(readFileSync(join(fixture.outputDirectory, 'source/run.ts'), 'utf8')).toBe(
+            'one\ntwo\nreturn retry(request);\n',
+          );
+        } finally {
+          await fixture.close();
+        }
+      },
+    );
+
+    it('runs the alternate executable and preserves its artifacts when output is reused', async () => {
+      const fixture = await reviewFixture();
+      try {
+        await writeFile(join(fixture.root, 'configuration.json'), JSON.stringify(fixture.configuration));
+        expect((await reviewCommand(runtime, fixture, undefined, 'redline-review.mjs')).exitCode).toBe(0);
+        const json = join(fixture.outputDirectory, 'reviews/review.json');
+        const markdown = join(fixture.outputDirectory, 'reviews/review.md');
+        const saved = [readFileSync(json, 'utf8'), readFileSync(markdown, 'utf8')];
+        const calls = fixture.modelRequests.length;
+        expect((await reviewCommand(runtime, fixture)).exitCode).toBe(1);
+        expect([readFileSync(json, 'utf8'), readFileSync(markdown, 'utf8')]).toEqual(saved);
+        expect(fixture.modelRequests).toHaveLength(calls);
+        expect(fixture.git('status', '--porcelain')).toBe('');
+      } finally {
+        await fixture.close();
+      }
+    });
+
+    it('exits 1 rather than claiming completion when the shared deadline expires', async () => {
+      const fixture = await reviewFixture(undefined, { delayReviewMs: 10000 });
+      try {
+        fixture.configuration.run.timeoutMs = 1000;
+        await writeFile(join(fixture.root, 'configuration.json'), JSON.stringify(fixture.configuration));
+        const result = await reviewCommand(runtime, fixture);
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout).not.toContain('Review completed.');
+        expect(fixture.git('status', '--porcelain')).toBe('');
+      } finally {
+        await fixture.close();
+      }
+    });
+
+    it.each(['SIGINT', 'SIGTERM'] as const)('cancels owned SDK work on %s and exits 130', async (signal) => {
+      const fixture = await reviewFixture(undefined, { delayReviewMs: 10000 });
+      await writeFile(join(fixture.root, 'configuration.json'), JSON.stringify(fixture.configuration));
+      const child = reviewCommand(runtime, fixture);
+      try {
+        for (let i = 0; i < 250 && fixture.modelRequests.length < 2; i++) await delay(20);
+        expect(fixture.modelRequests.length).toBeGreaterThanOrEqual(2);
+        child.kill(signal);
+        expect((await child).exitCode).toBe(130);
+        expect(fixture.git('status', '--porcelain')).toBe('');
+      } finally {
+        child.kill('SIGTERM');
+        await child;
+        await fixture.close();
+      }
+    });
+  });
 
   it.each([
     ['node', 'redline.mjs', 'review'],

@@ -7,6 +7,7 @@ export default defineConfig({
   themeConfig: {
     nav: [
       { text: 'Local command', link: '/' },
+      { text: 'Install and Docker', link: '/cli-docker-candidate' },
       { text: 'Git capture', link: '/capture' },
       { text: 'MCP tools', link: '/mcp' },
       { text: 'OpenAI module', link: '/model-drivers' },
@@ -19,6 +20,7 @@ export default defineConfig({
     ],
     sidebar: [
       { text: 'Local command', link: '/' },
+      { text: 'Install and Docker candidate', link: '/cli-docker-candidate' },
       { text: 'Git capture', link: '/capture' },
       { text: 'MCP and captured-source tools', link: '/mcp' },
       { text: 'Native OpenAI driver module', link: '/model-drivers' },

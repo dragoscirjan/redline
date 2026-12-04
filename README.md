@@ -8,6 +8,8 @@ This revision is unreleased. Production review/release automation remains parked
 
 Follow the [local review guide](docs/index.md) to prepare explicit private configuration, select model credentials and capture a committed or working-tree change. The guide explains source disclosure, unsandboxed MCP tools, artifact locations, exit codes and limitations.
 
+For tarball installation and tested Linux amd64 container checks, use the [CLI/Docker candidate guide](docs/cli-docker-candidate.md). This is an unreleased candidate, not an update to the published package.
+
 From an approved contributor checkout:
 
 ```sh
@@ -16,7 +18,7 @@ node bin/redline.mjs --help
 node bin/redline.mjs status --json
 ```
 
-The status reports `phase: "local-review"`, `review: "local-git"`, and `publication: "not-implemented"`. These commands do not call a model or read review inputs. Bun can run the packaged TypeScript path with `REDLINE_ENV=bun bun bin/redline.mjs status --json`.
+The status reports `phase: "local-review"`, `review: "local-git"`, `docker: "local-review-candidate"`, and `publication: "not-implemented"`. These commands do not call a model or read review inputs. Bun can run the packaged TypeScript path with `REDLINE_ENV=bun bun bin/redline.mjs status --json`.
 
 ## Understand the runtime
 

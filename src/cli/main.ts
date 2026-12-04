@@ -86,7 +86,7 @@ export async function main(
         process.stdout.write(
           options.json === true
             ? JSON.stringify(applicationStatus(version)) + '\n'
-            : 'Redline Initiative 4.0: local review\nGit capture, OpenAI SDK conversations, configured MCP tools and validated review artifacts are implemented.\nRPC and publication are not implemented. Local execution is unsandboxed. Docker delivery is scaffold-only.\n',
+            : 'Redline Initiative 4.0: local review\nGit capture, OpenAI SDK conversations, configured MCP tools and validated review artifacts are implemented.\nRPC and publication are not implemented. Local execution is unsandboxed. Docker delivery is a local-review candidate.\n',
         );
       });
     command

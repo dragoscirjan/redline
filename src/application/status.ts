@@ -9,7 +9,7 @@ export interface ApplicationStatus {
   readonly publication: 'not-implemented';
   readonly localExecutable: 'node-or-bun';
   readonly standaloneBinary: 'not-implemented';
-  readonly docker: 'scaffold-only';
+  readonly docker: 'local-review-candidate';
 }
 export function applicationStatus(version: string): ApplicationStatus {
   return {
@@ -22,6 +22,6 @@ export function applicationStatus(version: string): ApplicationStatus {
     publication: 'not-implemented',
     localExecutable: 'node-or-bun',
     standaloneBinary: 'not-implemented',
-    docker: 'scaffold-only',
+    docker: 'local-review-candidate',
   };
 }

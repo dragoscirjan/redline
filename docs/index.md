@@ -4,6 +4,8 @@ Review a committed or working-tree change and write validated JSON and Markdown 
 
 ## Prepare the checkout and approve disclosure
 
+For installation outside the checkout or container acceptance, start with the [CLI/Docker candidate guide](./cli-docker-candidate.md). The configuration, review arguments and artifact contracts below also apply to the installed commands.
+
 Use the [approved contributor setup](https://github.com/dragoscirjan/redline/blob/main/CONTRIBUTING.md#setup-and-development), with the pinned Node/Bun and pnpm dependencies. Build before selecting Node:
 
 ```sh
@@ -168,6 +170,6 @@ From the approved checkout, run:
 mise run validate
 ```
 
-The tests use temporary Git repositories, actual SDK/MCP loopbacks and offline-installed Node/Bun packages. They cover command-to-artifact behavior, terminal/Markdown snapshots, GitHub body formatting without transport, control-character filtering, native API differences, selected credentials, partial coverage, retries, deadlines, captured-byte validation and source immutability. They do not prove live-provider quality, billing behavior, mixed-SDK acceptance, Docker execution, forge/editor use, or usability with actual users.
+The tests use temporary Git repositories, actual SDK/MCP loopbacks and offline-installed Node/Bun packages. They cover command-to-artifact behavior, terminal/Markdown snapshots, GitHub body formatting without transport, control-character filtering, native API differences, selected credentials, partial coverage, retries, deadlines, captured-byte validation and source immutability. They do not prove live-provider quality, billing behavior, mixed-SDK acceptance, Docker execution, forge/editor use, or usability with actual users. The [candidate guide](./cli-docker-candidate.md#run-deterministic-docker-acceptance) describes the separately approved, network-disabled Docker build/run checks.
 
 RPC, publication, other native SDK families, Pi Durable and production automation remain unavailable. Local validation does not authorize publication or release.

@@ -14,7 +14,7 @@ The diagrams on this page describe source pinned to [commit `686ccc2`](https://g
 
 The [warmup module](./warmup.md) now executes model-driven diagnostic operations and persists validated, redacted reports. The local application consumes its `ready`/`blocked` gate before reviewing files.
 
-The CLI supports help/status and [local Git review](./index.md). `createReviewLayer` composes one bounded Effect application. Core issues an immutable validated/redacted presentation handle after captured-source checks. Pure terminal, file-Markdown and GitHub-body formatters consume that handle, not raw model output or parsed JSON. RPC and publication remain unavailable. Docker remains the existing unfinished definition; production review/release workflows remain parked.
+The CLI supports help/status and [local Git review](./index.md). `createReviewLayer` composes one bounded Effect application. Core issues an immutable validated/redacted presentation handle after captured-source checks. Pure terminal, file-Markdown and GitHub-body formatters consume that handle, not raw model output or parsed JSON. RPC and publication remain unavailable. Docker packages this application as a [Linux amd64 local-review candidate](./cli-docker-candidate.md), with separately approved build/run evidence. Production review/release workflows remain parked.
 
 ![Working command and module entry paths. The CLI does not call capture; the capture module reads a repository and writes artifacts.](/diagrams/scaffold-overview.svg)
 
@@ -147,7 +147,7 @@ The RPC prototype targets JSON-RPC 2.0, Content-Length stdio and protocol 1.0 on
 
 The project uses the approved Vitest 4 stack and tests Effects directly. The MCP slice adds one SDK, without `@effect/vitest`, an editor toolchain, installer or new test framework. Builds discover active `src/**/*.ts`, excluding colocated tests and fixtures, not the parked source. Vitest discovers colocated project `*.test.ts` files while excluding archived and imported skill suites. Bats checks live beside the CLI in `bin/`.
 
-A passing typecheck/import/failure test is not feature completion. Additional SDK families, mixed-SDK review execution, editor behavior, live forge publication, Windows stdio behavior and Docker execution remain unverified or unimplemented. Direct conversations have their own [real SDK/MCP loopback and installed-package evidence](./conversations.md#verify-without-live-services). MCP fixtures and installed Node/Bun tests establish only the bounded module behavior described in [its evidence limits](./mcp.md#verify-the-module).
+A passing typecheck/import/failure test is not feature completion. Additional SDK families, mixed-SDK review execution, editor behavior, live forge publication and Windows stdio behavior remain unverified or unimplemented. Network-disabled Linux amd64 Docker acceptance is recorded separately in the [candidate guide](./cli-docker-candidate.md#evidence-and-recovery); it does not establish live-provider Docker behavior. Direct conversations have their own [real SDK/MCP loopback and installed-package evidence](./conversations.md#verify-without-live-services). MCP fixtures and installed Node/Bun tests establish only the bounded module behavior described in [its evidence limits](./mcp.md#verify-the-module).
 
 ## Diagram sources and regeneration
 
@@ -195,11 +195,11 @@ Two approved exceptions explain differences from that baseline:
 
 `archive.test.ts` reads all recorded snapshots without executing archived code. It verifies retained bytes and reconstructs baseline checksums using only the declared exceptions. The reuse map points to the actual CLI and package tests; archived-only launcher/signal and compiler-failure cases are not counted as active coverage.
 
-### Scaffold CI and Docker checks
+### CI and Docker checks
 
 Only `.github/workflows/ci.yml` is active. It runs the [Tempel-based quality checks](./quality.md), active tests, the documentation build, and the distribution build with pinned setup actions, read-only repository permissions, and no secret inputs or persisted checkout credentials. It validates explicit commit ranges and supports PRs targeting any branch, while pushes remain limited to `main`. Production review, release, and documentation-publication workflows remain parked.
 
-`scaffold-delivery.test.ts` checks the Docker build-context allowlist, copied files, pinned image definitions, unprivileged status entrypoint, and restricted CI definition. These static checks do not build an image, prove container isolation, or establish a successful GitHub Actions run.
+`scaffold-delivery.test.ts` checks the Docker build-context allowlist, copied files, Git/CA prerequisites, active prompts, pinned image definitions, unprivileged status entrypoint, and restricted CI definition. These static checks do not build an image, prove container isolation, or establish a successful GitHub Actions run. The separately opt-in `containers/acceptance.fixture.mjs` runs synthetic SDK/MCP endpoints and the packaged CLI inside a restricted container; the fixture itself stays outside the production context/image.
 
 ## Next implementation decisions
 

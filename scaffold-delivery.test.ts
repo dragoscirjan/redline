@@ -24,6 +24,9 @@ describe('scaffold delivery boundaries', () => {
       '!src/**',
       'src/**/*.test.ts',
       'src/**/*.fixture.*',
+      '!prompts/',
+      '!prompts/v13/',
+      '!prompts/v13/*.md',
       '!bin/',
       '!bin/*.mjs',
       '!scripts/',
@@ -44,6 +47,7 @@ describe('scaffold delivery boundaries', () => {
       'COPY --from=build /build/node_modules/ ./node_modules/',
       'COPY --from=build /build/dist/ ./dist/',
       'COPY bin/ ./bin/',
+      'COPY prompts/v13/ ./prompts/v13/',
     ]);
     const images = instructions.filter((line) => line.startsWith('FROM '));
     expect(images).toHaveLength(2);
@@ -55,7 +59,15 @@ describe('scaffold delivery boundaries', () => {
       'RUN npm install --global --ignore-scripts pnpm@10.33.0',
       'RUN pnpm install --frozen-lockfile --ignore-scripts',
       'RUN pnpm run build && pnpm prune --prod --ignore-scripts',
+      'RUN apt-get update && apt-get install --yes --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*',
     ]);
+  });
+
+  it('includes the Git executable and active review policy in the candidate image', () => {
+    const dockerfile = read('containers/Dockerfile');
+    expect(dockerfile).toMatch(/apt-get install[^\n]*\bgit\b[^\n]*\bca-certificates\b/u);
+    expect(dockerfile).toContain('COPY prompts/v13/ ./prompts/v13/');
+    expect(read('.dockerignore')).toContain('!prompts/v13/*.md');
   });
 
   it('enables scaffold CI without review or publication automation', () => {

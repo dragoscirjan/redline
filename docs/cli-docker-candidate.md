@@ -8,15 +8,18 @@ Do not install the published `1.2.2` release expecting this candidate. The packa
 
 You need Node.js 24 or later, its npm command, and Git on `PATH`. Bun selection also needs Bun on `PATH`; acceptance used Bun 1.4.4. Model credentials and private configuration are separate prerequisites, not part of installation.
 
-A maintainer with the [approved contributor setup](https://github.com/dragoscirjan/redline/blob/main/CONTRIBUTING.md#setup-and-development) can produce the tarball from the repository root:
+A maintainer with the [approved contributor setup](https://github.com/dragoscirjan/redline/blob/main/CONTRIBUTING.md#setup-and-development) and `sha256sum` on `PATH` can produce the tarball from the repository root:
 
 ```sh
 mise run build &&
   candidate_dir="$(mktemp -d)" &&
-  mise exec -- npm pack --ignore-scripts --pack-destination "$candidate_dir"
+  mise exec -- npm pack --ignore-scripts --pack-destination "$candidate_dir" &&
+  checksum="$(sha256sum -- "$candidate_dir"/*.tgz)" &&
+  printf '%s\n' "$checksum" > "$candidate_dir/SHA256SUMS" &&
+  printf '%s\n' "$checksum"
 ```
 
-The build must succeed before `--ignore-scripts`; packing does not compile missing JavaScript. After compilation, the build rejects JavaScript left in the output directory that the current compile did not emit. It deletes nothing. If it reports stale JavaScript, obtain approval to preserve those generated files outside the package output, then rebuild. Never pack after a failed build or bypass this check to ship a candidate. Retain the printed tarball path and its SHA-256 identity. The archive includes the compiled Node entrypoints, Bun TypeScript, active v13 prompts and package metadata. It excludes project tests, fixtures and historical code.
+The build must succeed before `--ignore-scripts`; packing does not compile missing JavaScript. After compilation, the build rejects JavaScript left in the output directory that the current compile did not emit. It deletes nothing. If it reports stale JavaScript, obtain approval to preserve those generated files outside the package output, then rebuild. Never pack after a failed build or bypass this check to ship a candidate. The commands print the SHA-256 digest and tarball path, and save that same line in `SHA256SUMS` beside the archive. Retain both files; npm's `shasum` and `integrity` fields are not SHA-256 identities. The archive includes the compiled Node entrypoints, Bun TypeScript, active v13 prompts and package metadata. It excludes project tests, fixtures and historical code.
 
 Install into a dedicated directory outside the reviewed repository. Replace the tarball path below with the candidate's actual path. Installation can download production dependencies from npm; approve that download separately in your environment. It does not configure model access or run reviewed scripts.
 

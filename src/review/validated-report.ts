@@ -1,0 +1,180 @@
+import { lstat, realpath } from 'node:fs/promises';
+import { dirname, relative, resolve, sep } from 'node:path';
+import { ToolAllowance } from '../mcp/contracts.ts';
+import type { CapturedRevision } from '../revision-source/types.ts';
+import { authorityDigest, loadAuthoritativeContext, loadReviewBundle, type ReviewBundle } from './bundle.ts';
+import { derivePullRequestVerdict } from './coverage.ts';
+import { parseReviewDocument } from './document.ts';
+import { validateImpact } from './impact.ts';
+import { FileReviewValidator } from './report.ts';
+import { synthesizeReview } from './synthesis.ts';
+import type { FileReviewRecord, ReviewDocument } from './types.ts';
+
+export interface ArtifactDestination {
+  readonly outputDirectory: string;
+  readonly capture: CapturedRevision;
+  readonly bundle?: ReviewBundle;
+}
+export interface RedactionContext {
+  readonly secrets: Readonly<Record<string, string>>;
+}
+
+const validated = Symbol('validated-review-projection');
+export interface ValidatedReviewProjection {
+  readonly [validated]: true;
+}
+export interface ReviewPresentation {
+  readonly status: ReviewDocument['status'];
+  readonly identity: ReviewDocument['identity'];
+  readonly verdict: ReviewDocument['verdict'];
+  readonly coverage: ReviewDocument['coverage'];
+  readonly findings: ReviewDocument['findings'];
+  readonly synthesis: ReviewDocument['synthesis'];
+  readonly limitations: ReviewDocument['limitations'];
+  readonly records: readonly Pick<FileReviewRecord, 'fileId' | 'path' | 'outcome' | 'findings' | 'impactAnalysis'>[];
+}
+const projections = new WeakMap<ValidatedReviewProjection, ReviewPresentation>();
+
+function freeze(value: unknown): void {
+  if (value !== null && typeof value === 'object') {
+    for (const child of Object.values(value)) freeze(child);
+    Object.freeze(value);
+  }
+}
+
+/** A schema parse or a copied handle cannot establish captured-source authority. */
+export function readReviewProjection(projection: ValidatedReviewProjection): ReviewPresentation {
+  const view = projections.get(projection);
+  if (view === undefined) throw new Error('Expected a core-validated review projection');
+  return view;
+}
+
+/** Core-only validation and redaction. No formatter can create source authority. */
+export async function validateReviewForPresentation(
+  value: ReviewDocument,
+  destination: ArtifactDestination,
+  redaction: RedactionContext,
+  signal: AbortSignal,
+): Promise<{ readonly document: ReviewDocument; readonly projection: ValidatedReviewProjection }> {
+  const allowance = new ToolAllowance();
+  allowance.register(redaction.secrets);
+  const plain = parseReviewDocument(JSON.parse(JSON.stringify(value)));
+  const safeSuggestion = (finding: { readonly suggestion?: string | undefined }) => {
+    if (finding.suggestion === undefined || allowance.redact(finding.suggestion) === finding.suggestion) return finding;
+    // A redacted diff cannot faithfully replace the authoritative raw source span.
+    return Object.fromEntries(Object.entries(finding).filter(([key]) => key !== 'suggestion'));
+  };
+  const document = parseReviewDocument(
+    allowance.redact({
+      ...plain,
+      records: plain.records.map((record) => ({ ...record, findings: record.findings.map(safeSuggestion) })),
+      findings: plain.findings.map(safeSuggestion),
+    }),
+  );
+  const output = resolve(destination.outputDirectory),
+    capture = destination.capture;
+  if (
+    output !== dirname(resolve(capture.reviewDirectory)) ||
+    (await realpath(output)) !== output ||
+    !(await lstat(output)).isDirectory()
+  )
+    throw new Error('Unsafe artifact output');
+  for (const root of [capture.sourceDirectory, capture.repositoryDirectory])
+    if (root !== undefined) {
+      const rel = relative(await realpath(root), output);
+      if (rel === '' || (!rel.startsWith('..' + sep) && rel !== '..'))
+        throw new Error('Artifact output overlaps source');
+    }
+  const loaded = await loadReviewBundle(capture, signal);
+  const bundle = destination.bundle ?? loaded;
+  if (
+    bundle.root !== loaded.root ||
+    bundle.sourceRoot !== loaded.sourceRoot ||
+    bundle.sourceHashes.get(JSON.stringify(['manifest'])) !== loaded.sourceHashes.get(JSON.stringify(['manifest']))
+  )
+    throw new Error('Captured manifest changed');
+  const identity = capture.contextSnapshot;
+  if (identity === undefined || JSON.stringify(document.identity) !== JSON.stringify(identity))
+    throw new Error('Artifact identity mismatch');
+  const eligible = bundle.manifest.files.filter((file) => file.reviewed);
+  if (
+    eligible.length !== document.records.length ||
+    eligible.some((file, index) => file.id !== document.records[index]?.fileId)
+  )
+    throw new Error('Artifact file coverage mismatch');
+  const validator = new FileReviewValidator();
+  for (const record of document.records) {
+    signal.throwIfAborted();
+    if (record.outcome === 'omitted' && record.sourceDigest === undefined && record.findings.length === 0) continue;
+    const candidates = record.findings.map(
+      ({ id: _id, suggestion: _suggestion, fixPrompt: _fixPrompt, ...finding }) => finding,
+    );
+    const context = await loadAuthoritativeContext(
+      bundle,
+      record.fileId,
+      document.findingScope,
+      candidates,
+      signal,
+      record.impactAnalysis?.callers,
+    );
+    if (record.sourceDigest !== undefined && authorityDigest(context) !== record.sourceDigest)
+      throw new Error('Captured source changed before persistence');
+    if (record.outcome !== 'omitted' && record.sourceDigest === undefined) throw new Error('Missing source provenance');
+    if (record.impactAnalysis !== undefined)
+      validateImpact(record.impactAnalysis, context, false, record.impactAnalysis.indexQueryObserved);
+    else if (record.outcome !== 'omitted') throw new Error('Missing impact report');
+    for (const [index, candidate] of candidates.entries()) {
+      const checked = validator.validateFinding(candidate, context);
+      const published = record.findings[index];
+      if (published === undefined || checked.id !== published.id) throw new Error('Finding identity mismatch');
+      if (published.suggestion !== undefined) {
+        const revision = published.side === 'RIGHT' ? context.head : context.base;
+        const path = published.side === 'RIGHT' ? context.file.newPath : (context.file.oldPath ?? context.file.newPath);
+        const span = context.sources
+          .find((source) => source.revision === revision && source.path === path)
+          ?.text.split('\n')
+          .slice(published.startLine - 1, published.endLine);
+        const lines = published.suggestion.split('\n');
+        if (
+          span === undefined ||
+          span.length > 200 ||
+          Buffer.byteLength(span.join('\n')) > 16384 ||
+          span.some((line, index) => lines[index] !== '-' + line) ||
+          lines.slice(span.length).some((line) => !line.startsWith('+'))
+        )
+          throw new Error('Replacement differs from the authoritative span');
+      }
+    }
+  }
+  const aggregate = document.records.flatMap((record) =>
+    record.findings.map((finding) => ({ ...finding, triggerFileId: record.fileId, triggerPath: record.path })),
+  );
+  if (JSON.stringify(aggregate) !== JSON.stringify(document.findings)) throw new Error('Aggregate findings mismatch');
+  if (
+    JSON.stringify(derivePullRequestVerdict(document.findings, document.coverage)) !==
+      JSON.stringify(document.verdict) ||
+    JSON.stringify(synthesizeReview(document.findings, document.synthesis.budgets)) !==
+      JSON.stringify(document.synthesis)
+  )
+    throw new Error('Review policy projection mismatch');
+  const view: ReviewPresentation = {
+    status: document.status,
+    identity: document.identity,
+    verdict: document.verdict,
+    coverage: document.coverage,
+    findings: document.findings,
+    synthesis: document.synthesis,
+    limitations: document.limitations,
+    records: document.records.map(({ fileId, path, outcome, findings, impactAnalysis }) => ({
+      fileId,
+      path,
+      outcome,
+      findings,
+      impactAnalysis,
+    })),
+  };
+  freeze(view);
+  const projection = Object.freeze({ [validated]: true as const });
+  projections.set(projection, view);
+  return { document, projection };
+}

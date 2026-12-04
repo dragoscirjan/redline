@@ -1,4 +1,5 @@
 import { Context, Effect, Layer } from 'effect';
+import type { ValidatedReviewProjection } from '../review/validated-report.ts';
 
 /** Select committed revisions or a working-tree snapshot without changing the repository. */
 export type ReviewTarget =
@@ -15,6 +16,7 @@ export interface ReviewRequest {
 
 /** Return run state and artifact location; callers own presentation and exit-code mapping. */
 export interface ReviewResult {
+  readonly projection?: ValidatedReviewProjection;
   readonly status: 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'deadline-exhausted';
   readonly outputDirectory?: string;
 }

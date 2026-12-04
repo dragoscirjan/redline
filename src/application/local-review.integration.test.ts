@@ -1,4 +1,4 @@
-import { watch } from 'node:fs';
+import { watch, writeFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile, rm, symlink, cp } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Effect } from 'effect';
@@ -307,6 +307,51 @@ it('reviews RIGHT findings when a captured symlink becomes a regular text file',
     const review = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
     expect(review.findings).toMatchObject([{ side: 'RIGHT', startLine: 3, evidence: 'return retry(request);' }]);
   } finally {
+    await fixture.close();
+  }
+});
+
+it('retains authoritative JSON when a later Markdown destination cannot be written', async () => {
+  const fixture = await reviewFixture();
+  let blocked = false;
+  let watchError: unknown;
+  const watcher = watch(fixture.root, { recursive: true }, () => {
+    if (blocked || watchError !== undefined) return;
+    try {
+      writeFileSync(join(fixture.outputDirectory, 'reviews/000001.md'), 'existing Markdown', { flag: 'wx' });
+      blocked = true;
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) watchError = error;
+    }
+  });
+  watcher.on('error', (error) => {
+    watchError = error;
+  });
+  try {
+    await expect(run(fixture)).rejects.toThrow('Review artifact validation or write failed');
+    expect(watchError).toBeUndefined();
+    expect(blocked).toBe(true);
+    expect(
+      parseReviewDocument(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'))),
+    ).toMatchObject({
+      status: 'completed',
+      findings: [],
+      coverage: { reviewedFiles: 1, omittedFiles: 0 },
+    });
+    expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/summary.json'), 'utf8'))).toMatchObject({
+      version: 4,
+      status: 'completed',
+      findings: 0,
+    });
+    expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/000001.json'), 'utf8'))).toMatchObject({
+      version: 5,
+      fileId: '000001',
+      outcome: 'clean',
+      findings: [],
+    });
+    expect(await readFile(join(fixture.outputDirectory, 'reviews/000001.md'), 'utf8')).toBe('existing Markdown');
+  } finally {
+    watcher.close();
     await fixture.close();
   }
 });

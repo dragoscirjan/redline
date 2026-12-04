@@ -7,6 +7,8 @@ import { loadConfiguration } from '../application/configuration.ts';
 import { ReviewApplication, type ReviewRequest } from '../application/review.ts';
 import { applicationStatus } from '../application/status.ts';
 import { ToolAllowance } from '../mcp/contracts.ts';
+import { formatCliReview } from '../reporter/cli/format.ts';
+import { terminalText } from '../reporter/text.ts';
 
 async function packageVersion(): Promise<string> {
   const metadata: unknown = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
@@ -130,11 +132,18 @@ export async function main(
           );
           const redaction = new ToolAllowance();
           redaction.register(configuration.selectedCredentials);
+          if (result.projection !== undefined)
+            process.stdout.write(
+              formatCliReview(result.projection, {
+                isTTY: process.stdout.isTTY === true,
+                color: environment.NO_COLOR === undefined && environment.TERM !== 'dumb',
+                columns: process.stdout.columns,
+              }),
+            );
           process.stdout.write(
-            'Review ' +
-              result.status +
-              '. Artifacts: ' +
-              JSON.stringify(redaction.redact(result.outputDirectory)) +
+            (result.projection === undefined ? 'Review ' + result.status + '. ' : '') +
+              'Artifacts: ' +
+              terminalText(JSON.stringify(redaction.redact(result.outputDirectory)) ?? 'unavailable') +
               '\n',
           );
           exitCode = result.status === 'completed' ? 0 : result.status === 'cancelled' ? 130 : 1;

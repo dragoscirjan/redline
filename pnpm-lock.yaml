@@ -30,6 +30,9 @@ importers:
       openai:
         specifier: 7.65.0
         version: 7.65.0(zod@4.6.7)
+      string-width:
+        specifier: 8.3.0
+        version: 8.3.0
     devDependencies:
       '@changesets/cli':
         specifier: 3.0.3

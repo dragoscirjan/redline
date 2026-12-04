@@ -187,12 +187,12 @@ export function createReviewLayer(
                       ),
                     ),
                   );
-            yield* deps.writer.write(
+            const artifacts = yield* deps.writer.write(
               document,
               { outputDirectory, capture: captured, bundle },
               { secrets: configuration.selectedCredentials },
             );
-            return { status: document.status, outputDirectory };
+            return { status: document.status, outputDirectory, projection: artifacts.projection };
           }),
         ).pipe(
           Effect.timeoutOrElse({

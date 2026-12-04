@@ -1,4 +1,5 @@
 import { watch } from 'node:fs';
+import * as fileSystem from 'node:fs/promises';
 import { mkdir, readFile, readdir, writeFile, rm, symlink, cp } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Effect } from 'effect';
@@ -23,6 +24,11 @@ import { loadConfiguration } from './configuration.ts';
 import { reviewFixture } from './review.fixture.ts';
 import { ReviewApplication } from './review.ts';
 import { WarmupService } from './warmup.ts';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...original, link: vi.fn(original.link) };
+});
 
 async function run(fixture: Awaited<ReturnType<typeof reviewFixture>>, mcp?: McpClient) {
   const path = join(fixture.root, 'configuration.json');
@@ -307,6 +313,42 @@ it('reviews RIGHT findings when a captured symlink becomes a regular text file',
     const review = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
     expect(review.findings).toMatchObject([{ side: 'RIGHT', startLine: 3, evidence: 'return retry(request);' }]);
   } finally {
+    await fixture.close();
+  }
+});
+
+it('retains authoritative JSON when a later Markdown destination cannot be written', async () => {
+  const fixture = await reviewFixture();
+  const markdown = join(fixture.outputDirectory, 'reviews/000001.md');
+  const originalLink = (await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')).link;
+  // Intercept only the filesystem boundary. The blocker exists before the actual create-only link.
+  const linkBoundary = vi.mocked(fileSystem.link).mockImplementation(async (source, destination) => {
+    if (destination === markdown) await writeFile(markdown, 'existing Markdown', { flag: 'wx' });
+    return originalLink(source, destination);
+  });
+  try {
+    await expect(run(fixture)).rejects.toThrow('Review artifact validation or write failed');
+    expect(
+      parseReviewDocument(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'))),
+    ).toMatchObject({
+      status: 'completed',
+      findings: [],
+      coverage: { reviewedFiles: 1, omittedFiles: 0 },
+    });
+    expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/summary.json'), 'utf8'))).toMatchObject({
+      version: 4,
+      status: 'completed',
+      findings: 0,
+    });
+    expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/000001.json'), 'utf8'))).toMatchObject({
+      version: 5,
+      fileId: '000001',
+      outcome: 'clean',
+      findings: [],
+    });
+    expect(await readFile(markdown, 'utf8')).toBe('existing Markdown');
+  } finally {
+    linkBoundary.mockImplementation(originalLink).mockClear();
     await fixture.close();
   }
 });

@@ -39,7 +39,11 @@ it('runs the actual local command to validated artifacts with an unsandboxed war
     const result = await execa('bun', request.args, request.options);
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain('UNSANDBOXED');
-    expect(result.stdout).toContain('completed');
+    expect(result.stdout).toContain('Review completed.');
+    expect(result.stdout).toContain('Coverage: 1/1 required files reviewed; 0 omitted; 0 excluded.');
+    expect(result.stdout).toContain('Findings: 0');
+    expect(result.stdout).not.toContain('\u001b');
+    expect(result.stdout).not.toContain('\r');
     expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).version).toBe(3);
   } finally {
     await fixture.close();

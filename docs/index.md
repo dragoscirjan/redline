@@ -119,7 +119,20 @@ Capture preserves the source index and working tree. Concurrent changes during c
 
 ## Inspect the result
 
-Open `<output>/reviews/review.md` for the execution status, deterministic verdict and findings. `<output>/reviews/review.json` is the authoritative machine-readable result. The writer validates its schema, identity, coverage and finding evidence again before persistence.
+The terminal prints the execution status, coverage, verdict, model-reported impact notes and validated findings. It prints no progress animation or color when redirected. `NO_COLOR` or `TERM=dumb` disables terminal color. Wrapping preserves grapheme clusters and measures terminal cells. A glyph wider than the available line becomes `?` in terminal output; saved artifacts keep the full text.
+
+The deterministic clean loopback fixture produces this summary:
+
+```text
+Review completed.
+Coverage: 1/1 required files reviewed; 0 omitted; 0 excluded.
+Findings: 0
+Verdict: mergeable
+```
+
+`completed` describes execution, not permission to merge. A completed review with a source-validated defect can have a `blocked` verdict. Incomplete reviews report omitted files and limitations instead of claiming a clean result.
+
+Open `<output>/reviews/review.md` for the saved Markdown report. It includes evidence, proposed diffs when available, and quoted fix prompts. Proposed changes are not applied or independently test-verified. `<output>/reviews/review.json` remains the authoritative machine-readable result. Core validates schema, identity, coverage and finding evidence, then redacts selected credentials before issuing the immutable presentation projection. Formatters cannot accept raw model output or a parsed JSON object.
 
 | Path                                 | Contents                                                                                 |
 | ------------------------------------ | ---------------------------------------------------------------------------------------- |
@@ -143,7 +156,7 @@ The finding criteria are unchanged in prompt version 13. Source validation is no
 | `2`       | Invalid arguments or trusted configuration.                        |
 | `130`     | Cancelled.                                                         |
 
-Retries, warmup and file conversations share one allowance. Concurrency never creates a fresh per-file budget. The application reserves up to 10% of the original timeout, capped at one second, for finalization. It does not extend the deadline. The writer uses bounded, create-only files. A write failure fails execution and does not erase completed artifacts. Cancellation or an early capture failure can prevent final review artifacts; retained capture/diagnostics are not a completed review.
+Retries, warmup and file conversations share one allowance. Concurrency never creates a fresh per-file budget. The application reserves up to 10% of the original timeout, capped at one second, for finalization. It does not extend the deadline. The writer uses bounded, create-only files and saves authoritative JSON before Markdown. A write or later presentation failure fails execution and does not erase completed artifacts. A partial set of artifacts is not a completed review; choose a new output directory after correcting the failure. Cancellation or an early capture failure can prevent final review artifacts; retained capture/diagnostics are not a completed review.
 
 If required tools, source, candidate validation or warmup fail, do not interpret an empty findings array as clean. Read omissions, rejected candidates and required limitations. Fix configuration/source availability and choose a new output directory for another run.
 
@@ -155,6 +168,6 @@ From the approved checkout, run:
 mise run validate
 ```
 
-The tests use temporary Git repositories, actual SDK/MCP loopbacks and offline-installed Node/Bun packages. They cover command-to-artifact behavior, native API differences, selected credentials, partial coverage, retries, deadlines, captured-byte validation and source immutability. They do not prove live-provider quality, billing behavior, mixed-SDK acceptance, Docker execution, forge/editor use, or usability with actual users.
+The tests use temporary Git repositories, actual SDK/MCP loopbacks and offline-installed Node/Bun packages. They cover command-to-artifact behavior, terminal/Markdown snapshots, GitHub body formatting without transport, control-character filtering, native API differences, selected credentials, partial coverage, retries, deadlines, captured-byte validation and source immutability. They do not prove live-provider quality, billing behavior, mixed-SDK acceptance, Docker execution, forge/editor use, or usability with actual users.
 
 RPC, publication, other native SDK families, Pi Durable and production automation remain unavailable. Local validation does not authorize publication or release.

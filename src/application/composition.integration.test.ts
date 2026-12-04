@@ -92,8 +92,8 @@ describe('architecture prototypes', () => {
     ['CLI', formatCliReview],
     ['file', formatFileReview],
     ['GitHub', formatGitHubReview],
-  ] as const)('does not fabricate a %s report projection', (_name, format) => {
-    expect(() => Reflect.apply(format, undefined, [undefined])).toThrow('Not implemented');
+  ] as const)('rejects missing core-validated input for the %s report projection', (_name, format) => {
+    expect(() => Reflect.apply(format, undefined, [undefined])).toThrow('Expected a core-validated review projection');
   });
   it('keeps publication replay separate from model and tool dependencies', async () => {
     await expect(

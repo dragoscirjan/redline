@@ -62,6 +62,18 @@ A unified suggestion is omitted if credential redaction would change its bytes. 
 
 Disable result-cache reuse until N07-A. Keep verifier activation gated. Restore the policy as version 13 with only the direct-runtime instruction changes required by this migration. Preserve the existing review criteria. Do not import archived runtime code into production.
 
+## Presentation handoff for #260
+
+Core source validation and selected-credential redaction now live in `src/review/validated-report.ts`. After those checks, core creates an immutable, process-local `ValidatedReviewProjection`. `readReviewProjection()` rejects raw model output, parsed artifact JSON and copied handles. Parsing an artifact does not grant source authority; artifact replay remains unavailable.
+
+`ReviewWriter` retains create-only JSON and filesystem ownership. It saves the JSON artifacts before calling the pure file-Markdown formatter. It returns the projection only after artifact writing succeeds. `ReviewApplication` passes that handle to callers; the CLI renders it without rereading saved JSON. CLI parsing, help errors, capability selection and exit codes remain in the entrypoint. Formatters do not discover credentials, read source files, run models or publish.
+
+The terminal formatter accepts explicit TTY, color and column capabilities. It uses `Intl.Segmenter` and `string-width@8.3.0` to wrap full graphemes by display cells, with ambiguous-width characters treated as narrow. A grapheme too wide for the available line becomes `?` in terminal output; artifacts retain the full text. Redirected output contains no color or progress animation. Reviewed control characters cannot become terminal commands. Markdown escapes prose and HTML, quotes fix prompts and chooses fences longer than embedded backtick runs. JSON retains the validated bytes; presentation sanitization does not modify authoritative artifacts.
+
+The GitHub formatter requires an explicit repository, pull-request number and matching reviewed head. It preserves the existing summary/file/finding headings and ownership markers, renders validated RIGHT-side replacement lines as native suggestions, and uses a manual diff when sanitization would change replacement bytes. LEFT-side findings target removed base lines and remain manual, as do delete-only diffs. These are body formatters, not a publisher or proof of target authorization. Publication credentials, managed-object author checks, revision staleness and transport remain separate and unimplemented. No GitLab integration or generic renderer loader is added.
+
+Formatter/application/CLI tests cover the handoff, immutable handles, rejected raw inputs, snapshots, suggestions, adaptive fences, markers, narrow and non-TTY output, no-color behavior and control-character filtering. A filesystem-boundary test creates a real blocker before forwarding the Markdown link operation and verifies that completed JSON remains. It does not depend on watcher delivery order. A later GitHub formatting failure also leaves saved artifacts unchanged. There is no live publisher-failure test because publication remains unavailable.
+
 ## Implement and verify in slices
 
 Use successive red/green slices at the approved public boundaries:

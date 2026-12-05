@@ -140,6 +140,10 @@ extra scheduler/agent loop, new production harness, or silent legacy fallback.
 
 ### Implementation conventions
 
+- Anything that can be done with an existing module SHOULD use that module
+  instead of a custom implementation. Research existing modules before writing
+  equivalent code. Dependency selection and installation remain subject to
+  existing approval, security, and runtime requirements.
 - Preserve owner-selected reasoning; never force it off for cost, latency,
   or output budgets, or override owner decisions without explicit approval.
 - Keep review policy independent of SDKs, tools, revision sources, forges,

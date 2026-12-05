@@ -168,6 +168,104 @@ async function outputTurn(api: 'chat' | 'responses', mode: 'strict-json' | 'port
   return { result, body: server.requests[0]?.body };
 }
 
+it('requests native Chat JSON-object output and validates its full local schema', async () => {
+  const server = await wire('chat', (_request, response) => response.end(JSON.stringify(chatReply('{"ok":true}'))));
+  const binding = fixtureBinding(server.baseURL);
+  const result = await Effect.runPromise(
+    new OpenAiDriver().generate(
+      { ...binding, capabilities: { ...binding.capabilities, jsonObject: true } },
+      { ...fixtureRequest(), output: { mode: 'json-object', name: 'answer', schema: answerSchema } },
+    ),
+  );
+  expect(result.json).toEqual({ ok: true });
+  expect(server.requests[0]?.body.response_format).toEqual({ type: 'json_object' });
+  expect(JSON.stringify(server.requests[0]?.body.messages)).toContain('matching this schema');
+});
+
+it.each([
+  ['chat', undefined],
+  ['chat', false],
+  ['responses', true],
+] as const)('rejects undeclared or unsupported JSON-object mode for %s / %s before dispatch', async (api, declared) => {
+  const server = await wire(api);
+  const binding = fixtureBinding(server.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses');
+  await expect(
+    Effect.runPromise(
+      new OpenAiDriver().generate(
+        {
+          ...binding,
+          capabilities: { ...binding.capabilities, ...(declared === undefined ? {} : { jsonObject: declared }) },
+        },
+        { ...fixtureRequest(), output: { mode: 'json-object', name: 'answer', schema: answerSchema } },
+      ),
+    ),
+  ).rejects.toMatchObject({ code: 'unsupported-control' });
+  expect(server.requests).toHaveLength(0);
+});
+
+it.each(['```json\n{"ok":true}\n```', '{"ok":"wrong"}', '{"ok":true,"extra":1}'])(
+  'still rejects invalid native JSON-object content case %#',
+  async (content) => {
+    const server = await wire('chat', (_request, response) => response.end(JSON.stringify(chatReply(content))));
+    const binding = fixtureBinding(server.baseURL);
+    await expect(
+      Effect.runPromise(
+        new OpenAiDriver().generate(
+          { ...binding, capabilities: { ...binding.capabilities, jsonObject: true } },
+          { ...fixtureRequest(), output: { mode: 'json-object', name: 'answer', schema: answerSchema } },
+        ),
+      ),
+    ).rejects.toMatchObject({ code: 'output-schema' });
+    expect(server.requests).toHaveLength(1);
+  },
+);
+
+it('does not silently enable JSON-object output from its capability declaration', async () => {
+  const server = await wire('chat', (_request, response) => response.end(JSON.stringify(chatReply('{"ok":true}'))));
+  const binding = fixtureBinding(server.baseURL);
+  await Effect.runPromise(
+    new OpenAiDriver().generate(
+      { ...binding, capabilities: { ...binding.capabilities, jsonObject: true } },
+      { ...fixtureRequest(), output: { mode: 'portable-json', name: 'answer', schema: answerSchema } },
+    ),
+  );
+  expect(server.requests[0]?.body.response_format).toBeUndefined();
+});
+
+it('does not fall back after native JSON-object provider rejection', async () => {
+  const server = await wire('chat', (_request, response) => {
+    response.statusCode = 400;
+    response.end('{"error":"synthetic rejection"}');
+  });
+  const binding = fixtureBinding(server.baseURL);
+  await expect(
+    Effect.runPromise(
+      new OpenAiDriver().generate(
+        { ...binding, capabilities: { ...binding.capabilities, jsonObject: true } },
+        { ...fixtureRequest(), output: { mode: 'json-object', name: 'answer', schema: answerSchema } },
+      ),
+    ),
+  ).rejects.toMatchObject({ code: 'provider', status: 400 });
+  expect(server.requests).toHaveLength(1);
+});
+
+it('rejects a non-object JSON-object schema before dispatch', async () => {
+  const server = await wire('chat');
+  const binding = fixtureBinding(server.baseURL);
+  await expect(
+    Effect.runPromise(
+      new OpenAiDriver().generate(
+        { ...binding, capabilities: { ...binding.capabilities, jsonObject: true } },
+        {
+          ...fixtureRequest(),
+          output: { mode: 'json-object', name: 'answer', schema: { type: 'array', items: { type: 'string' } } },
+        },
+      ),
+    ),
+  ).rejects.toMatchObject({ code: 'invalid-request' });
+  expect(server.requests).toHaveLength(0);
+});
+
 it.each(['chat', 'responses'] as const)('uses native %s strict JSON and validates it locally', async (api) => {
   const { result, body } = await outputTurn(api, 'strict-json');
   expect(result.json).toEqual({ ok: true });

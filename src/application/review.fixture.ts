@@ -18,6 +18,7 @@ export async function reviewFixture(
     omitImpact?: boolean;
     reviewToolValue?: string;
     chatFields?: Readonly<Record<string, unknown>>;
+    fenceWithoutJsonObject?: boolean;
     baseFiles?: Readonly<Record<string, string | Uint8Array>>;
   } = {},
 ) {
@@ -126,6 +127,11 @@ export async function reviewFixture(
         : undefined;
     if (tool) toolsUsed.add(fileId);
     const toolName = tool?.function?.name ?? tool?.name;
+    const answerText = JSON.stringify(review ? answer : claims);
+    const content =
+      options.fenceWithoutJsonObject && body.response_format?.type !== 'json_object'
+        ? '```json\n' + answerText + '\n```'
+        : answerText;
     const message = tool
       ? {
           role: 'assistant',
@@ -141,7 +147,7 @@ export async function reviewFixture(
             },
           ],
         }
-      : { role: 'assistant', content: JSON.stringify(review ? answer : claims) };
+      : { role: 'assistant', content };
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(
       JSON.stringify(

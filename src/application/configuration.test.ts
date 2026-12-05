@@ -21,6 +21,67 @@ describe('trusted local configuration', () => {
     });
   });
 
+  it('defaults to portable output and accepts explicitly declared Chat JSON-object output', () => {
+    const config = localConfiguration();
+    expect(parseConfiguration(config).outputMode).toBe('portable-json');
+    expect(
+      parseConfiguration({
+        ...config,
+        outputMode: 'json-object',
+        bindings: config.bindings.map((binding) => ({
+          ...binding,
+          capabilities: { ...binding.capabilities, jsonObject: true },
+        })),
+      }).outputMode,
+    ).toBe('json-object');
+  });
+
+  it.each(['warmup', 'review'] as const)('requires JSON-object support in the selected %s binding', (role) => {
+    const config = localConfiguration();
+    const binding = config.bindings[0]!;
+    expect(() =>
+      parseConfiguration({
+        ...config,
+        outputMode: 'json-object',
+        bindings: [
+          { ...binding, capabilities: { ...binding.capabilities, jsonObject: true } },
+          { ...binding, id: 'unsupported', capabilities: { ...binding.capabilities, jsonObject: false } },
+        ],
+        roles: { ...config.roles, [role]: 'unsupported' },
+      }),
+    ).toThrow('Invalid local review configuration');
+  });
+
+  it.each([undefined, null, false, 'true', 'responses'])(
+    'rejects undeclared, invalid or non-Chat JSON-object capability case %#',
+    (capability) => {
+      const config = localConfiguration();
+      expect(() =>
+        parseConfiguration({
+          ...config,
+          outputMode: 'json-object',
+          bindings: config.bindings.map((binding) => ({
+            ...binding,
+            protocol: capability === 'responses' ? 'openai-responses' : binding.protocol,
+            capabilities: {
+              ...binding.capabilities,
+              ...(capability === undefined ? {} : { jsonObject: capability === 'responses' ? true : capability }),
+            },
+          })),
+        }),
+      ).toThrow('Invalid local review configuration');
+    },
+  );
+
+  it.each([null, 'strict-json', 'text', 'json_object'])(
+    'rejects an unsupported local profile output mode: %s',
+    (outputMode) => {
+      expect(() => parseConfiguration({ ...localConfiguration(), outputMode })).toThrow(
+        'Invalid local review configuration',
+      );
+    },
+  );
+
   it.each([
     (config: ReturnType<typeof localConfiguration>) => ({ ...config, unexpected: true }),
     (config: ReturnType<typeof localConfiguration>) => ({ ...config, profile: 'untrusted-ci' }),

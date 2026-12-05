@@ -36,6 +36,7 @@ export interface WarmupOperation {
 export interface WarmupRequest {
   readonly binding: ResolvedModelBinding;
   readonly controls: Pick<ConversationRequest, 'maxOutputTokens' | 'limits' | 'reasoning' | 'temperature'>;
+  readonly outputMode?: 'portable-json' | 'json-object';
   readonly components: Readonly<Partial<Record<WarmupComponent, WarmupOperation | null>>>;
   readonly indexing:
     | { readonly mode: 'disabled' }
@@ -173,7 +174,7 @@ export class WarmupService {
               },
             ],
             tools: planned.definitions,
-            output: { mode: 'portable-json', name: 'warmup_claims', schema: warmupClaimsSchema },
+            output: { mode: request.outputMode ?? 'portable-json', name: 'warmup_claims', schema: warmupClaimsSchema },
           },
           { driver: context.driver, tools: planned.tools, toolContext: context.toolContext, budget: context.budget },
         )

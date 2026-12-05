@@ -8,16 +8,21 @@ The owner-approved update in [#292](https://github.com/dragoscirjan/redline/issu
 
 Both paths remain subject to canonical repository exclusion, strict schema validation and explicit credential-reference selection. Redline does not search the current directory, repository, parents or `XDG_CONFIG_HOME`, create configuration, map legacy flags, or use ambient SDK credentials. A missing selected file returns exit `2` with a safe fixed-message hint, without model/MCP work or raw filesystem errors. Strict version-1 JSON requires these groups:
 
-| Group      | Contract                                                                      |
-| ---------- | ----------------------------------------------------------------------------- |
-| `version`  | `1`.                                                                          |
-| `profile`  | `"local"`. Other CLI profiles fail explicitly until their integration exists. |
-| `bindings` | Existing `ModelBinding` fields plus per-binding conversation controls.        |
-| `roles`    | Explicit `warmup` and `review` binding IDs.                                   |
-| `run`      | Existing `RunLimits` shared by all stages.                                    |
-| `review`   | Finding scope, concurrency, maximum attempts, and retry timeout increment.    |
-| `mcp`      | Explicitly selected servers and tool permissions.                             |
-| `warmup`   | Existing component checks and selected/disabled indexing contract.            |
+| Group        | Contract                                                                      |
+| ------------ | ----------------------------------------------------------------------------- |
+| `version`    | `1`.                                                                          |
+| `profile`    | `"local"`. Other CLI profiles fail explicitly until their integration exists. |
+| `outputMode` | Optional `"portable-json"` or `"json-object"`; defaults to portable.          |
+| `bindings`   | Existing `ModelBinding` fields plus per-binding conversation controls.        |
+| `roles`      | Explicit `warmup` and `review` binding IDs.                                   |
+| `run`        | Existing `RunLimits` shared by all stages.                                    |
+| `review`     | Finding scope, concurrency, maximum attempts, and retry timeout increment.    |
+| `mcp`        | Explicitly selected servers and tool permissions.                             |
+| `warmup`     | Existing component checks and selected/disabled indexing contract.            |
+
+The owner-approved update in [#294](https://github.com/dragoscirjan/redline/issues/294) adds explicit native JSON-object selection. Root `outputMode: "json-object"` requires every selected warmup/review binding to declare `capabilities.jsonObject: true` and use `openai-chat-completions`. Missing, false or invalid declarations and unsupported protocols fail before execution. The selection applies to warmup and file-review calls; omitting it preserves portable output. The new capability is optional and unsupported when absent. Existing configuration groups remain required.
+
+Native JSON-object mode requests API-level JSON syntax, not native enforcement of the full schema. Retain schema instructions and all local JSON/schema, finding and captured-source checks. Reject fenced output, invalid JSON and schema mismatches without repair or fallback. The supported model module still exposes native strict JSON separately; that is not a new local profile setting.
 
 Credential references name exact environment variables. Resolve only selected references and isolate their values per model binding or MCP connection. Reject unknown settings, unavailable required capabilities, and unsupported controls. Preserve owner-selected reasoning. Never substitute providers implicitly.
 

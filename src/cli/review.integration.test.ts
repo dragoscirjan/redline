@@ -50,6 +50,103 @@ it('runs the actual local command to validated artifacts with an unsandboxed war
   }
 });
 
+it('uses an explicitly selected native JSON-object mode for warmup and every review turn', async () => {
+  const fixture = await reviewFixture(undefined, { fenceWithoutJsonObject: true });
+  try {
+    const request = await command(fixture);
+    await writeFile(
+      join(fixture.root, 'configuration.json'),
+      JSON.stringify({
+        ...fixture.configuration,
+        outputMode: 'json-object',
+        bindings: fixture.configuration.bindings.map((binding) => ({
+          ...binding,
+          capabilities: { ...binding.capabilities, jsonObject: true },
+        })),
+      }),
+    );
+    const result = await execa('bun', request.args, request.options);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('Review completed.');
+    expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'warmup.json'), 'utf8')).gate).toBe('ready');
+    expect(fixture.modelRequests.length).toBeGreaterThan(1);
+    expect(
+      fixture.modelRequests.every((request) => {
+        const format = request.response_format;
+        return format !== null && typeof format === 'object' && 'type' in format && format.type === 'json_object';
+      }),
+    ).toBe(true);
+    expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'))).toMatchObject({
+      status: 'completed',
+      coverage: { reviewedFiles: 1, omittedFiles: 0 },
+    });
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('rejects native JSON-object selection without declared support before model calls', async () => {
+  const fixture = await reviewFixture();
+  try {
+    const request = await command(fixture);
+    await writeFile(
+      join(fixture.root, 'configuration.json'),
+      JSON.stringify({ ...fixture.configuration, outputMode: 'json-object' }),
+    );
+    const result = await execa('bun', request.args, request.options);
+    expect(result.exitCode).toBe(2);
+    expect(fixture.modelRequests).toEqual([]);
+    await expect(readdir(fixture.outputDirectory)).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each([20, 100])('runs the 25-file native JSON-object batch within a %s-call ceiling', async (maxModelCalls) => {
+  const fixture = await reviewFixture(undefined, { fenceWithoutJsonObject: true });
+  try {
+    for (let index = 1; index <= 24; index++)
+      await writeFile(join(fixture.repository, `extra-${index}.ts`), `export const value = ${index};\n`);
+    fixture.git('add', '.');
+    fixture.git('commit', '--quiet', '-m', 'batch files');
+    fixture.head = fixture.git('rev-parse', 'HEAD');
+    const request = await command(fixture);
+    await writeFile(
+      join(fixture.root, 'configuration.json'),
+      JSON.stringify({
+        ...fixture.configuration,
+        outputMode: 'json-object',
+        bindings: fixture.configuration.bindings.map((binding) => ({
+          ...binding,
+          capabilities: { ...binding.capabilities, jsonObject: true },
+        })),
+        run: {
+          ...fixture.configuration.run,
+          maxModelCalls,
+          maxToolCalls: 50,
+          maxOutputTokens: 100000,
+          timeoutMs: 600000,
+          maxRequestBytes: 16777216,
+          maxResponseBytes: 16777216,
+          maxConversationBytes: 2097152,
+        },
+      }),
+    );
+    const result = await execa('bun', request.args, { ...request.options, timeout: 20000 });
+    const report = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
+    const complete = maxModelCalls === 100;
+    expect(result.exitCode).toBe(complete ? 0 : 1);
+    expect(report.coverage.complete).toBe(complete);
+    expect(report.coverage.reviewedFiles === 25).toBe(complete);
+    expect(report.records).toHaveLength(25);
+    expect(report.usage.modelCalls).toBeLessThanOrEqual(maxModelCalls);
+    expect(report.usage.modelCalls > 20).toBe(complete);
+    expect(fixture.modelRequests).toHaveLength(report.usage.modelCalls);
+  } finally {
+    await fixture.close();
+  }
+});
+
 it('preserves OpenRouter reasoning through warmup, review and native tool continuation', async () => {
   const metadata = {
     reasoning: 'Synthetic reasoning metadata, not source evidence.',

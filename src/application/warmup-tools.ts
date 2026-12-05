@@ -12,7 +12,15 @@ import type { WarmupContext, WarmupOperation, WarmupRequest } from './warmup.ts'
 export function snapshotWarmupRequest(value: unknown): WarmupRequest {
   jsonBytes(value, 131072);
   const input = record(JSON.parse(JSON.stringify(value)));
-  keys(input, ['binding', 'controls', 'components', 'indexing']);
+  keys(input, [
+    'binding',
+    'controls',
+    'components',
+    'indexing',
+    ...(Object.hasOwn(input, 'outputMode') ? ['outputMode'] : []),
+  ]);
+  if (input.outputMode !== undefined && input.outputMode !== 'portable-json' && input.outputMode !== 'json-object')
+    throw new Error('Invalid warmup output mode');
   parseModelBinding(input.binding);
   const controls = record(input.controls);
   if (

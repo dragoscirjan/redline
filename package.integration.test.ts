@@ -1018,17 +1018,33 @@ describe('package distribution', () => {
     ['bun', 'redline.mjs'],
     ['bun', 'redline-review.mjs'],
   ] as const)('uses the private default in installed %s %s', async (runtime, entry) => {
-    const fixture = await reviewFixture();
+    const fixture = await reviewFixture(undefined, { fenceWithoutJsonObject: true });
     try {
       const directory = join(fixture.root, '.config/redline');
       await mkdir(directory, { recursive: true });
-      await writeFile(join(directory, 'redline.json'), JSON.stringify(fixture.configuration));
+      await writeFile(
+        join(directory, 'redline.json'),
+        JSON.stringify({
+          ...fixture.configuration,
+          outputMode: 'json-object',
+          bindings: fixture.configuration.bindings.map((binding) => ({
+            ...binding,
+            capabilities: { ...binding.capabilities, jsonObject: true },
+          })),
+        }),
+      );
       const result = await reviewCommand(runtime, fixture, null, entry, fixture.root);
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('Review completed.');
       expect(JSON.parse(readFileSync(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).status).toBe(
         'completed',
       );
+      expect(
+        fixture.modelRequests.every((request) => {
+          const format = request.response_format;
+          return format !== null && typeof format === 'object' && 'type' in format && format.type === 'json_object';
+        }),
+      ).toBe(true);
     } finally {
       await fixture.close();
     }

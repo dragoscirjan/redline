@@ -95,7 +95,19 @@ export REDLINE_MODEL_KEY
 printf '\n'
 ```
 
-The reference names this exact environment variable. Redline selects only declared references, not every variable in the environment. For OpenRouter Chat settings and the supported reasoning metadata, see [OpenRouter compatibility](./model-drivers.md#openrouter-chat-compatibility). See the [contract](./local-review-contract.md) and [native binding rules](./model-drivers.md#binding-and-capability-rules) for other profiles. For OpenAI Responses, select `openai-responses` and declare only supported reasoning summaries.
+The reference names this exact environment variable. Redline selects only declared references, not every variable in the environment. For OpenRouter Chat settings and the supported reasoning metadata, see [OpenRouter compatibility](./model-drivers.md#openrouter-chat-compatibility).
+
+### Select native JSON-object output
+
+The optional root `outputMode` defaults to `"portable-json"`, which asks for raw JSON through a schema instruction but does not set a native response format. For a Chat endpoint/model that supports native JSON-object output, explicitly set root `"outputMode": "json-object"` and add `"jsonObject": true` inside the `capabilities` of every selected warmup/review binding. The same selection applies to warmup and every file-review turn. Unsupported declarations fail before calls; there is no silent fallback.
+
+This mode sends Chat `response_format: { "type": "json_object" }` and still validates the complete local schema and captured-source evidence. It does not imply native strict-schema enforcement. It does not strip Markdown fences or repair invalid output. Keep the existing `strictJson` capability and reasoning controls unchanged unless separately selecting different supported controls. Responses is not supported for this profile mode.
+
+### Size the run budget for the target
+
+Each file needs at least one model call, plus warmup. Tool continuations and retries spend more calls. A 25-file target cannot complete with `run.maxModelCalls: 20`; its minimum is 26 calls before any tool follow-up or retry.
+
+An explicitly approved bounded batch profile can use `run.maxModelCalls: 100`, `run.maxOutputTokens: 100000` and `run.timeoutMs: 600000`, while preserving the other configured limits. These are ceilings, not a completion or price guarantee. Increasing them permits more paid work and needs the operator's approval. A deterministic 25-file fixture completes within that profile; it does not prove live review quality, timing or worst-case token use. See the [contract](./local-review-contract.md) and [native binding rules](./model-drivers.md#binding-and-capability-rules) for other profiles. For OpenAI Responses, select `openai-responses` and declare only supported reasoning summaries.
 
 ## Review committed revisions
 

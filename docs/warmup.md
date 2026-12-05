@@ -13,7 +13,7 @@ Warmup can make paid model requests and invoke configured MCP tools. Local tools
 The caller supplies:
 
 - An immutable `CapturedRevision` with `contextSnapshot` repository/base/head identity and an absolute source directory. Its existing review directory must be outside captured source and the original repository. Symlinked output directories are rejected.
-- One explicit resolved model binding, native driver and `ConversationRunner`. No ambient credentials, binding fallback or reasoning downgrade occurs.
+- One explicit resolved model binding, native driver and `ConversationRunner`. No ambient credentials, binding fallback or reasoning downgrade occurs. Optional `outputMode` selects `portable-json` or declared Chat `json-object` output; omission retains portable behavior for direct module callers. The local profile validates the selection for both warmup and review bindings before execution.
 - The caller's `RunBudget`, `ToolDispatcher`, MCP client and already-connected sessions. Keep that scope alive for downstream review work. Warmup neither creates connections nor closes caller-owned sessions.
 - Explicit conversation controls, including reasoning, token limits, request/response limits and tool timeouts.
 - `components`, with optional entries for `cgc`, `gitnexus`, `sequential-thinking` and `context-mode`. Each entry is a trusted probe operation or `null`. Omitted entries remain `not-configured` and produce warnings.

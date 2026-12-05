@@ -128,7 +128,12 @@ export function createReviewLayer(
               if (selected === undefined) return yield* Effect.fail(new Error('Warmup selection missing'));
               warmup = yield* deps.warmup
                 .run(
-                  { binding: warmupBinding, controls: selected.controls, ...configuration.warmup },
+                  {
+                    binding: warmupBinding,
+                    controls: selected.controls,
+                    outputMode: configuration.outputMode,
+                    ...configuration.warmup,
+                  },
                   {
                     driver,
                     conversation: deps.conversation,

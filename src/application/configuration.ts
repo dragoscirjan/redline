@@ -53,6 +53,7 @@ export interface ConfiguredBinding extends ModelBinding {
 export interface ReviewConfiguration {
   readonly version: 1;
   readonly profile: 'local';
+  readonly outputMode: 'portable-json' | 'json-object';
   readonly bindings: readonly ConfiguredBinding[];
   readonly roles: { readonly warmup: string; readonly review: string };
   readonly run: RunLimits;
@@ -89,7 +90,18 @@ export function credentialReference(value: unknown): ModelBinding['credential'] 
 export function parseConfiguration(value: unknown): ReviewConfiguration {
   try {
     const input = object(json(value, code), code);
-    keys(input, ['version', 'profile', 'bindings', 'roles', 'run', 'review', 'mcp', 'warmup'], code);
+    keys(input, ['version', 'profile', 'outputMode', 'bindings', 'roles', 'run', 'review', 'mcp', 'warmup'], code, [
+      'version',
+      'profile',
+      'bindings',
+      'roles',
+      'run',
+      'review',
+      'mcp',
+      'warmup',
+    ]);
+    const outputMode = input.outputMode === undefined ? 'portable-json' : input.outputMode;
+    if (outputMode !== 'portable-json' && outputMode !== 'json-object') throw new Error('Unsupported output mode');
     if (
       input.version !== 1 ||
       input.profile !== 'local' ||
@@ -155,6 +167,15 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
     const selectedRoles = { warmup: text(roles.warmup, code), review: text(roles.review, code) };
     if (Object.values(selectedRoles).some((id) => !bindings.some((binding) => binding.id === id)))
       throw new Error('Unknown role binding');
+    if (
+      outputMode === 'json-object' &&
+      bindings.some(
+        (binding) =>
+          Object.values(selectedRoles).includes(binding.id) &&
+          (binding.protocol !== 'openai-chat-completions' || binding.capabilities.jsonObject !== true),
+      )
+    )
+      throw new Error('Unsupported selected JSON-object binding');
     const run = object(input.run, code);
     keys(
       run,
@@ -197,12 +218,14 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
     const request = snapshotWarmupRequest({
       binding: { ...warmupBinding, credential: { kind: 'none' } },
       controls: warmupControls,
+      outputMode,
       components: warmup.components,
       indexing: warmup.indexing,
     });
     return {
       version: 1,
       profile: 'local',
+      outputMode,
       bindings,
       roles: selectedRoles,
       run: limits,

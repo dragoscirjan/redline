@@ -128,6 +128,8 @@ Use `--comparison merge-base` to compare against the resolved merge base. Redlin
 
 The command prints the unsandboxed-execution warning before capture/model work. It then prints execution status and the artifact directory. A `completed` status does not mean there are no findings or that the verdict is mergeable.
 
+Add `--progress` to show live CLI progress. It is off by default and has no alias. Progress goes to stderr; the final report stays on stdout. Interactive stderr uses a spinner and per-file status bullets. Redirected stderr or `TERM=dumb` uses plain event lines without ANSI animation or carriage returns. Events identify actual capture, warmup, file-review and artifact-writing steps. Each completed eligible file gets its recorded `clean`, `findings` or `omitted` status, not a percentage or an inferred model message. Displayed paths are sanitized and selected credentials are redacted. Interactive lines are clipped to terminal width; saved artifacts retain their full text. Rendering stops on success, failure and cancellation. The flag does not change review execution or results, and it does not affect GitHub or other forge formatting.
+
 ## Review a working-tree snapshot
 
 Replace `--head HEAD --comparison direct` with `--worktree staged`, `--worktree unstaged`, or `--worktree all`. Set `--base HEAD` for changes against the current commit. Add `--untracked` only when you want eligible untracked files included in `unstaged` or `all` mode. It is invalid with `staged` or a committed target.

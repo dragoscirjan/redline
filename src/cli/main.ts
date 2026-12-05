@@ -8,6 +8,7 @@ import { ReviewApplication, type ReviewRequest } from '../application/review.ts'
 import { applicationStatus } from '../application/status.ts';
 import { ToolAllowance } from '../mcp/contracts.ts';
 import { formatCliReview, formatLocalExecutionWarning } from '../reporter/cli/format.ts';
+import { createCliProgress } from '../reporter/cli/progress.ts';
 import { terminalText } from '../reporter/text.ts';
 
 async function packageVersion(): Promise<string> {
@@ -31,6 +32,7 @@ interface Options {
   worktree?: string;
   untracked?: boolean;
   verbose?: boolean;
+  progress?: boolean;
 }
 function reviewRequest(options: Options): ReviewRequest {
   if (![options.repository, options.output].every(isAbsolute)) throw new Error('Invalid absolute paths');
@@ -104,6 +106,7 @@ export async function main(
       .option('--worktree <staged|unstaged|all>', 'Working-tree snapshot mode')
       .option('--untracked', 'Include eligible untracked files')
       .option('--verbose', 'Include full per-file model context in terminal output')
+      .option('--progress', 'Show live progress on stderr; plain event lines outside interactive terminals')
       .action(async (options: Options) => {
         let request: ReviewRequest;
         let configuration;
@@ -133,6 +136,19 @@ export async function main(
             columns: process.stderr.columns,
           }),
         );
+        const progress =
+          options.progress === true
+            ? createCliProgress(
+                {
+                  isTTY: process.stderr.isTTY === true && environment.TERM !== 'dumb',
+                  get columns() {
+                    return process.stderr.columns;
+                  },
+                  write: (text) => process.stderr.write(text),
+                },
+                configuration.selectedCredentials,
+              )
+            : undefined;
         const controller = new AbortController();
         const cancel = () => controller.abort();
         process.once('SIGINT', cancel);
@@ -142,9 +158,10 @@ export async function main(
             Effect.gen(function* () {
               const application = yield* ReviewApplication;
               return yield* application.review(request);
-            }).pipe(Effect.provide(createLocalReviewLayer(configuration, request, environment))),
+            }).pipe(Effect.provide(createLocalReviewLayer(configuration, request, environment, progress?.event))),
             { signal: controller.signal },
           );
+          progress?.finish(result.status);
           const redaction = new ToolAllowance();
           redaction.register(configuration.selectedCredentials);
           const redactedDirectory = redaction.redact(result.outputDirectory);
@@ -181,6 +198,7 @@ export async function main(
           }
           exitCode = result.status === 'completed' ? 0 : result.status === 'cancelled' ? 130 : 1;
         } catch {
+          progress?.finish(controller.signal.aborted ? 'cancelled' : 'failed');
           exitCode = controller.signal.aborted ? 130 : 1;
           process.stderr.write(
             controller.signal.aborted
@@ -188,6 +206,7 @@ export async function main(
               : 'redline: review failed; retained artifacts are not erased\n',
           );
         } finally {
+          progress?.finish(controller.signal.aborted ? 'cancelled' : 'failed');
           process.removeListener('SIGINT', cancel);
           process.removeListener('SIGTERM', cancel);
         }

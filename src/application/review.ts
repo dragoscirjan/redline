@@ -14,6 +14,12 @@ export interface ReviewRequest {
   readonly outputDirectory?: string;
 }
 
+/** Presentation observations only. Never include model prose, findings or raw failure details. */
+export type ReviewProgressEvent =
+  | { readonly kind: 'phase'; readonly phase: 'capture' | 'warmup' | 'review' | 'artifacts' }
+  | { readonly kind: 'file'; readonly path: string; readonly outcome: 'clean' | 'findings' | 'omitted' };
+export type ReviewProgressObserver = (event: ReviewProgressEvent) => void;
+
 /** Return run state and artifact location; callers own presentation and exit-code mapping. */
 export interface ReviewResult {
   readonly projection?: ValidatedReviewProjection;

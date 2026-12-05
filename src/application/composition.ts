@@ -21,7 +21,7 @@ import { RunBudget, BudgetFailure } from './budget.ts';
 import type { ReviewConfiguration } from './configuration.ts';
 import { guardSelectedCredentials } from './credential-guard.ts';
 import { reviewTools } from './review-tools.ts';
-import { ReviewApplication, type ReviewRequest } from './review.ts';
+import { ReviewApplication, type ReviewProgressObserver, type ReviewRequest } from './review.ts';
 import { WarmupService } from './warmup.ts';
 export interface ReviewDependencies {
   readonly source: RevisionSource;
@@ -41,7 +41,15 @@ export interface ReviewDependencies {
 export function createReviewLayer(
   configuration: ReviewConfiguration,
   dependencies: ReviewDependencies,
+  progress?: ReviewProgressObserver,
 ): Layer.Layer<ReviewApplication, Error> {
+  const notify: ReviewProgressObserver = (event) => {
+    try {
+      progress?.(event);
+    } catch {
+      // An optional presentation observer must not change review execution or results.
+    }
+  };
   const deps = {
     ...dependencies,
     drivers: dependencies.drivers.map((driver) => guardSelectedCredentials(driver, configuration.selectedCredentials)),
@@ -58,6 +66,7 @@ export function createReviewLayer(
             const driver = deps.drivers[0];
             if (driver === undefined) return yield* Effect.fail(new Error('No selected driver'));
             yield* deps.budget.check();
+            notify({ kind: 'phase', phase: 'capture' });
             const captured = yield* Effect.acquireRelease(
               Effect.tryPromise({
                 try: (signal) => deps.source.capture(signal),
@@ -100,7 +109,9 @@ export function createReviewLayer(
               blockedReason,
               completedRecords: progress,
               onFileDone: (record: import('../review/types.ts').FileReviewRecord) => {
+                const observed = progress.has(record.fileId);
                 progress.set(record.fileId, record);
+                if (!observed) notify({ kind: 'file', path: record.path, outcome: record.outcome });
               },
             });
             const fallback = (reason: string, deadline: boolean) =>
@@ -112,6 +123,7 @@ export function createReviewLayer(
                 })),
               );
             const work = Effect.gen(function* () {
+              notify({ kind: 'phase', phase: 'warmup' });
               for (const server of configuration.mcp) {
                 const credentials = Object.fromEntries(
                   Object.entries(server.transport.credentials).map(([key, reference]) => [
@@ -166,6 +178,7 @@ export function createReviewLayer(
                       new Set(configuration.mcp.filter((server) => server.required).map((server) => server.id)),
                     )
                   : [];
+              notify({ kind: 'phase', phase: 'review' });
               const document = yield* deps.engine.reviewChange(captured, engineContext(blockedReason));
               return {
                 ...document,
@@ -196,6 +209,7 @@ export function createReviewLayer(
                       ),
                     ),
                   );
+            notify({ kind: 'phase', phase: 'artifacts' });
             const artifacts = yield* deps.writer.write(
               document,
               { outputDirectory, capture: captured, bundle },
@@ -223,24 +237,29 @@ export function createLocalReviewLayer(
   configuration: ReviewConfiguration,
   request: ReviewRequest,
   environment: NodeJS.ProcessEnv,
+  progress?: ReviewProgressObserver,
 ): Layer.Layer<ReviewApplication, Error> {
   if (request.outputDirectory === undefined) throw new Error('Explicit output directory required');
-  return createReviewLayer(configuration, {
-    source: new GitRevisionSource(
-      { ...request, outputDirectory: request.outputDirectory },
-      { PATH: environment.PATH, SystemRoot: environment.SystemRoot },
-    ),
-    drivers: [new OpenAiDriver()],
-    bindings: new ModelBindings(configuration.selectedCredentials),
-    conversation: new ModelConversation(),
-    mcp: new McpClient({ profile: 'local' }),
-    tools: new ToolDispatcher(),
-    warmup: new WarmupService(),
-    budget: new RunBudget(configuration.run),
-    codeContext: new CodeContextProvider(),
-    engine: new ReviewEngine(),
-    writer: new ReviewWriter(),
-    reuse: new ReviewReuseStore(),
-    events: new OperationalEvents(),
-  });
+  return createReviewLayer(
+    configuration,
+    {
+      source: new GitRevisionSource(
+        { ...request, outputDirectory: request.outputDirectory },
+        { PATH: environment.PATH, SystemRoot: environment.SystemRoot },
+      ),
+      drivers: [new OpenAiDriver()],
+      bindings: new ModelBindings(configuration.selectedCredentials),
+      conversation: new ModelConversation(),
+      mcp: new McpClient({ profile: 'local' }),
+      tools: new ToolDispatcher(),
+      warmup: new WarmupService(),
+      budget: new RunBudget(configuration.run),
+      codeContext: new CodeContextProvider(),
+      engine: new ReviewEngine(),
+      writer: new ReviewWriter(),
+      reuse: new ReviewReuseStore(),
+      events: new OperationalEvents(),
+    },
+    progress,
+  );
 }

@@ -4,9 +4,10 @@ import { join, relative, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { execa } from 'execa';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { reviewFixture } from '../application/review.fixture.ts';
 import { finding } from '../review/report.fixture.ts';
+import { main } from './main.ts';
 
 async function command(
   fixture: Awaited<ReturnType<typeof reviewFixture>>,
@@ -39,6 +40,8 @@ it('runs the actual local command to validated artifacts with an unsandboxed war
     const result = await execa('bun', request.args, request.options);
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain('UNSANDBOXED');
+    expect(result.stderr).not.toContain('Progress:');
+    expect(result.stderr).not.toContain('- clean run.ts');
     expect(result.stdout).toContain('REDLINE  COMPLETED');
     expect(result.stdout).toContain('Reviewed  1 / 1   Omitted  0   Findings  0');
     expect(result.stdout).toContain('Verdict   Mergeable');
@@ -68,6 +71,83 @@ it.each([false, true])('renders compact reports with --verbose=%s without changi
       'completed',
     );
   } finally {
+    await fixture.close();
+  }
+});
+
+it('streams plain --progress events on stderr without changing the report or review calls', async () => {
+  const fixture = await reviewFixture();
+  try {
+    const request = await command(fixture);
+    const result = await execa('bun', [...request.args, '--progress'], request.options);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('REDLINE  COMPLETED');
+    expect(result.stdout).toContain('Reviewed  1 / 1   Omitted  0   Findings  0');
+    expect(fixture.modelRequests).toHaveLength(3);
+    expect(JSON.stringify(fixture.modelRequests)).not.toContain('--progress');
+    expect(result.stderr).toContain('Progress: Capturing Git changes.');
+    expect(result.stderr).toContain('Progress: Checking configured tools and warmup.');
+    expect(result.stderr).toContain('Progress: Reviewing files.');
+    expect(result.stderr).toContain('- clean run.ts');
+    expect(result.stderr).toContain('Progress: Writing validated artifacts.');
+    expect(result.stderr).toContain('Progress: Review completed.');
+    expect(result.stderr.indexOf('UNSANDBOXED')).toBeLessThan(result.stderr.indexOf('Progress:'));
+    expect(result.stderr).not.toContain('\u001b');
+    expect(result.stderr).not.toContain('\r');
+    expect(result.stdout).not.toContain('Progress:');
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each([
+  [undefined, true],
+  ['dumb', true],
+  [undefined, false],
+] as const)('selects interactive CLI rendering with TERM=%s and progress=%s', async (term, progress) => {
+  const stdout: string[] = [],
+    stderr: string[] = [];
+  let duringReview = '';
+  const fixture = await reviewFixture(undefined, {
+    onReview: async () => {
+      vi.advanceTimersByTime(160);
+      duringReview = stderr.join('');
+    },
+  });
+  const request = await command(fixture);
+  const tty = Object.getOwnPropertyDescriptor(process.stderr, 'isTTY');
+  const columns = Object.getOwnPropertyDescriptor(process.stderr, 'columns');
+  try {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    Object.defineProperty(process.stderr, 'isTTY', { configurable: true, value: true });
+    Object.defineProperty(process.stderr, 'columns', { configurable: true, value: 80 });
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      stdout.push(String(chunk));
+      return true;
+    });
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      stderr.push(String(chunk));
+      return true;
+    });
+    const result = await main([...request.args.slice(1), ...(progress ? ['--progress'] : [])], {
+      ...fixture.environment,
+      ...(term === undefined ? {} : { TERM: term }),
+    });
+    expect(result).toBe(0);
+    expect(duringReview.includes('Reviewing files')).toBe(progress);
+    expect(duringReview).not.toContain('Review completed.');
+    expect(stdout.join('')).toContain('REDLINE  COMPLETED');
+    expect(stdout.join('')).not.toContain('Progress:');
+    expect(stderr.join('').includes(term === 'dumb' ? '- clean run.ts' : '• clean run.ts')).toBe(progress);
+    expect(stderr.join('').includes('\r')).toBe(progress && term !== 'dumb');
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    if (tty === undefined) Reflect.deleteProperty(process.stderr, 'isTTY');
+    else Object.defineProperty(process.stderr, 'isTTY', tty);
+    if (columns === undefined) Reflect.deleteProperty(process.stderr, 'columns');
+    else Object.defineProperty(process.stderr, 'columns', columns);
     await fixture.close();
   }
 });
@@ -393,40 +473,76 @@ it('returns exit 2 before disclosure for repository-owned configuration', async 
   }
 });
 
-it('returns exit 1 with incomplete artifacts rather than a clean result for invalid evidence', async () => {
-  const fixture = await reviewFixture({
-    version: 4,
-    fileId: '000001',
-    outcome: 'findings',
-    contextRequests: [],
-    findings: [finding({ evidence: 'invented' })],
-  });
+it.each([false, true])(
+  'returns exit 1 with incomplete artifacts for invalid evidence with progress=%s',
+  async (progress) => {
+    const fixture = await reviewFixture({
+      version: 4,
+      fileId: '000001',
+      outcome: 'findings',
+      contextRequests: [],
+      findings: [finding({ evidence: 'invented' })],
+    });
+    try {
+      const request = await command(fixture);
+      const result = await execa('bun', [...request.args, ...(progress ? ['--progress'] : [])], request.options);
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain('REDLINE  INCOMPLETE');
+      expect(result.stderr.includes('Progress: Review incomplete.')).toBe(progress);
+      expect(result.stderr.match(/- omitted run\.ts/gu) ?? []).toHaveLength(progress ? 1 : 0);
+      expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'))).toMatchObject({
+        coverage: { complete: false },
+        verdict: { status: 'inconclusive' },
+        findings: [],
+      });
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it('finishes progress with exit 1 when capture fails before any model calls', async () => {
+  const fixture = await reviewFixture();
   try {
     const request = await command(fixture);
-    const result = await execa('bun', request.args, request.options);
+    await mkdir(fixture.outputDirectory);
+    const result = await execa('bun', [...request.args, '--progress'], request.options);
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain('REDLINE  INCOMPLETE');
-    expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'))).toMatchObject({
-      coverage: { complete: false },
-      verdict: { status: 'inconclusive' },
-      findings: [],
-    });
+    expect(result.stderr).toContain('Progress: Capturing Git changes.');
+    expect(result.stderr).toContain('Progress: Review failed.');
+    expect(result.stderr).toContain('redline: review failed; retained artifacts are not erased');
+    expect(result.stderr).not.toContain('Progress: Review completed.');
+    expect(fixture.modelRequests).toEqual([]);
+    expect(result.stdout).toBe('');
   } finally {
     await fixture.close();
   }
 });
 
-it('returns exit 130 and cancels owned SDK work on SIGINT', async () => {
+it.each([false, true])('returns exit 130 and cancels owned SDK work on SIGINT with progress=%s', async (progress) => {
   const fixture = await reviewFixture(undefined, { delayReviewMs: 2000 });
   const request = await command(fixture);
-  const child = execa('bun', request.args, request.options);
+  const child = execa('bun', [...request.args, ...(progress ? ['--progress'] : [])], request.options);
+  let stderr = '';
+  child.stderr?.on('data', (chunk) => {
+    stderr += String(chunk);
+  });
   try {
-    for (let i = 0; i < 100 && fixture.modelRequests.length < 2; i++) await delay(20);
+    for (
+      let i = 0;
+      i < 100 && (fixture.modelRequests.length < 2 || (progress && !stderr.includes('Progress: Reviewing files.')));
+      i++
+    )
+      await delay(20);
     expect(fixture.modelRequests.length).toBeGreaterThanOrEqual(2);
+    expect(stderr.includes('Progress: Reviewing files.')).toBe(progress);
     child.kill('SIGINT');
     const result = await child;
     expect(result.exitCode).toBe(130);
     expect(result.stderr).toContain('cancelled');
+    expect(result.stderr.includes('Progress: Review cancelled.')).toBe(progress);
+    expect(result.stderr).not.toContain('\u001b');
+    expect(result.stderr).not.toContain('\r');
     expect(fixture.git('status', '--porcelain')).toBe('');
   } finally {
     child.kill('SIGTERM');

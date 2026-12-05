@@ -52,6 +52,8 @@ The output parent must exist. This example uses the default private `redline.jso
 
 The newly packed CLI prints a compact outcome/coverage summary and a `Reports` footer. Add `--verbose` when starting a review to display full per-file model notes in the terminal; the flag does not change review execution or results. The saved Markdown always retains those details, so do not rerun paid work just to expand a previous report. Read `reviews/review.json` and `reviews/review.md` under the output directory. Exit `0` means execution completed, not that the verdict is mergeable. A validated defect can produce a blocked verdict and exit `0`. Missing required coverage, invalid evidence, exhausted budgets and output failures exit `1`; invalid arguments/configuration exit `2`; cancellation exits `130`. See [artifact and recovery details](./index.md#inspect-the-result).
 
+Add opt-in `--progress` to either CLI executable for live phases and per-file status bullets on stderr. The final report stays on stdout. Interactive stderr uses a spinner; redirected stderr or `TERM=dumb` uses plain event lines without animation. This is separate from `--verbose` and does not change model calls, results or forge output. See [live CLI progress](./index.md#review-committed-revisions).
+
 ## Docker prerequisites and limits
 
 The tested platform is Linux amd64 on a Linux Docker Engine. Other architectures, Docker Desktop, rootless engines and alternate runtime users are untested. The image uses the pinned Node 24 Debian slim base, Git and CA certificates. It contains compiled application modules, production dependencies, launchers and v13 prompts, not Bun, project tests, acceptance fixtures or archives.

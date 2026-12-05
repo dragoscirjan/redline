@@ -50,6 +50,87 @@ it('runs the actual local command to validated artifacts with an unsandboxed war
   }
 });
 
+it('preserves OpenRouter reasoning through warmup, review and native tool continuation', async () => {
+  const metadata = {
+    reasoning: 'Synthetic reasoning metadata, not source evidence.',
+    reasoning_details: [
+      { type: 'reasoning.text', text: 'Synthetic text.', signature: 'synthetic-signature', index: 0 },
+      { type: 'reasoning.summary', summary: 'Synthetic summary.', id: 'summary-id', format: 'unknown', index: 1 },
+      { type: 'reasoning.encrypted', data: 'opaque-synthetic-data', id: 'encrypted-id', index: 2 },
+    ],
+  };
+  const fixture = await reviewFixture(undefined, { chatFields: metadata });
+  try {
+    fixture.configuration.bindings[0]!.provider = 'openrouter';
+    const request = await command(fixture);
+    const result = await execa('bun', request.args, request.options);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('Review completed.');
+    expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'warmup.json'), 'utf8'))).toMatchObject({
+      gate: 'ready',
+      model: { status: 'valid', failure: null },
+    });
+    const continuation = fixture.modelRequests.find(
+      (request) => Array.isArray(request.messages) && request.messages.some((message) => message.role === 'tool'),
+    );
+    expect(continuation?.messages).toEqual(
+      expect.arrayContaining([expect.objectContaining({ role: 'assistant', ...metadata })]),
+    );
+    const artifacts = await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8');
+    expect(JSON.parse(artifacts).status).toBe('completed');
+    expect(artifacts).not.toContain('opaque-synthetic-data');
+    expect(artifacts).not.toContain('Synthetic reasoning metadata');
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each([
+  [{ reasoning: { unsupported: true } }, 'invalid-response'],
+  [{ reasoning_details: [{ type: 'reasoning.unknown', text: 'unsupported' }] }, 'invalid-response'],
+  [{ content: '{}' }, 'output-schema'],
+  [{ content: 'not JSON' }, 'output-schema'],
+] as const)('reports a safe precise warmup failure for %j', async (chatFields, failure) => {
+  const fixture = await reviewFixture(undefined, { chatFields });
+  try {
+    const request = await command(fixture);
+    const result = await execa('bun', request.args, request.options);
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain('Warmup model response rejected: ' + failure);
+    expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'warmup.json'), 'utf8'))).toMatchObject({
+      gate: 'blocked',
+      model: { status: 'invalid', failure, claims: null },
+      requiredCapabilityFailure: false,
+    });
+    const report = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
+    expect(report).toMatchObject({ status: 'failed', coverage: { reviewedFiles: 0 } });
+    expect(fixture.modelRequests).toHaveLength(1);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('reports a guarded warmup request failure without persisting selected credentials', async () => {
+  const secret = 'synthetic-selected-token';
+  const fixture = await reviewFixture(undefined, { chatFields: { reasoning: secret } });
+  try {
+    const request = await command(fixture);
+    const result = await execa('bun', request.args, request.options);
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain('Warmup model request failed: credential-exposure');
+    const warmup = await readFile(join(fixture.outputDirectory, 'warmup.json'), 'utf8');
+    expect(JSON.parse(warmup)).toMatchObject({
+      gate: 'blocked',
+      model: { status: 'failed', failure: 'credential-exposure', claims: null },
+    });
+    const review = await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8');
+    expect(result.stdout + result.stderr + warmup + review).not.toContain(secret);
+    expect(fixture.modelRequests).toHaveLength(1);
+  } finally {
+    await fixture.close();
+  }
+});
+
 it('uses the private redline.json default when --config is omitted', async () => {
   const fixture = await reviewFixture();
   try {

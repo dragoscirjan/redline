@@ -144,7 +144,11 @@ export function createReviewLayer(
                 !deps.mcp.readiness().requiredCapabilityFailure &&
                 !configuration.mcp.some((server) => server.required && !sessions.has(server.id))
                   ? undefined
-                  : 'Warmup or required tool capability failed';
+                  : warmup?.model.status === 'invalid'
+                    ? `Warmup model response rejected: ${warmup.model.failure ?? 'invalid-output'}.`
+                    : warmup?.model.status === 'failed'
+                      ? `Warmup model request failed: ${warmup.model.failure ?? 'execution-failed'}.`
+                      : 'Warmup or required tool capability failed';
               related = yield* Effect.tryPromise({
                 try: (signal) => staticHeadContext(bundle, signal),
                 catch: () => new Error('Static captured context unavailable'),

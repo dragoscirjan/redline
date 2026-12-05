@@ -201,12 +201,12 @@ export class WarmupService {
         result.failure instanceof ModelFailure &&
         ['output-schema', 'invalid-response'].includes(result.failure.code)
       )
-        model = { status: 'invalid', claims: null, failure: 'invalid-output' };
+        model = { status: 'invalid', claims: null, failure: result.failure.code };
       if (result._tag === 'Success') {
         try {
           model = { status: 'valid', claims: parseWarmupClaims(result.success.candidate), failure: null };
         } catch {
-          model = { status: 'invalid', claims: null, failure: 'invalid-output' };
+          model = { status: 'invalid', claims: null, failure: 'output-schema' };
         }
       }
       const requiredCapabilityFailure = context.toolContext.mcp.readiness().requiredCapabilityFailure;

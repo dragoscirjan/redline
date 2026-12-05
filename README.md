@@ -18,7 +18,7 @@ node bin/redline.mjs --help
 node bin/redline.mjs status --json
 ```
 
-The status reports `phase: "local-review"`, `review: "local-git"`, `docker: "local-review-candidate"`, and `publication: "not-implemented"`. These commands do not call a model or read review inputs. Bun can run the packaged TypeScript path with `REDLINE_ENV=bun bun bin/redline.mjs status --json`.
+The status reports `phase: "local-review"`, `review: "local-git"`, `docker: "local-review-candidate"`, and `publication: "not-implemented"`. These commands do not call a model or read review inputs. Bun can run the packaged TypeScript path with `REDLINE_ENV=bun mise exec -- bun bin/redline.mjs status --json`.
 
 ## Understand the runtime
 

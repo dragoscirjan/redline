@@ -17,6 +17,7 @@ export async function reviewFixture(
     onReview?: (root: string, repository: string) => Promise<void>;
     omitImpact?: boolean;
     reviewToolValue?: string;
+    chatFields?: Readonly<Record<string, unknown>>;
     baseFiles?: Readonly<Record<string, string | Uint8Array>>;
   } = {},
 ) {
@@ -166,7 +167,13 @@ export async function reviewFixture(
               id: 'fixture',
               object: 'chat.completion',
               model: 'fixture-model',
-              choices: [{ index: 0, message, finish_reason: tool ? 'tool_calls' : 'stop' }],
+              choices: [
+                {
+                  index: 0,
+                  message: { ...message, ...options.chatFields },
+                  finish_reason: tool ? 'tool_calls' : 'stop',
+                },
+              ],
               usage: { prompt_tokens: 5, completion_tokens: 10, total_tokens: 15 },
             },
       ),

@@ -13,7 +13,7 @@ mise run build
 node bin/redline.mjs status --json
 ```
 
-The status includes `phase: "local-review"`, `review: "local-git"`, and `publication: "not-implemented"`. Status does not contact a model or inspect review inputs. Bun can run source directly with `REDLINE_ENV=bun bun bin/redline.mjs status --json`.
+The status includes `phase: "local-review"`, `review: "local-git"`, and `publication: "not-implemented"`. Status does not contact a model or inspect review inputs. Bun can run source directly with `REDLINE_ENV=bun mise exec -- bun bin/redline.mjs status --json`. Use Mise to select the pinned Bun 1.4.4. A global Bun 1.3.13 reproduced an internal Git-stream error during configuration loading; it is not acceptance evidence for the pinned runtime.
 
 Before running a review, approve sending captured source to the selected model. Model calls can incur charges. Configured MCP connections are a separate disclosure and permission decision. Bare local execution is unsandboxed. MCP tools can access files, networks or commands under their configured host permissions. Redline does not run reviewed builds or scripts itself.
 
@@ -95,7 +95,7 @@ export REDLINE_MODEL_KEY
 printf '\n'
 ```
 
-The reference names this exact environment variable. Redline selects only declared references, not every variable in the environment. See the [contract](./local-review-contract.md) and [native binding rules](./model-drivers.md#binding-and-capability-rules) for other profiles. For OpenAI Responses, select `openai-responses` and declare only supported reasoning summaries.
+The reference names this exact environment variable. Redline selects only declared references, not every variable in the environment. For OpenRouter Chat settings and the supported reasoning metadata, see [OpenRouter compatibility](./model-drivers.md#openrouter-chat-compatibility). See the [contract](./local-review-contract.md) and [native binding rules](./model-drivers.md#binding-and-capability-rules) for other profiles. For OpenAI Responses, select `openai-responses` and declare only supported reasoning summaries.
 
 ## Review committed revisions
 
@@ -112,7 +112,7 @@ node bin/redline.mjs review \
 
 The command uses the default private `redline.json`. To select another trusted file, add `--config /absolute/path/to/config.json`.
 
-Use `--comparison merge-base` to compare against the resolved merge base. Redline does not fetch missing history. Use `REDLINE_ENV=bun bun bin/redline.mjs review` with the same arguments for Bun. `redline-review` accepts the same arguments without the `review` subcommand.
+Use `--comparison merge-base` to compare against the resolved merge base. Redline does not fetch missing history. Use `REDLINE_ENV=bun mise exec -- bun bin/redline.mjs review` with the same arguments for the pinned Bun. `redline-review` accepts the same arguments without the `review` subcommand.
 
 The command prints the unsandboxed-execution warning before capture/model work. It then prints execution status and the artifact directory. A `completed` status does not mean there are no findings or that the verdict is mergeable.
 
@@ -165,6 +165,8 @@ The finding criteria are unchanged in prompt version 13. Source validation is no
 | `130`     | Cancelled.                                                         |
 
 Retries, warmup and file conversations share one allowance. Concurrency never creates a fresh per-file budget. The application reserves up to 10% of the original timeout, capped at one second, for finalization. It does not extend the deadline. The writer uses bounded, create-only files and saves authoritative JSON before Markdown. A write or later presentation failure fails execution and does not erase completed artifacts. A partial set of artifacts is not a completed review; choose a new output directory after correcting the failure. Cancellation or an early capture failure can prevent final review artifacts; retained capture/diagnostics are not a completed review.
+
+If warmup rejects a response before file review, the CLI now names the safe rejection code. `invalid-response` means a rejected provider envelope/native message shape; `output-schema` means malformed JSON or a schema mismatch. Read `<output>/warmup.json`. An older `invalid-output` report does not distinguish those causes. See [warmup recovery](./warmup.md#read-and-display-the-report) for diagnostic limits.
 
 If required tools, source, candidate validation or warmup fail, do not interpret an empty findings array as clean. Read omissions, rejected candidates and required limitations. Fix configuration/source availability and choose a new output directory for another run.
 

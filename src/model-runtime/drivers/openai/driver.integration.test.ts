@@ -37,6 +37,70 @@ it('uses the real SDK native Chat endpoint and returns normalized text, usage, a
   expect(server.requests[0]?.headers.authorization).toBeUndefined();
 });
 
+it.each([
+  { reasoning: null },
+  { reasoning_details: null },
+  { reasoning_details: [] },
+  { reasoning: 'Synthetic reasoning.' },
+  { reasoning_content: 'Synthetic alias reasoning.' },
+  {
+    reasoning_details: [{ type: 'reasoning.text', text: 'Synthetic text.', signature: null, id: null, format: null }],
+  },
+])('preserves accepted Chat reasoning fields on native continuation: %j', async (metadata) => {
+  const server = await wire('chat', (_request, response) => {
+    const reply = chatReply();
+    response.end(
+      JSON.stringify({
+        ...reply,
+        choices: [{ ...reply.choices[0], message: { ...reply.choices[0]!.message, ...metadata } }],
+      }),
+    );
+  });
+  const driver = new OpenAiDriver();
+  const binding = fixtureBinding(server.baseURL);
+  const first = await Effect.runPromise(driver.generate(binding, fixtureRequest()));
+  await Effect.runPromise(driver.generate(binding, { ...fixtureRequest(), continuation: first.continuation }));
+  expect(server.requests[1]?.body.messages).toEqual(
+    expect.arrayContaining([expect.objectContaining({ role: 'assistant', ...metadata })]),
+  );
+});
+
+it.each([
+  { reasoning: false },
+  { reasoning: 'x'.repeat(1_048_577) },
+  { reasoning_details: 'not an array' },
+  { reasoning_details: [null] },
+  { reasoning_details: Array.from({ length: 257 }, () => ({ type: 'reasoning.text', text: 'x' })) },
+  { reasoning_details: [{ type: 'reasoning.unknown', text: 'x' }] },
+  { reasoning_details: [{ type: 'reasoning.summary', text: 'wrong field' }] },
+  { reasoning_details: [{ type: 'reasoning.text', text: false }] },
+  { reasoning_details: [{ type: 'reasoning.text', text: 'x', signature: 1 }] },
+  { reasoning_details: [{ type: 'reasoning.text', text: 'x', index: -1 }] },
+  { reasoning_details: [{ type: 'reasoning.text', text: 'x', format: 1 }] },
+  { reasoning_details: [{ type: 'reasoning.text', text: 'x', id: {} }] },
+  { reasoning_details: [{ type: 'reasoning.encrypted', data: 'x', extra: 'unsupported' }] },
+  { unexpected_reasoning_field: 'unsupported' },
+])('rejects malformed or unsupported Chat reasoning metadata case %#', async (metadata) => {
+  const server = await wire('chat', (_request, response) => {
+    const reply = chatReply();
+    response.end(
+      JSON.stringify({
+        ...reply,
+        choices: [{ ...reply.choices[0], message: { ...reply.choices[0]!.message, ...metadata } }],
+      }),
+    );
+  });
+  const request = fixtureRequest();
+  await expect(
+    Effect.runPromise(
+      new OpenAiDriver().generate(fixtureBinding(server.baseURL), {
+        ...request,
+        limits: { ...request.limits, maxResponseBytes: 4_194_304 },
+      }),
+    ),
+  ).rejects.toMatchObject({ code: 'invalid-response' });
+});
+
 it('uses the distinct native Responses endpoint without implicit server-side storage', async () => {
   const server = await wire('responses');
   const result = await Effect.runPromise(

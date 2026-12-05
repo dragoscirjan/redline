@@ -70,6 +70,10 @@ Warmup discovers connections referenced by configured operations and all require
 
 `warmup.json` has version `1`, kind `warmup-diagnostics`, prompt ID `redline-warmup/v1`, a run ID and immutable capture identity. It contains model claims/status and safe failure codes, component discovery, actual connection/tool names, observed outcomes/timing, selected indexing results, explicit unknowns and warnings. It does not contain raw invalid output, raw errors or tool-result bodies.
 
+For an invalid model response, `model.failure` now distinguishes `invalid-response`, a rejected provider envelope or native message shape, from `output-schema`, malformed JSON or content that fails the requested schema. The CLI reports `Warmup model response rejected: <code>.` A failed request instead reports `Warmup model request failed: <code>.` Neither is automatically a missing-MCP failure. Required tool/index failures remain separate and still block the gate. Older artifacts containing `invalid-output` cannot identify which of those response checks failed; do not infer a provider-specific cause from that code alone.
+
+Inspect the saved diagnostic before retrying. Preserve the failed run and use a new output directory. Changing a model, endpoint, reasoning control or budget is a separate operator decision; this diagnostic change does not retry, repair invalid JSON, turn reasoning off or claim a clean review.
+
 The core validates and redacts the report before persistence. It writes a private, bounded artifact atomically and refuses to replace an existing `warmup.json`. Use a new capture directory for another run. Persistence failure must not become a successful handoff.
 
 `readWarmupReport(capture)` in `src/review/warmup-artifact.ts` checks the bounded file, schema, gate consistency and expected capture identity. It rejects symlinked files. Warmup diagnostics are not authoritative finding JSON and must not enter publication.

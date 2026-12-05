@@ -911,13 +911,20 @@ describe('package distribution', () => {
     ['bun', 'openai-chat-completions'],
     ['bun', 'openai-responses'],
   ] as const)('runs an installed %s command through %s and MCP to validated artifacts', async (runtime, protocol) => {
-    const fixture = await reviewFixture({
-      version: 4,
-      fileId: '000001',
-      outcome: 'findings',
-      contextRequests: [],
-      findings: [finding({ title: 'The retry exposes synthetic-tool-token in diagnostics' })],
-    });
+    const metadata = {
+      reasoning: 'Synthetic OpenRouter reasoning.',
+      reasoning_details: [{ type: 'reasoning.encrypted', data: 'opaque-installed-fixture', index: 0 }],
+    };
+    const fixture = await reviewFixture(
+      {
+        version: 4,
+        fileId: '000001',
+        outcome: 'findings',
+        contextRequests: [],
+        findings: [finding({ title: 'The retry exposes synthetic-tool-token in diagnostics' })],
+      },
+      protocol === 'openai-chat-completions' ? { chatFields: metadata } : {},
+    );
     try {
       const configuration = join(fixture.root, 'configuration.json');
       await writeFile(
@@ -927,6 +934,7 @@ describe('package distribution', () => {
           bindings: fixture.configuration.bindings.map((binding) => ({
             ...binding,
             protocol,
+            provider: protocol === 'openai-chat-completions' ? 'openrouter' : binding.provider,
             controls: { ...binding.controls, reasoning: { effort: 'high' } },
           })),
         }),
@@ -969,6 +977,19 @@ describe('package distribution', () => {
       expect(fixture.authorizations.every((value) => value === 'Bearer synthetic-selected-token')).toBe(true);
       expect(fixture.toolAuthorizations).toContain('synthetic-tool-token');
       expect(JSON.stringify(fixture.modelRequests)).not.toContain('synthetic-tool-token');
+      const preservesReasoning = fixture.modelRequests.some(
+        (request) =>
+          Array.isArray(request.messages) &&
+          request.messages.some(
+            (message) =>
+              message.role === 'assistant' &&
+              message.reasoning === metadata.reasoning &&
+              JSON.stringify(message.reasoning_details) === JSON.stringify(metadata.reasoning_details),
+          ),
+      );
+      expect(preservesReasoning).toBe(protocol === 'openai-chat-completions');
+      expect(persisted).not.toContain('opaque-installed-fixture');
+      expect(persisted).not.toContain('Synthetic OpenRouter reasoning.');
       expect(
         fixture.modelRequests.every((request) => {
           const reasoning = request.reasoning;

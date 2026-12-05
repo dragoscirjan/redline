@@ -25,6 +25,42 @@ async function failure(binding: ResolvedModelBinding, request: ModelRequest) {
   return error;
 }
 
+it.each(['reasoning', 'text', 'encrypted', 'signature'] as const)(
+  'guards selected credentials inside OpenRouter reasoning %s',
+  async (kind) => {
+    const secret = 'fixture-selected-reasoning-secret';
+    const metadata =
+      kind === 'reasoning'
+        ? { reasoning: secret }
+        : {
+            reasoning_details: [
+              kind === 'encrypted'
+                ? { type: 'reasoning.encrypted', data: secret }
+                : {
+                    type: 'reasoning.text',
+                    text: kind === 'text' ? secret : 'safe',
+                    ...(kind === 'signature' ? { signature: secret } : {}),
+                  },
+            ],
+          };
+    const server = await wire('chat', (_request, response) => {
+      const reply = chatReply();
+      response.end(
+        JSON.stringify({
+          ...reply,
+          choices: [{ ...reply.choices[0], message: { ...reply.choices[0]!.message, ...metadata } }],
+        }),
+      );
+    });
+    const error = await failure(
+      { ...fixtureBinding(server.baseURL), credential: { kind: 'api-key', value: secret } },
+      fixtureRequest(),
+    );
+    expect(error).toMatchObject({ code: 'credential-exposure' });
+    expect(`${error}${error.stack}${JSON.stringify(error)}`).not.toContain(secret);
+  },
+);
+
 it.each(['chat', 'responses'] as const)(
   'scans deeply nested %s metadata without recursion or skipped credentials',
   async (api) => {

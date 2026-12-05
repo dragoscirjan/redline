@@ -6,7 +6,7 @@ Do not install the published `1.2.2` release expecting this candidate. The packa
 
 ## Install outside the checkout
 
-You need Node.js 24 or later, its npm command, and Git on `PATH`. Bun selection also needs Bun on `PATH`; acceptance used Bun 1.4.4. Model credentials and private configuration are separate prerequisites, not part of installation.
+You need Node.js 24 or later, its npm command, and Git on `PATH`. Bun selection also needs Bun on `PATH`; acceptance used Bun 1.4.4. From the contributor checkout, use `REDLINE_ENV=bun mise exec -- bun bin/redline.mjs ...` to select the pinned runtime rather than an older global Bun. Model credentials and private configuration are separate prerequisites, not part of installation.
 
 A maintainer with the [approved contributor setup](https://github.com/dragoscirjan/redline/blob/main/CONTRIBUTING.md#setup-and-development) and `sha256sum` on `PATH` can produce the tarball from the repository root:
 

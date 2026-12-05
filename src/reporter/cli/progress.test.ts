@@ -23,29 +23,111 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('renders a compact status strip under actual active filenames without a scrolling file feed', () => {
+  vi.useFakeTimers();
+  const output: string[] = [];
+  const stream = terminalStream(output);
+  const progress = createCliProgress({ isTTY: true, color: true, columns: 80, stream });
+  progress.event({
+    kind: 'plan',
+    files: [
+      { fileId: '1', path: 'src/clean.ts' },
+      { fileId: '2', path: 'src/problem.ts' },
+      { fileId: '3', path: 'src/omitted.ts' },
+    ],
+  });
+  progress.event({ kind: 'phase', phase: 'review' });
+  progress.event({ kind: 'file-start', fileId: '1', path: 'src/clean.ts' });
+  expect(stripVTControlCharacters(output.join(''))).toContain('Reviewing src/clean.ts');
+  progress.event({ kind: 'file', fileId: '1', path: 'src/clean.ts', outcome: 'clean' });
+  progress.event({ kind: 'file-start', fileId: '2', path: 'src/problem.ts' });
+  progress.event({ kind: 'file-start', fileId: '3', path: 'src/omitted.ts' });
+  expect(stripVTControlCharacters(output.join(''))).toContain('Reviewing src/omitted.ts (+1 active)');
+  progress.event({ kind: 'file', fileId: '2', path: 'src/problem.ts', outcome: 'findings' });
+  progress.event({ kind: 'file', fileId: '3', path: 'src/omitted.ts', outcome: 'omitted' });
+  const frame = stripVTControlCharacters(output.join(''));
+  expect(frame).toContain('3/3 processed');
+  expect(frame).toContain('●●●');
+  expect(frame).not.toContain('• clean');
+  expect(frame).not.toContain('• findings');
+  expect(frame).not.toContain('• omitted');
+  progress.finish('incomplete');
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it('redacts selected credentials and removes terminal commands and forged path lines', () => {
   const output: string[] = [];
   const progress = createCliProgress(
-    { isTTY: false, stream: terminalStream(output) },
+    { isTTY: true, stream: terminalStream(output) },
     { model: 'synthetic-selected-token' },
   );
-  progress.event({ kind: 'file', path: 'src/\u001b[31msynthetic-selected-token\n\u202ehide.ts', outcome: 'omitted' });
+  const file = { fileId: '1', path: 'src/\u001b[31msynthetic-selected-token\n\u202ehide.ts' };
+  progress.event({ kind: 'plan', files: [file] });
+  progress.event({ kind: 'phase', phase: 'review' });
+  progress.event({ kind: 'file-start', ...file });
+  expect(stripVTControlCharacters(output.join(''))).toContain('Reviewing src/[REDACTED]  hide.ts');
+  expect(output.join('')).not.toContain('synthetic-selected-token');
+  expect(output.join('')).not.toContain('\u202e');
+  progress.event({ kind: 'file', ...file, outcome: 'omitted' });
   progress.finish('incomplete');
-  expect(output.join('')).toBe('- omitted src/[REDACTED]  hide.ts\nProgress: Review incomplete.\n');
 });
 
 it.each([1, 8, 24])('keeps animated rows inside a %s-cell terminal without splitting graphemes', (columns) => {
   vi.useFakeTimers();
   const output: string[] = [];
   const progress = createCliProgress({ isTTY: true, columns, stream: terminalStream(output, columns) });
-  progress.event({ kind: 'phase', phase: 'warmup' });
-  progress.event({ kind: 'file', path: '日本/👨‍👩‍👧‍👦/e\u0301/long-path.ts', outcome: 'clean' });
+  const file = { fileId: '1', path: '日本/👨‍👩‍👧‍👦/e\u0301/long-path.ts' };
+  progress.event({ kind: 'plan', files: [file] });
+  progress.event({ kind: 'phase', phase: 'review' });
+  progress.event({ kind: 'file-start', ...file });
+  progress.event({ kind: 'file', ...file, outcome: 'clean' });
   progress.finish('completed');
   for (const text of output) {
     for (const line of stripVTControlCharacters(text).split(/[\r\n]/u))
       expect(stringWidth(line)).toBeLessThanOrEqual(Math.max(1, columns - 1));
   }
   expect(output.join('')).not.toContain('\ufffd');
+});
+
+it('bounds large status strips, handles resize, and does not double-count completed files', () => {
+  vi.useFakeTimers();
+  const output: string[] = [];
+  const stream = terminalStream(output);
+  const existingResize = vi.fn();
+  stream.on('resize', existingResize);
+  const progress = createCliProgress({
+    isTTY: true,
+    color: true,
+    get columns() {
+      return stream.columns;
+    },
+    stream,
+  });
+  const files = Array.from({ length: 2000 }, (_, index) => ({ fileId: String(index), path: `src/file-${index}.ts` }));
+  progress.event({ kind: 'plan', files });
+  progress.event({ kind: 'phase', phase: 'review' });
+  const file = files[1999];
+  if (file === undefined) throw new Error('Missing fixture file');
+  progress.event({ kind: 'file-start', ...file });
+  progress.event({ kind: 'file', ...file, outcome: 'omitted' });
+  progress.event({ kind: 'file', ...file, outcome: 'omitted' });
+  expect(stripVTControlCharacters(output.join(''))).toContain('1/2000 processed');
+  expect(stripVTControlCharacters(output.join(''))).toContain('…');
+  output.length = 0;
+  stream.columns = 24;
+  stream.emit('resize');
+  for (const chunk of output)
+    for (const row of stripVTControlCharacters(chunk).split(/[\r\n]/u))
+      expect(stringWidth(row)).toBeLessThanOrEqual(23);
+  stream.columns = 1;
+  stream.emit('resize');
+  expect(vi.getTimerCount()).toBe(0);
+  stream.columns = 80;
+  stream.emit('resize');
+  expect(vi.getTimerCount()).toBe(1);
+  progress.finish('cancelled');
+  expect(stream.listeners('resize')).toEqual([existingResize]);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it.each(['start', 'tick', 'finish'] as const)('stops safely when progress output fails at %s', (failure) => {
@@ -75,10 +157,18 @@ it.each([
   vi.useFakeTimers();
   const output: string[] = [];
   const progress = createCliProgress({ isTTY, color, stream: terminalStream(output) });
+  progress.event({
+    kind: 'plan',
+    files: [
+      { fileId: '1', path: 'clean.ts' },
+      { fileId: '2', path: 'finding.ts' },
+      { fileId: '3', path: 'omitted.ts' },
+    ],
+  });
   progress.event({ kind: 'phase', phase: 'review' });
-  progress.event({ kind: 'file', path: 'clean.ts', outcome: 'clean' });
-  progress.event({ kind: 'file', path: 'finding.ts', outcome: 'findings' });
-  progress.event({ kind: 'file', path: 'omitted.ts', outcome: 'omitted' });
+  progress.event({ kind: 'file', fileId: '1', path: 'clean.ts', outcome: 'clean' });
+  progress.event({ kind: 'file', fileId: '2', path: 'finding.ts', outcome: 'findings' });
+  progress.event({ kind: 'file', fileId: '3', path: 'omitted.ts', outcome: 'omitted' });
   progress.finish('incomplete');
   const text = output.join('');
   expect(
@@ -90,9 +180,9 @@ it.each([
   expect(text.includes('\u001b[32m')).toBe(colored);
   expect(text.includes('\u001b[31m')).toBe(colored);
   expect(text.includes('\u001b[33m')).toBe(colored);
-  expect(stripVTControlCharacters(text)).toContain('clean clean.ts');
-  expect(stripVTControlCharacters(text)).toContain('findings finding.ts');
-  expect(stripVTControlCharacters(text)).toContain('omitted omitted.ts');
+  expect(stripVTControlCharacters(text)).not.toContain('clean.ts');
+  expect(stripVTControlCharacters(text)).not.toContain('finding.ts');
+  expect(stripVTControlCharacters(text)).not.toContain('omitted.ts');
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -117,15 +207,18 @@ it('releases spinner resources on stream errors without removing other stream li
   expect(output.join('')).toBe(stopped);
 });
 
-it('renders plain lifecycle and per-file event lines without animation', () => {
+it('renders only plain lifecycle lines without animation or a per-file feed', () => {
   const output: string[] = [];
   const progress = createCliProgress({ isTTY: false, stream: terminalStream(output) });
+  const file = { fileId: '1', path: 'src/run.ts' };
   progress.event({ kind: 'phase', phase: 'capture' });
+  progress.event({ kind: 'plan', files: [file] });
   progress.event({ kind: 'phase', phase: 'review' });
-  progress.event({ kind: 'file', path: 'src/run.ts', outcome: 'clean' });
+  progress.event({ kind: 'file-start', ...file });
+  progress.event({ kind: 'file', ...file, outcome: 'clean' });
   progress.finish('completed');
   expect(output.join('')).toBe(
-    'Progress: Capturing Git changes.\nProgress: Reviewing files.\n- clean src/run.ts\nProgress: Review completed.\n',
+    'Progress: Capturing Git changes.\nProgress: Reviewing files.\nProgress: Review completed.\n',
   );
 });
 
@@ -137,13 +230,17 @@ it.each(['completed', 'failed', 'cancelled', 'incomplete', 'deadline-exhausted']
     const stream = terminalStream(output);
     const write = stream.write;
     const progress = createCliProgress({ isTTY: true, columns: 80, stream });
+    const file = { fileId: '1', path: 'src/run.ts' };
+    progress.event({ kind: 'plan', files: [file] });
     progress.event({ kind: 'phase', phase: 'review' });
     expect(stripVTControlCharacters(output.join(''))).toMatch(/[\u2800-\u28ff] Reviewing files/u);
     const firstFrame = output.join('');
     vi.advanceTimersByTime(80);
     expect(output.join('').length).toBeGreaterThan(firstFrame.length);
-    progress.event({ kind: 'file', path: 'src/run.ts', outcome: 'findings' });
-    expect(output.join('')).toContain('• findings src/run.ts\n');
+    progress.event({ kind: 'file-start', ...file });
+    progress.event({ kind: 'file', ...file, outcome: 'findings' });
+    expect(stripVTControlCharacters(output.join(''))).toContain('1/1 processed');
+    expect(output.join('')).not.toContain('• findings src/run.ts\n');
     progress.finish(status);
     expect(output.join('')).toContain(`Progress: Review ${status}.\n`);
     expect(vi.getTimerCount()).toBe(0);

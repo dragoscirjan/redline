@@ -77,7 +77,7 @@ it('groups complete Markdown details below a readable summary and file table', a
   }
 });
 
-it('shows every omitted path and limitation without making a zero-finding partial review look clean', async () => {
+it('groups recorded omission reasons without listing every file or implying a clean review', async () => {
   const fixture = await presentationFixture(undefined, undefined, async (fixture) => {
     for (let index = 0; index < 29; index++)
       await writeFile(
@@ -109,8 +109,14 @@ it('shows every omitted path and limitation without making a zero-finding partia
     expect(output).toContain('Verdict   Inconclusive');
     expect(output).toContain('Zero findings is not a clean result.');
     expect(output).not.toContain('Synthetic fixture does not attest semantic analysis.');
-    for (const record of view.records.filter((record) => record.outcome === 'omitted'))
-      expect(output).toContain('  ' + record.path + '\n');
+    expect(output).not.toContain('Omitted files');
+    expect(output).not.toContain('Excluded files');
+    expect(output).toContain('11 files: Model-call budget exhausted.');
+    const verbose = formatCliReview(fixture.result.projection, { verbose: true });
+    for (const record of view.records.filter((record) => record.outcome === 'omitted')) {
+      expect(output).not.toContain('  ' + record.path + '\n');
+      expect(verbose).toContain('  ' + record.path + '\n');
+    }
     const flattened = output.replace(/\s+/gu, ' ');
     for (const limitation of view.limitations) expect(flattened).toContain(limitation.message);
     const markdown = formatFileReview(fixture.result.projection);
@@ -118,6 +124,89 @@ it('shows every omitted path and limitation without making a zero-finding partia
     expect(markdown).toContain('| 19 / 30 | 11 | 0 | 0 |');
     expect(markdown.match(/\*\*omitted\*\*/gu)).toHaveLength(11);
     expect(output).toMatchSnapshot('compact incomplete review');
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('explains recorded rejection and verification limits without inventing findings or changing artifacts', async () => {
+  const fixture = await presentationFixture({
+    version: 4,
+    fileId: '000001',
+    outcome: 'findings',
+    contextRequests: [],
+    findings: [finding({ evidence: 'invented evidence' })],
+  });
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const path = join(fixture.outputDirectory, 'reviews/review.json');
+    const before = await readFile(path, 'utf8');
+    const output = formatCliReview(fixture.result.projection);
+    expect(output).toContain('Finding evidence differs from the diff');
+    expect(output).toContain('Independent candidate verification is not enabled.');
+    expect(output).toContain('Independent fix verification is not enabled.');
+    expect(output).toContain('No independently validated changed-symbol inventory.');
+    expect(output).not.toContain('HIGH  The retry drops the cancellation signal');
+    expect(output).not.toContain('Omitted files');
+    expect(await readFile(path, 'utf8')).toBe(before);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('prioritizes validated findings and supplied fix diffs with colored added and removed code', async () => {
+  const fixture = await presentationFixture({
+    version: 4,
+    fileId: '000001',
+    outcome: 'findings',
+    contextRequests: [],
+    findings: [finding({ suggestedChange: 'return retry(request, signal);' })],
+  });
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const path = join(fixture.outputDirectory, 'reviews/review.json');
+    const before = await readFile(path, 'utf8');
+    const colored = formatCliReview(fixture.result.projection, { isTTY: true, color: true });
+    const plain = stripVTControlCharacters(colored);
+    expect(plain).toContain('HIGH  The retry drops the cancellation signal');
+    expect(plain).toContain('-return retry(request);');
+    expect(plain).toContain('+return retry(request, signal);');
+    expect(colored).toContain('\u001b[32m');
+    expect(colored).toContain('\u001b[31m');
+    expect(plain.indexOf('Findings\n')).toBeLessThan(plain.indexOf('Limitations\n'));
+    expect(plain).toContain('Proposed fix, not applied or test-verified');
+    expect(await readFile(path, 'utf8')).toBe(before);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each([
+  { reason: 'Recorded omission\n\u001b[31munsafe', expected: 'Recorded omission unsafe' },
+  { reason: '\u001b[31m', expected: 'No omission reason was recorded.' },
+  {
+    reason: 'Recorded omission synthetic-selected-token',
+    expected: 'Review attempt failed. No more specific diagnostic was recorded.',
+  },
+])('sanitizes omission reasons without bypassing the credential guard: $expected', async ({ reason, expected }) => {
+  const fixture = await presentationFixture({
+    version: 4,
+    fileId: '000001',
+    outcome: 'omitted',
+    contextRequests: [],
+    findings: [],
+    reason,
+  });
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const path = join(fixture.outputDirectory, 'reviews/review.json');
+    const before = await readFile(path, 'utf8');
+    const output = formatCliReview(fixture.result.projection);
+    expect(output.replace(/\s+/gu, ' ')).toContain(expected);
+    expect(output).not.toContain('synthetic-selected-token');
+    expect(output).not.toContain('\u001b');
+    expect(output).not.toContain('Omitted files');
+    expect(await readFile(path, 'utf8')).toBe(before);
   } finally {
     await fixture.close();
   }

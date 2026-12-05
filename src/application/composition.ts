@@ -78,6 +78,12 @@ export function createReviewLayer(
               try: (signal) => loadReviewBundle(captured, signal),
               catch: () => new Error('Invalid capture bundle'),
             });
+            notify({
+              kind: 'plan',
+              files: bundle.manifest.files
+                .filter((file) => file.reviewed)
+                .map((file) => ({ fileId: file.id, path: file.newPath ?? file.oldPath ?? file.id })),
+            });
             const policy = yield* Effect.tryPromise({
               try: (signal) => loadReviewPolicy(signal),
               catch: () => new Error('Review policy unavailable'),
@@ -108,10 +114,12 @@ export function createReviewLayer(
               indexingReady: warmup?.indexing.ready === true,
               blockedReason,
               completedRecords: progress,
+              onFileStart: (file: import('./review.ts').ReviewProgressFile) => notify({ kind: 'file-start', ...file }),
               onFileDone: (record: import('../review/types.ts').FileReviewRecord) => {
                 const observed = progress.has(record.fileId);
                 progress.set(record.fileId, record);
-                if (!observed) notify({ kind: 'file', path: record.path, outcome: record.outcome });
+                if (!observed)
+                  notify({ kind: 'file', fileId: record.fileId, path: record.path, outcome: record.outcome });
               },
             });
             const fallback = (reason: string, deadline: boolean) =>

@@ -89,7 +89,8 @@ it('streams plain --progress events on stderr without changing the report or rev
     expect(result.stderr).toContain('Progress: Capturing Git changes.');
     expect(result.stderr).toContain('Progress: Checking configured tools and warmup.');
     expect(result.stderr).toContain('Progress: Reviewing files.');
-    expect(result.stderr).toContain('- clean run.ts');
+    expect(result.stderr).not.toContain('- clean run.ts');
+    expect(result.stderr).not.toContain('• clean run.ts');
     expect(result.stderr).toContain('Progress: Writing validated artifacts.');
     expect(result.stderr).toContain('Progress: Review completed.');
     expect(result.stderr.indexOf('UNSANDBOXED')).toBeLessThan(result.stderr.indexOf('Progress:'));
@@ -145,11 +146,14 @@ it.each([
         ...(noColor ? { NO_COLOR: '' } : {}),
       });
       expect(result).toBe(0);
-      expect(duringReview.includes('Reviewing files')).toBe(progress);
+      expect(duringReview.includes('Reviewing run.ts')).toBe(progress && term !== 'dumb');
+      expect(duringReview.includes('Progress: Reviewing files.')).toBe(progress && term === 'dumb');
       expect(duringReview).not.toContain('Review completed.');
       expect(stdout.join('')).toContain('REDLINE  COMPLETED');
       expect(stdout.join('')).not.toContain('Progress:');
-      expect(stderr.join('').includes(term === 'dumb' ? '- clean run.ts' : '• clean run.ts')).toBe(progress);
+      expect(stderr.join('')).not.toContain('- clean run.ts');
+      expect(stderr.join('')).not.toContain('• clean run.ts');
+      expect(stderr.join('').includes('1/1 processed')).toBe(progress && term !== 'dumb');
       const escapes = stderr.join('').split('\u001b').slice(1);
       expect(escapes.some((part) => /^\[[\d;]*[AGK]/u.test(part))).toBe(progress && term !== 'dumb');
       expect(escapes.some((part) => /^\[[\d;]*m/u.test(part))).toBe(term !== 'dumb' && !noColor);
@@ -503,7 +507,9 @@ it.each([false, true])(
       expect(result.exitCode).toBe(1);
       expect(result.stdout).toContain('REDLINE  INCOMPLETE');
       expect(result.stderr.includes('Progress: Review incomplete.')).toBe(progress);
-      expect(result.stderr.match(/- omitted run\.ts/gu) ?? []).toHaveLength(progress ? 1 : 0);
+      expect(result.stderr).not.toContain('- omitted run.ts');
+      expect(result.stdout).toContain('Finding evidence differs from the diff');
+      expect(result.stdout).not.toContain('Omitted files');
       expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'))).toMatchObject({
         coverage: { complete: false },
         verdict: { status: 'inconclusive' },

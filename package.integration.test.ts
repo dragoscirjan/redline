@@ -1045,7 +1045,8 @@ describe('package distribution', () => {
         expect(result.stdout).toContain('Reports');
         expect(result.stdout.includes('Synthetic fixture does not attest semantic analysis.')).toBe(verbose);
         expect(result.stderr.includes('Progress: Review completed.')).toBe(progress);
-        expect(result.stderr.includes('- clean run.ts')).toBe(progress);
+        expect(result.stderr).not.toContain('- clean run.ts');
+        expect(result.stderr).not.toContain('• clean run.ts');
         expect(result.stderr).not.toContain('\u001b');
         expect(result.stderr).not.toContain('\r');
         expect(result.stdout).not.toContain('Progress:');

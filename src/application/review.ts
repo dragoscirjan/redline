@@ -15,9 +15,15 @@ export interface ReviewRequest {
 }
 
 /** Presentation observations only. Never include model prose, findings or raw failure details. */
+export interface ReviewProgressFile {
+  readonly fileId: string;
+  readonly path: string;
+}
 export type ReviewProgressEvent =
   | { readonly kind: 'phase'; readonly phase: 'capture' | 'warmup' | 'review' | 'artifacts' }
-  | { readonly kind: 'file'; readonly path: string; readonly outcome: 'clean' | 'findings' | 'omitted' };
+  | { readonly kind: 'plan'; readonly files: readonly ReviewProgressFile[] }
+  | ({ readonly kind: 'file-start' } & ReviewProgressFile)
+  | ({ readonly kind: 'file'; readonly outcome: 'clean' | 'findings' | 'omitted' } & ReviewProgressFile);
 export type ReviewProgressObserver = (event: ReviewProgressEvent) => void;
 
 /** Return run state and artifact location; callers own presentation and exit-code mapping. */

@@ -16,6 +16,17 @@ export interface CliReviewOptions {
 }
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const omissionReasons: ReadonlyMap<string, string> = new Map([
+  ['budget-model-calls', 'Model-call budget exhausted.'],
+  ['budget-tool-calls', 'Tool-call budget exhausted.'],
+  ['budget-output-tokens', 'Output-token budget exhausted.'],
+  ['budget-request-bytes', 'Request-byte budget exhausted.'],
+  ['budget-response-bytes', 'Response-byte budget exhausted.'],
+  ['budget-conversation-bytes', 'Conversation-byte budget exhausted.'],
+  ['budget-deadline', 'Run deadline exhausted.'],
+  ['budget-cancelled', 'Review work was cancelled.'],
+  ['review-attempt-failed', 'Review attempt failed. No more specific diagnostic was recorded.'],
+]);
 
 /** Wrap whole graphemes by display cells, not UTF-16 length or code-point count. */
 function wrap(value: string, width: number, pathBreaks = false): string[] {
@@ -144,9 +155,20 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
     );
   }
 
-  const block = (value: string) => {
+  const block = (value: string, diff = false) => {
     const parts = value.split('\n');
-    for (const part of parts.slice(0, 20)) line(part.replaceAll('\t', '    '), 4);
+    for (const part of parts.slice(0, 20)) {
+      const style = !diff
+        ? undefined
+        : part.startsWith('+')
+          ? 'success'
+          : part.startsWith('-')
+            ? 'danger'
+            : part.startsWith('@@')
+              ? 'info'
+              : undefined;
+      line(part.replaceAll('\t', '    '), 4, style);
+    }
     if (parts.length > 20) line('Truncated after 20 lines; full text is in the reports.', 4, 'muted');
   };
   if (report.findings.length > 0) section('Findings');
@@ -175,18 +197,25 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
       if (finding.suggestion === undefined) line('Proposed fix: none supplied.', 4);
       else {
         line('Proposed fix, not applied or test-verified', 4, 'emphasis');
-        block(finding.suggestion);
+        block(finding.suggestion, true);
       }
       line();
     }
   }
 
+  const omissionReason = (value: string | undefined) => {
+    const reason = terminalText(value ?? '').trim() || 'No omission reason was recorded.';
+    return omissionReasons.get(reason) ?? reason;
+  };
   const omitted = report.records.filter((record) => record.outcome === 'omitted');
-  if (omitted.length > 0) {
+  if (options.verbose === true && omitted.length > 0) {
     section('Omitted files');
-    for (const record of omitted) line(record.path, 2, 'warning');
+    for (const record of omitted) {
+      line(record.path, 2, 'warning');
+      line('Reason: ' + omissionReason(record.reason), 4, 'warning');
+    }
   }
-  if (report.coverage.excludedFiles.length > 0) {
+  if (options.verbose === true && report.coverage.excludedFiles.length > 0) {
     section('Excluded files');
     for (const excluded of report.coverage.excludedFiles) line(`${excluded.path}: ${excluded.reason}`, 2);
   }
@@ -204,9 +233,38 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
       line();
     }
   }
+  const groupedReasons = (reasons: readonly string[], noun: string) => {
+    const groups = new Map<string, number>();
+    for (const value of reasons) {
+      const reason = terminalText(value).trim() || 'No specific reason was recorded.';
+      groups.set(reason, (groups.get(reason) ?? 0) + 1);
+    }
+    const sorted = [...groups].sort((a, b) => b[1] - a[1]);
+    for (const [reason, count] of sorted.slice(0, 8))
+      output.prefixed(reason, `    ${count} ${noun}${count === 1 ? '' : 's'}: `, 'warning');
+    if (sorted.length > 8) line(`${sorted.length - 8} more reason groups are in the reports.`, 4, 'muted');
+  };
   if (report.limitations.length > 0) {
     section('Limitations');
-    for (const limitation of report.limitations) output.bullet(limitation.message);
+    for (const limitation of report.limitations) {
+      output.bullet(limitation.message);
+      if (limitation.code === 'required-files-omitted')
+        groupedReasons(
+          omitted.map((record) => omissionReason(record.reason)),
+          'file',
+        );
+      else if (limitation.code === 'candidates-rejected')
+        groupedReasons(
+          report.records.flatMap((record) => record.rejectedCandidates.map((candidate) => candidate.reason)),
+          'candidate',
+        );
+      else if (limitation.code === 'changed-symbol-coverage-unavailable')
+        line(report.coverage.changedSymbols.reason, 4, 'muted');
+      else if (limitation.code === 'independent-verification-not-run') {
+        const reasons = [report.coverage.verification?.reason, report.coverage.fixVerification.reason];
+        for (const reason of new Set(reasons)) if (reason !== undefined) line(reason, 4, 'muted');
+      }
+    }
   }
   if (options.verbose !== true && report.records.length > 0) {
     line();

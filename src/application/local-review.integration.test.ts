@@ -80,9 +80,11 @@ it('observes actual review lifecycle and completed files without changing valida
     expect(result.status).toBe('completed');
     expect(events).toEqual([
       { kind: 'phase', phase: 'capture' },
+      { kind: 'plan', files: [{ fileId: '000001', path: 'run.ts' }] },
       { kind: 'phase', phase: 'warmup' },
       { kind: 'phase', phase: 'review' },
-      { kind: 'file', path: 'run.ts', outcome: 'clean' },
+      { kind: 'file-start', fileId: '000001', path: 'run.ts' },
+      { kind: 'file', fileId: '000001', path: 'run.ts', outcome: 'clean' },
       { kind: 'phase', phase: 'artifacts' },
     ]);
     expect(fixture.modelRequests).toHaveLength(3);
@@ -859,7 +861,7 @@ it('cancels model work at the shared deadline and uses the remaining budget for 
     expect((await pending).status).toBe('deadline-exhausted');
     expect(performance.now() - started).toBeLessThanOrEqual(1000);
     expect(progress.filter((event) => event.kind === 'file')).toEqual([
-      { kind: 'file', path: 'run.ts', outcome: 'omitted' },
+      { kind: 'file', fileId: '000001', path: 'run.ts', outcome: 'omitted' },
     ]);
     const review = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
     expect(review).toMatchObject({

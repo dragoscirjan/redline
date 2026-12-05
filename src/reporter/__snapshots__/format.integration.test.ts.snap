@@ -1,5 +1,33 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`groups recorded omission reasons without listing every file or implying a clean review > compact incomplete review 1`] = `
+"REDLINE  INCOMPLETE
+────────────────────────────────────────────────────────────
+Reviewed  19 / 30   Omitted  11   Findings  0
+Verdict   Inconclusive
+
+Review did not complete. Zero findings is not a clean result.
+
+Limitations
+  • 11 required files did not complete.
+    11 files: Model-call budget exhausted.
+  • Static-head context is bounded lexical discovery, not an exhaustive dependency
+    graph.
+  • Changed-symbol coverage is not independently attested.
+    No independently validated changed-symbol inventory.
+  • Candidate falsification and fix verification have not run.
+    Independent candidate verification is not enabled.
+    Independent fix verification is not enabled.
+
+Full model context is in the Markdown report; use --verbose to show it here.
+
+Reports
+  Markdown  <output>/reviews/review.md
+  JSON      <output>/reviews/review.json
+  Provenance SHA-256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+"
+`;
+
 exports[`persists formatter output with finding evidence, fix guidance and quoted replacement bytes > saved Markdown review 1`] = `
 "# Redline review
 
@@ -124,7 +152,10 @@ Limitations
   • Static-head context is bounded lexical discovery, not an exhaustive dependency
     graph.
   • Changed-symbol coverage is not independently attested.
+    No independently validated changed-symbol inventory.
   • Candidate falsification and fix verification have not run.
+    Independent candidate verification is not enabled.
+    Independent fix verification is not enabled.
 
 Full model context is in the Markdown report; use --verbose to show it here.
 "
@@ -221,45 +252,11 @@ Limitations
   • Static-head context is bounded lexical discovery, not an exhaustive dependency
     graph.
   • Changed-symbol coverage is not independently attested.
+    No independently validated changed-symbol inventory.
   • Candidate falsification and fix verification have not run.
+    Independent candidate verification is not enabled.
+    Independent fix verification is not enabled.
 
 Full model context is in the Markdown report; use --verbose to show it here.
-"
-`;
-
-exports[`shows every omitted path and limitation without making a zero-finding partial review look clean > compact incomplete review 1`] = `
-"REDLINE  INCOMPLETE
-────────────────────────────────────────────────────────────
-Reviewed  19 / 30   Omitted  11   Findings  0
-Verdict   Inconclusive
-
-Review did not complete. Zero findings is not a clean result.
-
-Omitted files
-  file-19.ts
-  file-20.ts
-  file-21.ts
-  file-22.ts
-  file-23.ts
-  file-24.ts
-  file-25.ts
-  file-26.ts
-  file-27.ts
-  file-28.ts
-  run.ts
-
-Limitations
-  • 11 required files did not complete.
-  • Static-head context is bounded lexical discovery, not an exhaustive dependency
-    graph.
-  • Changed-symbol coverage is not independently attested.
-  • Candidate falsification and fix verification have not run.
-
-Full model context is in the Markdown report; use --verbose to show it here.
-
-Reports
-  Markdown  <output>/reviews/review.md
-  JSON      <output>/reviews/review.json
-  Provenance SHA-256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 "
 `;

@@ -105,7 +105,7 @@ export async function main(
       .option('--comparison <direct|merge-base>', 'Committed comparison mode')
       .option('--worktree <staged|unstaged|all>', 'Working-tree snapshot mode')
       .option('--untracked', 'Include eligible untracked files')
-      .option('--verbose', 'Include full per-file model context in terminal output')
+      .option('--verbose', 'Include per-file inventories, diagnostics and full model context in the final report')
       .option('--progress', 'Show live progress on stderr; plain event lines outside interactive terminals')
       .action(async (options: Options) => {
         let request: ReviewRequest;

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -865,14 +866,17 @@ describe('package distribution', () => {
   function reviewCommand(
     runtime: 'node' | 'bun',
     fixture: Awaited<ReturnType<typeof reviewFixture>>,
-    configuration = join(fixture.root, 'configuration.json'),
+    configuration: string | null = join(fixture.root, 'configuration.json'),
     entry: 'redline.mjs' | 'redline-review.mjs' = 'redline.mjs',
+    home?: string,
+    verbose = false,
   ) {
     return execa(
       process.execPath,
       [
         join(installed, 'node_modules/@dragoscirjan/redline/bin', entry),
         ...(entry === 'redline.mjs' ? ['review'] : []),
+        ...(verbose ? ['--verbose'] : []),
         '--repository',
         fixture.repository,
         '--base',
@@ -881,14 +885,19 @@ describe('package distribution', () => {
         fixture.head,
         '--comparison',
         'direct',
-        '--config',
-        configuration,
+        ...(configuration === null ? [] : ['--config', configuration]),
         '--output',
         fixture.outputDirectory,
       ],
       {
         cwd: installed,
-        env: { ...env, ...fixture.environment, REDLINE_ENV: runtime, OPENAI_API_KEY: 'unselected-ambient-key' },
+        env: {
+          ...env,
+          ...fixture.environment,
+          ...(home === undefined ? {} : { HOME: home, USERPROFILE: home }),
+          REDLINE_ENV: runtime,
+          OPENAI_API_KEY: 'unselected-ambient-key',
+        },
         extendEnv: false,
         reject: false,
         timeout: 10000,
@@ -904,13 +913,20 @@ describe('package distribution', () => {
     ['bun', 'openai-chat-completions'],
     ['bun', 'openai-responses'],
   ] as const)('runs an installed %s command through %s and MCP to validated artifacts', async (runtime, protocol) => {
-    const fixture = await reviewFixture({
-      version: 4,
-      fileId: '000001',
-      outcome: 'findings',
-      contextRequests: [],
-      findings: [finding({ title: 'The retry exposes synthetic-tool-token in diagnostics' })],
-    });
+    const metadata = {
+      reasoning: 'Synthetic OpenRouter reasoning.',
+      reasoning_details: [{ type: 'reasoning.encrypted', data: 'opaque-installed-fixture', index: 0 }],
+    };
+    const fixture = await reviewFixture(
+      {
+        version: 4,
+        fileId: '000001',
+        outcome: 'findings',
+        contextRequests: [],
+        findings: [finding({ title: 'The retry exposes synthetic-tool-token in diagnostics' })],
+      },
+      protocol === 'openai-chat-completions' ? { chatFields: metadata } : {},
+    );
     try {
       const configuration = join(fixture.root, 'configuration.json');
       await writeFile(
@@ -920,6 +936,7 @@ describe('package distribution', () => {
           bindings: fixture.configuration.bindings.map((binding) => ({
             ...binding,
             protocol,
+            provider: protocol === 'openai-chat-completions' ? 'openrouter' : binding.provider,
             controls: { ...binding.controls, reasoning: { effort: 'high' } },
           })),
         }),
@@ -929,7 +946,7 @@ describe('package distribution', () => {
       const document = JSON.parse(readFileSync(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
       expect(result.exitCode).toBe(0);
       expect(result.stderr).toContain('UNSANDBOXED');
-      expect(result.stdout).toContain('completed');
+      expect(result.stdout).toContain('REDLINE  COMPLETED');
       expect(document).toMatchObject({
         version: 3,
         status: 'completed',
@@ -938,6 +955,18 @@ describe('package distribution', () => {
         findings: [{ evidence: 'return retry(request);', startLine: 3, endLine: 3 }],
       });
       const reports = join(fixture.outputDirectory, 'reviews');
+      const provenance = readFileSync(join(reports, 'provenance.json'));
+      expect(JSON.parse(provenance.toString())).toMatchObject({
+        version: 1,
+        entries: expect.arrayContaining([
+          {
+            path: 'source/run.ts',
+            bytes: 31,
+            sha256: '09af06f0d0e6835d8771fa7adc3d8c10e9be393e825ae56387510795148701a1',
+          },
+        ]),
+      });
+      expect(result.stdout).toContain('Provenance SHA-256: ' + createHash('sha256').update(provenance).digest('hex'));
       expect(document.findings[0].title).toContain('[REDACTED]');
       expect(readFileSync(join(reports, 'review.md'), 'utf8')).toContain('REDACTED');
       const persisted = readdirSync(reports)
@@ -950,6 +979,19 @@ describe('package distribution', () => {
       expect(fixture.authorizations.every((value) => value === 'Bearer synthetic-selected-token')).toBe(true);
       expect(fixture.toolAuthorizations).toContain('synthetic-tool-token');
       expect(JSON.stringify(fixture.modelRequests)).not.toContain('synthetic-tool-token');
+      const preservesReasoning = fixture.modelRequests.some(
+        (request) =>
+          Array.isArray(request.messages) &&
+          request.messages.some(
+            (message) =>
+              message.role === 'assistant' &&
+              message.reasoning === metadata.reasoning &&
+              JSON.stringify(message.reasoning_details) === JSON.stringify(metadata.reasoning_details),
+          ),
+      );
+      expect(preservesReasoning).toBe(protocol === 'openai-chat-completions');
+      expect(persisted).not.toContain('opaque-installed-fixture');
+      expect(persisted).not.toContain('Synthetic OpenRouter reasoning.');
       expect(
         fixture.modelRequests.every((request) => {
           const reasoning = request.reasoning;
@@ -972,7 +1014,62 @@ describe('package distribution', () => {
     }
   });
 
+  it.each([
+    ['node', 'redline.mjs', false],
+    ['node', 'redline-review.mjs', true],
+    ['bun', 'redline.mjs', true],
+    ['bun', 'redline-review.mjs', false],
+  ] as const)('uses the private default in installed %s %s with verbose=%s', async (runtime, entry, verbose) => {
+    const fixture = await reviewFixture(undefined, { fenceWithoutJsonObject: true });
+    try {
+      const directory = join(fixture.root, '.config/redline');
+      await mkdir(directory, { recursive: true });
+      await writeFile(
+        join(directory, 'redline.json'),
+        JSON.stringify({
+          ...fixture.configuration,
+          outputMode: 'json-object',
+          bindings: fixture.configuration.bindings.map((binding) => ({
+            ...binding,
+            capabilities: { ...binding.capabilities, jsonObject: true },
+          })),
+        }),
+      );
+      const result = await reviewCommand(runtime, fixture, null, entry, fixture.root, verbose);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('REDLINE  COMPLETED');
+      expect(result.stdout).toContain('Reports');
+      expect(result.stdout.includes('Synthetic fixture does not attest semantic analysis.')).toBe(verbose);
+      expect(fixture.modelRequests).toHaveLength(3);
+      expect(JSON.parse(readFileSync(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).status).toBe(
+        'completed',
+      );
+      expect(
+        fixture.modelRequests.every((request) => {
+          const format = request.response_format;
+          return format !== null && typeof format === 'object' && 'type' in format && format.type === 'json_object';
+        }),
+      ).toBe(true);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   describe.each(['node', 'bun'] as const)('installed %s review failures', (runtime) => {
+    it('explains a missing default before any model calls', async () => {
+      const fixture = await reviewFixture();
+      try {
+        const result = await reviewCommand(runtime, fixture, null, 'redline.mjs', fixture.root);
+        expect(result.exitCode).toBe(2);
+        expect(result.stderr).toContain('configuration file not found');
+        expect(result.stderr).toContain('~/.config/redline/redline.json');
+        expect(fixture.modelRequests).toEqual([]);
+        expect(existsSync(join(fixture.root, '.config/redline/redline.json'))).toBe(false);
+      } finally {
+        await fixture.close();
+      }
+    });
+
     it('rejects repository-owned configuration before model disclosure', async () => {
       const fixture = await reviewFixture();
       try {
@@ -1012,7 +1109,7 @@ describe('package distribution', () => {
           await writeFile(join(fixture.root, 'configuration.json'), JSON.stringify(fixture.configuration));
           const result = await reviewCommand(runtime, fixture);
           expect(result.exitCode).toBe(1);
-          expect(result.stdout).toContain('incomplete');
+          expect(result.stdout).toContain('REDLINE  INCOMPLETE');
           const reports = join(fixture.outputDirectory, 'reviews');
           expect(JSON.parse(readFileSync(join(reports, 'review.json'), 'utf8'))).toMatchObject({
             status: 'incomplete',
@@ -1058,7 +1155,7 @@ describe('package distribution', () => {
         await writeFile(join(fixture.root, 'configuration.json'), JSON.stringify(fixture.configuration));
         const result = await reviewCommand(runtime, fixture);
         expect(result.exitCode).toBe(1);
-        expect(result.stdout).not.toContain('Review completed.');
+        expect(result.stdout).not.toContain('REDLINE  COMPLETED');
         expect(fixture.git('status', '--porcelain')).toBe('');
       } finally {
         await fixture.close();

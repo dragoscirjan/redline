@@ -13,7 +13,7 @@ mise run build
 node bin/redline.mjs status --json
 ```
 
-The status includes `phase: "local-review"`, `review: "local-git"`, and `publication: "not-implemented"`. Status does not contact a model or inspect review inputs. Bun can run source directly with `REDLINE_ENV=bun bun bin/redline.mjs status --json`.
+The status includes `phase: "local-review"`, `review: "local-git"`, and `publication: "not-implemented"`. Status does not contact a model or inspect review inputs. Bun can run source directly with `REDLINE_ENV=bun mise exec -- bun bin/redline.mjs status --json`. Use Mise to select the pinned Bun 1.4.4. A global Bun 1.3.13 reproduced an internal Git-stream error during configuration loading; it is not acceptance evidence for the pinned runtime.
 
 Before running a review, approve sending captured source to the selected model. Model calls can incur charges. Configured MCP connections are a separate disclosure and permission decision. Bare local execution is unsandboxed. MCP tools can access files, networks or commands under their configured host permissions. Redline does not run reviewed builds or scripts itself.
 
@@ -27,7 +27,7 @@ Choose configuration and output paths outside the canonical reviewed repository.
 mkdir -p -m 700 "$HOME/.config/redline" "$HOME/.local/state/redline/reviews"
 ```
 
-Create `$HOME/.config/redline/review.json` with the following content. Replace `YOUR_MODEL_ID` with your selected Chat Completions model. This example declares tool support and high reasoning effort. Confirm that your model supports those controls, or change the capability declaration and controls to match your selected profile. The declaration is not a live-provider compatibility claim.
+Create `$HOME/.config/redline/redline.json` with the following content. Replace `YOUR_MODEL_ID` with your selected Chat Completions model. This example declares tool support and high reasoning effort. Confirm that your model supports those controls, or change the capability declaration and controls to match your selected profile. The declaration is not a live-provider compatibility claim.
 
 ```json
 {
@@ -83,7 +83,9 @@ Create `$HOME/.config/redline/review.json` with the following content. Replace `
 }
 ```
 
-All groups are required. Unknown settings fail. Configuration discovery, legacy flag migration and ambient SDK credential lookup are disabled. Binding IDs explicitly select the warmup and review roles. Credentials remain isolated per selected binding and MCP connection. Reasoning controls are never forced off.
+All groups are required. Unknown settings fail. Without `--config`, local reviews load `~/.config/redline/redline.json`. The home comes from `HOME` on Unix or `USERPROFILE` on Windows. An explicit `--config <absolute-path>` overrides that default, with no fallback if the selected file fails. Redline does not search the current directory, reviewed repository, parent directories or `XDG_CONFIG_HOME`. Both default and explicit configuration must remain outside the canonical reviewed repository.
+
+A missing selected file exits `2` with a configuration-file hint before any model/MCP work. Redline does not create the file or rename an existing `openrouter.json` or `review.json`. Choose and save the complete private configuration yourself. Legacy flag migration and ambient SDK credential lookup remain disabled. Binding IDs explicitly select the warmup and review roles. Credentials remain isolated per selected binding and MCP connection. Reasoning controls are never forced off.
 
 In Bash, read the selected credential without putting it into command history or command arguments:
 
@@ -93,7 +95,19 @@ export REDLINE_MODEL_KEY
 printf '\n'
 ```
 
-The reference names this exact environment variable. Redline selects only declared references, not every variable in the environment. See the [contract](./local-review-contract.md) and [native binding rules](./model-drivers.md#binding-and-capability-rules) for other profiles. For OpenAI Responses, select `openai-responses` and declare only supported reasoning summaries.
+The reference names this exact environment variable. Redline selects only declared references, not every variable in the environment. For OpenRouter Chat settings and the supported reasoning metadata, see [OpenRouter compatibility](./model-drivers.md#openrouter-chat-compatibility).
+
+### Select native JSON-object output
+
+The optional root `outputMode` defaults to `"portable-json"`, which asks for raw JSON through a schema instruction but does not set a native response format. For a Chat endpoint/model that supports native JSON-object output, explicitly set root `"outputMode": "json-object"` and add `"jsonObject": true` inside the `capabilities` of every selected warmup/review binding. The same selection applies to warmup and every file-review turn. Unsupported declarations fail before calls; there is no silent fallback.
+
+This mode sends Chat `response_format: { "type": "json_object" }` and still validates the complete local schema and captured-source evidence. It does not imply native strict-schema enforcement. It does not strip Markdown fences or repair invalid output. Keep the existing `strictJson` capability and reasoning controls unchanged unless separately selecting different supported controls. Responses is not supported for this profile mode.
+
+### Size the run budget for the target
+
+Each file needs at least one model call, plus warmup. Tool continuations and retries spend more calls. A 25-file target cannot complete with `run.maxModelCalls: 20`; its minimum is 26 calls before any tool follow-up or retry.
+
+An explicitly approved bounded batch profile can use `run.maxModelCalls: 100`, `run.maxOutputTokens: 100000` and `run.timeoutMs: 600000`, while preserving the other configured limits. These are ceilings, not a completion or price guarantee. Increasing them permits more paid work and needs the operator's approval. A deterministic 25-file fixture completes within that profile; it does not prove live review quality, timing or worst-case token use. See the [contract](./local-review-contract.md) and [native binding rules](./model-drivers.md#binding-and-capability-rules) for other profiles. For OpenAI Responses, select `openai-responses` and declare only supported reasoning summaries.
 
 ## Review committed revisions
 
@@ -105,11 +119,12 @@ This command sends source to the configured model and can incur charges:
 node bin/redline.mjs review \
   --repository /absolute/path/to/repository \
   --base HEAD~1 --head HEAD --comparison direct \
-  --config "$HOME/.config/redline/review.json" \
   --output "$HOME/.local/state/redline/reviews/first-review"
 ```
 
-Use `--comparison merge-base` to compare against the resolved merge base. Redline does not fetch missing history. Use `REDLINE_ENV=bun bun bin/redline.mjs review` with the same arguments for Bun. `redline-review` accepts the same arguments without the `review` subcommand.
+The command uses the default private `redline.json`. To select another trusted file, add `--config /absolute/path/to/config.json`.
+
+Use `--comparison merge-base` to compare against the resolved merge base. Redline does not fetch missing history. Use `REDLINE_ENV=bun mise exec -- bun bin/redline.mjs review` with the same arguments for the pinned Bun. `redline-review` accepts the same arguments without the `review` subcommand.
 
 The command prints the unsandboxed-execution warning before capture/model work. It then prints execution status and the artifact directory. A `completed` status does not mean there are no findings or that the verdict is mergeable.
 
@@ -121,20 +136,24 @@ Capture preserves the source index and working tree. Concurrent changes during c
 
 ## Inspect the result
 
-The terminal prints the execution status, coverage, verdict, model-reported impact notes and validated findings. It prints no progress animation or color when redirected. `NO_COLOR` or `TERM=dumb` disables terminal color. Wrapping preserves grapheme clusters and measures terminal cells. A glyph wider than the available line becomes `?` in terminal output; saved artifacts keep the full text.
+The default terminal view is compact. It shows a status header, coverage/omission/finding totals, verdict, validated findings, every omitted path, all recorded limitations and a `Reports` footer. Incomplete results remain explicit; zero findings does not mean a clean review.
+
+Add `--verbose` when starting a review to include full per-file model-impact notes and selected-query observations in the terminal. The flag changes presentation only, not model calls, review settings, findings, omissions or exit-code mapping. Invoking `review` still performs a new review and can incur charges. Do not start another paid review merely to expand old notes; open its saved Markdown or JSON instead.
+
+TTY output uses restrained status colors and section headings. Redirected output contains no color or progress animation. `NO_COLOR` or `TERM=dumb` disables color. Wrapping preserves grapheme clusters, measures terminal cells and maintains indentation for wrapped paths and notes. A glyph wider than the available line becomes `?` in terminal output; saved artifacts keep the full text.
 
 The deterministic clean loopback fixture produces this summary:
 
 ```text
-Review completed.
-Coverage: 1/1 required files reviewed; 0 omitted; 0 excluded.
-Findings: 0
-Verdict: mergeable
+REDLINE  COMPLETED
+────────────────────────────────────────────────────────────
+Reviewed  1 / 1   Omitted  0   Findings  0
+Verdict   Mergeable
 ```
 
 `completed` describes execution, not permission to merge. A completed review with a source-validated defect can have a `blocked` verdict. Incomplete reviews report omitted files and limitations instead of claiming a clean result.
 
-Open `<output>/reviews/review.md` for the saved Markdown report. It includes evidence, proposed diffs when available, and quoted fix prompts. Proposed changes are not applied or independently test-verified. `<output>/reviews/review.json` remains the authoritative machine-readable result. Core validates schema, identity, coverage and finding evidence, then redacts selected credentials before issuing the immutable presentation projection. Formatters cannot accept raw model output or a parsed JSON object.
+Open `<output>/reviews/review.md` for the saved Markdown report. It starts with an outcome/coverage summary, findings and a file-status table. Recorded limitations remain visible. Expand the model-reported context section for the full per-file notes and query observations. The per-file Markdown reports keep their own findings and model context. Evidence, proposed diffs when available, and quoted fix prompts remain included. Proposed changes are not applied or independently test-verified. `<output>/reviews/review.json` remains the authoritative machine-readable result. Core validates schema, identity, coverage and finding evidence, then redacts selected credentials before issuing the immutable presentation projection. Formatters cannot accept raw model output or a parsed JSON object.
 
 | Path                                 | Contents                                                                                 |
 | ------------------------------------ | ---------------------------------------------------------------------------------------- |
@@ -144,6 +163,9 @@ Open `<output>/reviews/review.md` for the saved Markdown report. It includes evi
 | `reviews/<fileId>.json` and `.md`    | Version-5 file records, attempts, rejected candidates and remediation guidance.          |
 | `reviews/summary.json` and `.md`     | Version-4 execution summary and Markdown projection.                                     |
 | `reviews/review.json` and `.md`      | Version-3 aggregate review, coverage, verdict and synthesis.                             |
+| `reviews/provenance.json`            | Version-1 inventory of authoritative capture, bundle, source and aggregate review bytes. |
+
+After report writing succeeds, the `Reports` footer shows the Markdown and authoritative JSON paths plus `Provenance SHA-256: <digest>`. The full digest remains visible, with wrapping when a narrow terminal cannot fit it. The writer hashes regular capture files, including binary source, under byte/file limits and writes the manifest last. Retain the printed digest outside the artifact through a trusted channel. Its presence does not authorize publication, and calculating a new digest from untrusted input does not establish provenance. Replay/publication commands remain unavailable. The [approved replay/publication contract](./replay-publication-contract.md) separates the implemented manifest foundation from that remaining work.
 
 Findings require both endpoints on changed diff lines and byte-identical start-line evidence. Supporting evidence must resolve from captured base/head source. Graph references require action-produced provenance; this local integration supplies no indexed graph facts, so graph-only provenance cannot become a validated finding. Configured MCP tools can still help the model discover source candidates. Static-head fallback supplies bounded literal-import candidates, not an exhaustive dependency graph or proof that missing callers/tests do not exist.
 
@@ -159,6 +181,8 @@ The finding criteria are unchanged in prompt version 13. Source validation is no
 | `130`     | Cancelled.                                                         |
 
 Retries, warmup and file conversations share one allowance. Concurrency never creates a fresh per-file budget. The application reserves up to 10% of the original timeout, capped at one second, for finalization. It does not extend the deadline. The writer uses bounded, create-only files and saves authoritative JSON before Markdown. A write or later presentation failure fails execution and does not erase completed artifacts. A partial set of artifacts is not a completed review; choose a new output directory after correcting the failure. Cancellation or an early capture failure can prevent final review artifacts; retained capture/diagnostics are not a completed review.
+
+If warmup rejects a response before file review, the CLI now names the safe rejection code. `invalid-response` means a rejected provider envelope/native message shape; `output-schema` means malformed JSON or a schema mismatch. Read `<output>/warmup.json`. An older `invalid-output` report does not distinguish those causes. See [warmup recovery](./warmup.md#read-and-display-the-report) for diagnostic limits.
 
 If required tools, source, candidate validation or warmup fail, do not interpret an empty findings array as clean. Read omissions, rejected candidates and required limitations. Fix configuration/source availability and choose a new output directory for another run.
 

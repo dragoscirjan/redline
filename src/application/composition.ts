@@ -128,7 +128,12 @@ export function createReviewLayer(
               if (selected === undefined) return yield* Effect.fail(new Error('Warmup selection missing'));
               warmup = yield* deps.warmup
                 .run(
-                  { binding: warmupBinding, controls: selected.controls, ...configuration.warmup },
+                  {
+                    binding: warmupBinding,
+                    controls: selected.controls,
+                    outputMode: configuration.outputMode,
+                    ...configuration.warmup,
+                  },
                   {
                     driver,
                     conversation: deps.conversation,
@@ -144,7 +149,11 @@ export function createReviewLayer(
                 !deps.mcp.readiness().requiredCapabilityFailure &&
                 !configuration.mcp.some((server) => server.required && !sessions.has(server.id))
                   ? undefined
-                  : 'Warmup or required tool capability failed';
+                  : warmup?.model.status === 'invalid'
+                    ? `Warmup model response rejected: ${warmup.model.failure ?? 'invalid-output'}.`
+                    : warmup?.model.status === 'failed'
+                      ? `Warmup model request failed: ${warmup.model.failure ?? 'execution-failed'}.`
+                      : 'Warmup or required tool capability failed';
               related = yield* Effect.tryPromise({
                 try: (signal) => staticHeadContext(bundle, signal),
                 catch: () => new Error('Static captured context unavailable'),
@@ -192,7 +201,12 @@ export function createReviewLayer(
               { outputDirectory, capture: captured, bundle },
               { secrets: configuration.selectedCredentials },
             );
-            return { status: document.status, outputDirectory, projection: artifacts.projection };
+            return {
+              status: document.status,
+              outputDirectory,
+              projection: artifacts.projection,
+              provenanceSha256: artifacts.provenanceSha256,
+            };
           }),
         ).pipe(
           Effect.timeoutOrElse({

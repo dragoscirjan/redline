@@ -1,40 +1,48 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`persists formatter output with finding evidence, fix guidance and quoted replacement bytes > saved Markdown review 1`] = `
-"# Local review
+"# Redline review
 
-Status: completed
-Verdict: blocked
-Base: <base>
-Head: <head>
-Reviewed files: 1
-Omitted files: 0
-Findings: 1
+> **COMPLETED** · Verdict: **blocked**
 
-## high: The retry drops the cancellation signal
+| Reviewed | Omitted | Excluded | Findings |
+| ---: | ---: | ---: | ---: |
+| 1 / 1 | 0 | 0 | 1 |
+
+**Base:** <base>
+
+**Head:** <head>
+
+## Findings
+
+### HIGH: The retry drops the cancellation signal
 
 run\\.ts:3-3 [RIGHT]
 
-Classification: defect. Verification: unverified.
+**Classification:** defect · **Verification:** unverified
+
+**Impact**
 
 The operation continues after cancellation\\.
 
+**Fix guidance**
+
 Forward the cancellation signal to the retry\\.
 
-### Evidence
+#### Evidence
 
 \`\`\`text
 return retry(request);
 \`\`\`
 
-### Proposed fix, not applied or test-verified
+#### Proposed fix, not applied or test-verified
 
 \`\`\`diff
 -return retry(request);
 +return retry(request, signal);
 \`\`\`
 
-### Fix prompt
+#### Fix prompt
 
 > Fix one code\\-review finding\\.
 >
@@ -57,53 +65,68 @@ return retry(request);
 > \\- Keep the existing style, imports, and formatting of the surrounding code\\.
 > \\- Add or adjust a test when the fix changes externally visible behavior\\.
 
-## File impact: run\\.ts
+## Files
 
-Model-reported impact: not-applicable
+| File | Result | Model-reported impact |
+| --- | --- | --- |
+| run\\.ts | findings | not\\-applicable |
 
-Synthetic fixture does not attest semantic analysis\\.
-
-
-
-Selected index query observed: false
-
+## Limitations
 
 - Static\\-head context is bounded lexical discovery, not an exhaustive dependency graph\\.
 - Changed\\-symbol coverage is not independently attested\\.
 - Candidate falsification and fix verification have not run\\.
+
+## Model-reported context
+
+<details>
+<summary>Show model-reported context for 1 file</summary>
+
+### run\\.ts
+
+**Result:** findings
+
+**Model-reported impact:** not\\-applicable
+
+**Selected index query observed:** false
+
+**Summary**
+
+Synthetic fixture does not attest semantic analysis\\.
+
+</details>
+
 "
 `;
 
 exports[`persists formatter output with finding evidence, fix guidance and quoted replacement bytes > terminal finding cards 1`] = `
-"Review completed.
-Coverage: 1/1 required files reviewed; 0 omitted; 0 excluded.
-Findings: 1
-Verdict: blocked
-
-Context
-run.ts: findings. Model-reported impact: not-applicable.
-Synthetic fixture does not attest semantic analysis.
-Selected index query observed: false.
+"REDLINE  COMPLETED
+────────────────────────────────────────────────────────────
+Reviewed  1 / 1   Omitted  0   Findings  1
+Verdict   Blocked
 
 Findings
-run.ts
-  HIGH defect, 3-3 [RIGHT], 95% model confidence
-  The retry drops the cancellation signal
-  Impact: The operation continues after cancellation.
-  Uncertainty: The caller is not present in the supplied context.
-  Validated evidence:
+  run.ts
+  HIGH  The retry drops the cancellation signal
+    3-3 [RIGHT] · defect · 95% model confidence
+    Impact: The operation continues after cancellation.
+    Uncertainty: The caller is not present in the supplied context.
+    Validated evidence
     return retry(request);
-  Verification: unverified. Independent verification has not run.
-  Fix: Forward the cancellation signal to the retry.
-  Regression test: Cancel a request before its retry begins.
-  Proposed fix, not applied or test-verified:
+    Verification: unverified. Independent verification has not run.
+    Fix: Forward the cancellation signal to the retry.
+    Regression test: Cancel a request before its retry begins.
+    Proposed fix, not applied or test-verified
     -return retry(request);
     +return retry(request, signal);
 
 Limitations
-Static-head context is bounded lexical discovery, not an exhaustive dependency graph.
-Changed-symbol coverage is not independently attested.
-Candidate falsification and fix verification have not run.
+  • Static-head context is bounded lexical discovery, not an exhaustive dependency
+    graph.
+  • Changed-symbol coverage is not independently attested.
+  • Candidate falsification and fix verification have not run.
+
+Full model context is in the Markdown report; use --verbose to show it here.
 "
 `;
 
@@ -189,18 +212,54 @@ Findings: 1
 `;
 
 exports[`renders completed terminal totals without colors or progress for redirected output > redirected terminal review 1`] = `
-"Review completed.
-Coverage: 1/1 required files reviewed; 0 omitted; 0 excluded.
-Findings: 0
-Verdict: mergeable
+"REDLINE  COMPLETED
+────────────────────────────────────────────────────────────
+Reviewed  1 / 1   Omitted  0   Findings  0
+Verdict   Mergeable
 
-Context
-run.ts: clean. Model-reported impact: not-applicable.
-Synthetic fixture does not attest semantic analysis.
-Selected index query observed: false.
 Limitations
-Static-head context is bounded lexical discovery, not an exhaustive dependency graph.
-Changed-symbol coverage is not independently attested.
-Candidate falsification and fix verification have not run.
+  • Static-head context is bounded lexical discovery, not an exhaustive dependency
+    graph.
+  • Changed-symbol coverage is not independently attested.
+  • Candidate falsification and fix verification have not run.
+
+Full model context is in the Markdown report; use --verbose to show it here.
+"
+`;
+
+exports[`shows every omitted path and limitation without making a zero-finding partial review look clean > compact incomplete review 1`] = `
+"REDLINE  INCOMPLETE
+────────────────────────────────────────────────────────────
+Reviewed  19 / 30   Omitted  11   Findings  0
+Verdict   Inconclusive
+
+Review did not complete. Zero findings is not a clean result.
+
+Omitted files
+  file-19.ts
+  file-20.ts
+  file-21.ts
+  file-22.ts
+  file-23.ts
+  file-24.ts
+  file-25.ts
+  file-26.ts
+  file-27.ts
+  file-28.ts
+  run.ts
+
+Limitations
+  • 11 required files did not complete.
+  • Static-head context is bounded lexical discovery, not an exhaustive dependency
+    graph.
+  • Changed-symbol coverage is not independently attested.
+  • Candidate falsification and fix verification have not run.
+
+Full model context is in the Markdown report; use --verbose to show it here.
+
+Reports
+  Markdown  <output>/reviews/review.md
+  JSON      <output>/reviews/review.json
+  Provenance SHA-256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 "
 `;

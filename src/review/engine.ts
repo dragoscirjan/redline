@@ -130,7 +130,11 @@ export class ReviewEngine {
           version: 1,
           messages: prompt.messages,
           tools: binding.capabilities.tools ? context.reviewTools : [],
-          output: { mode: 'portable-json', name: 'file_review', schema: DIRECT_REVIEW_GENERATION_SCHEMA },
+          output: {
+            mode: context.configuration.outputMode,
+            name: 'file_review',
+            schema: DIRECT_REVIEW_GENERATION_SCHEMA,
+          },
           ...selected.controls,
           limits: { ...selected.controls.limits, timeoutMs },
         },

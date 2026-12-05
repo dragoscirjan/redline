@@ -1,5 +1,5 @@
 import { realpath } from 'node:fs/promises';
-import { dirname, basename, isAbsolute, relative, sep } from 'node:path';
+import { dirname, basename, isAbsolute, join, relative, sep } from 'node:path';
 import { Effect } from 'effect';
 import type { McpServerConfiguration } from '../mcp/contracts.ts';
 import { configuration as parseMcpServer, credentialRedactionValues } from '../mcp/contracts.ts';
@@ -36,8 +36,14 @@ function fixedArtifactLiterals(): readonly string[] {
 }
 const ARTIFACT_LITERALS = fixedArtifactLiterals();
 
+export class MissingConfigurationFile extends Error {
+  constructor() {
+    super('Trusted review configuration file not found');
+  }
+}
+
 export interface ConfigurationInputs {
-  readonly path: string;
+  readonly path?: string;
   readonly repository: string;
   readonly environment: NodeJS.ProcessEnv;
 }
@@ -47,6 +53,7 @@ export interface ConfiguredBinding extends ModelBinding {
 export interface ReviewConfiguration {
   readonly version: 1;
   readonly profile: 'local';
+  readonly outputMode: 'portable-json' | 'json-object';
   readonly bindings: readonly ConfiguredBinding[];
   readonly roles: { readonly warmup: string; readonly review: string };
   readonly run: RunLimits;
@@ -83,7 +90,18 @@ export function credentialReference(value: unknown): ModelBinding['credential'] 
 export function parseConfiguration(value: unknown): ReviewConfiguration {
   try {
     const input = object(json(value, code), code);
-    keys(input, ['version', 'profile', 'bindings', 'roles', 'run', 'review', 'mcp', 'warmup'], code);
+    keys(input, ['version', 'profile', 'outputMode', 'bindings', 'roles', 'run', 'review', 'mcp', 'warmup'], code, [
+      'version',
+      'profile',
+      'bindings',
+      'roles',
+      'run',
+      'review',
+      'mcp',
+      'warmup',
+    ]);
+    const outputMode = input.outputMode === undefined ? 'portable-json' : input.outputMode;
+    if (outputMode !== 'portable-json' && outputMode !== 'json-object') throw new Error('Unsupported output mode');
     if (
       input.version !== 1 ||
       input.profile !== 'local' ||
@@ -149,6 +167,15 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
     const selectedRoles = { warmup: text(roles.warmup, code), review: text(roles.review, code) };
     if (Object.values(selectedRoles).some((id) => !bindings.some((binding) => binding.id === id)))
       throw new Error('Unknown role binding');
+    if (
+      outputMode === 'json-object' &&
+      bindings.some(
+        (binding) =>
+          Object.values(selectedRoles).includes(binding.id) &&
+          (binding.protocol !== 'openai-chat-completions' || binding.capabilities.jsonObject !== true),
+      )
+    )
+      throw new Error('Unsupported selected JSON-object binding');
     const run = object(input.run, code);
     keys(
       run,
@@ -191,12 +218,14 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
     const request = snapshotWarmupRequest({
       binding: { ...warmupBinding, credential: { kind: 'none' } },
       controls: warmupControls,
+      outputMode,
       components: warmup.components,
       indexing: warmup.indexing,
     });
     return {
       version: 1,
       profile: 'local',
+      outputMode,
       bindings,
       roles: selectedRoles,
       run: limits,
@@ -218,13 +247,22 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
 export function loadConfiguration(inputs: ConfigurationInputs): Effect.Effect<ReviewConfiguration, Error> {
   return Effect.tryPromise({
     try: async (signal) => {
-      if (!isAbsolute(inputs.path) || !isAbsolute(inputs.repository)) throw new Error('Invalid paths');
+      let selectedPath = inputs.path;
+      if (selectedPath === undefined) {
+        const home = process.platform === 'win32' ? inputs.environment.USERPROFILE : inputs.environment.HOME;
+        if (typeof home !== 'string' || !isAbsolute(home)) throw new Error('Invalid home directory');
+        selectedPath = join(home, '.config', 'redline', 'redline.json');
+      }
+      if (!isAbsolute(selectedPath) || !isAbsolute(inputs.repository)) throw new Error('Invalid paths');
       const repository = await repositoryRoot(inputs.repository, inputs.environment, signal);
       const within = (path: string): boolean => {
         const rel = relative(repository, path);
         return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
       };
-      const path = await realpath(inputs.path);
+      const path = await realpath(selectedPath).catch((error: unknown) => {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') throw new MissingConfigurationFile();
+        throw error;
+      });
       if (within(path)) throw new Error('Repository configuration denied');
       const raw = await readCapturedText(dirname(path), basename(path), 1048576, signal);
       const parsed = parseConfiguration(JSON.parse(raw));
@@ -255,7 +293,8 @@ export function loadConfiguration(inputs: ConfigurationInputs): Effect.Effect<Re
         throw new Error('Selected credentials are incompatible with artifact metadata');
       return { ...parsed, selectedCredentials: Object.freeze(selectedCredentials) };
     },
-    catch: () => new Error('Invalid trusted review configuration'),
+    catch: (error) =>
+      error instanceof MissingConfigurationFile ? error : new Error('Invalid trusted review configuration'),
   });
 }
 export function validateOfflineProfile(_configuration: ReviewConfiguration): Effect.Effect<OfflineReadiness, Error> {

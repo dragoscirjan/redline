@@ -118,10 +118,16 @@ export function parseModelBinding(value: unknown): ResolvedModelBinding {
       throw new ModelFailure(code);
   }
   const capabilities = object(input.capabilities, code);
-  keys(capabilities, ['tools', 'strictJson', 'temperature', 'reasoningEfforts', 'reasoningSummaries'], code);
+  keys(
+    capabilities,
+    ['tools', 'strictJson', 'jsonObject', 'temperature', 'reasoningEfforts', 'reasoningSummaries'],
+    code,
+    ['tools', 'strictJson', 'temperature', 'reasoningEfforts', 'reasoningSummaries'],
+  );
   if (
     typeof capabilities.tools !== 'boolean' ||
     typeof capabilities.strictJson !== 'boolean' ||
+    (capabilities.jsonObject !== undefined && typeof capabilities.jsonObject !== 'boolean') ||
     typeof capabilities.temperature !== 'boolean'
   )
     throw new ModelFailure(code);
@@ -140,6 +146,7 @@ export function parseModelBinding(value: unknown): ResolvedModelBinding {
     capabilities: {
       tools: capabilities.tools,
       strictJson: capabilities.strictJson,
+      ...(capabilities.jsonObject === undefined ? {} : { jsonObject: capabilities.jsonObject }),
       temperature: capabilities.temperature,
       reasoningEfforts: choices(capabilities.reasoningEfforts, [
         'none',
@@ -244,7 +251,7 @@ export function parseModelRequest(value: unknown): ModelRequest {
   } else {
     keys(output, ['mode', 'name', 'schema'], code);
     policy = {
-      mode: choice(output.mode, ['strict-json', 'portable-json'], code),
+      mode: choice(output.mode, ['strict-json', 'portable-json', 'json-object'], code),
       name: toolName(output.name, code),
       schema: jsonObject(output.schema, code),
     };

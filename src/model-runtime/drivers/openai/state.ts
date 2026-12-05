@@ -3,7 +3,7 @@ import type {
   ChatCompletionMessageParam,
 } from 'openai/resources/chat/completions';
 import type { ResponseInputItem, ResponseReasoningItem } from 'openai/resources/responses/responses';
-import { json, keys, object, text, toolName } from '../../contracts.ts';
+import { integer, json, jsonObject, keys, object, text, toolName } from '../../contracts.ts';
 import { ModelFailure, type ModelFailureCode } from '../../types.ts';
 
 function array(value: unknown, code: ModelFailureCode): unknown[] {
@@ -26,6 +26,32 @@ export function history(state: string): unknown[] {
     throw new ModelFailure('invalid-request');
   }
 }
+function chatReasoningDetails(value: unknown, code: ModelFailureCode) {
+  return array(json(value, code), code).map((value) => {
+    const detail = object(value, code);
+    const content =
+      detail.type === 'reasoning.text'
+        ? 'text'
+        : detail.type === 'reasoning.summary'
+          ? 'summary'
+          : detail.type === 'reasoning.encrypted'
+            ? 'data'
+            : undefined;
+    if (content === undefined) throw new ModelFailure(code);
+    keys(detail, ['type', content, 'id', 'format', 'index', ...(content === 'text' ? ['signature'] : [])], code, [
+      'type',
+      content,
+    ]);
+    body(detail[content], code);
+    if (detail.id != null) id(detail.id, code);
+    if (detail.format != null) text(detail.format, code, 128);
+    if (detail.index !== undefined) integer(detail.index, code, Number.MAX_SAFE_INTEGER, 0);
+    if (detail.signature != null) body(detail.signature, code);
+    // Opaque provider state is preserved in binding-local history, never treated as review evidence.
+    return jsonObject(detail, code);
+  });
+}
+
 export function chatMessage(value: unknown, code: ModelFailureCode): ChatCompletionMessageParam {
   const item = object(value, code);
   if (item.role === 'tool') {
@@ -39,7 +65,18 @@ export function chatMessage(value: unknown, code: ModelFailureCode): ChatComplet
   if (item.role !== 'assistant') throw new ModelFailure(code);
   keys(
     item,
-    ['role', 'content', 'tool_calls', 'reasoning_content', 'refusal', 'annotations', 'audio', 'function_call'],
+    [
+      'role',
+      'content',
+      'tool_calls',
+      'reasoning_content',
+      'reasoning',
+      'reasoning_details',
+      'refusal',
+      'annotations',
+      'audio',
+      'function_call',
+    ],
     code,
     ['role', 'content'],
   );
@@ -72,6 +109,13 @@ export function chatMessage(value: unknown, code: ModelFailureCode): ChatComplet
     content: item.content,
     ...(calls.length === 0 ? {} : { tool_calls: calls }),
     ...(item.reasoning_content == null ? {} : { reasoning_content: body(item.reasoning_content, code) }),
+    ...(item.reasoning === undefined ? {} : { reasoning: item.reasoning === null ? null : body(item.reasoning, code) }),
+    ...(item.reasoning_details === undefined
+      ? {}
+      : {
+          reasoning_details:
+            item.reasoning_details === null ? null : chatReasoningDetails(item.reasoning_details, code),
+        }),
   };
 }
 

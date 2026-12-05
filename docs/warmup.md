@@ -13,7 +13,7 @@ Warmup can make paid model requests and invoke configured MCP tools. Local tools
 The caller supplies:
 
 - An immutable `CapturedRevision` with `contextSnapshot` repository/base/head identity and an absolute source directory. Its existing review directory must be outside captured source and the original repository. Symlinked output directories are rejected.
-- One explicit resolved model binding, native driver and `ConversationRunner`. No ambient credentials, binding fallback or reasoning downgrade occurs.
+- One explicit resolved model binding, native driver and `ConversationRunner`. No ambient credentials, binding fallback or reasoning downgrade occurs. Optional `outputMode` selects `portable-json` or declared Chat `json-object` output; omission retains portable behavior for direct module callers. The local profile validates the selection for both warmup and review bindings before execution.
 - The caller's `RunBudget`, `ToolDispatcher`, MCP client and already-connected sessions. Keep that scope alive for downstream review work. Warmup neither creates connections nor closes caller-owned sessions.
 - Explicit conversation controls, including reasoning, token limits, request/response limits and tool timeouts.
 - `components`, with optional entries for `cgc`, `gitnexus`, `sequential-thinking` and `context-mode`. Each entry is a trusted probe operation or `null`. Omitted entries remain `not-configured` and produce warnings.
@@ -69,6 +69,10 @@ Warmup discovers connections referenced by configured operations and all require
 ## Read and display the report
 
 `warmup.json` has version `1`, kind `warmup-diagnostics`, prompt ID `redline-warmup/v1`, a run ID and immutable capture identity. It contains model claims/status and safe failure codes, component discovery, actual connection/tool names, observed outcomes/timing, selected indexing results, explicit unknowns and warnings. It does not contain raw invalid output, raw errors or tool-result bodies.
+
+For an invalid model response, `model.failure` now distinguishes `invalid-response`, a rejected provider envelope or native message shape, from `output-schema`, malformed JSON or content that fails the requested schema. The CLI reports `Warmup model response rejected: <code>.` A failed request instead reports `Warmup model request failed: <code>.` Neither is automatically a missing-MCP failure. Required tool/index failures remain separate and still block the gate. Older artifacts containing `invalid-output` cannot identify which of those response checks failed; do not infer a provider-specific cause from that code alone.
+
+Inspect the saved diagnostic before retrying. Preserve the failed run and use a new output directory. Changing a model, endpoint, reasoning control or budget is a separate operator decision; this diagnostic change does not retry, repair invalid JSON, turn reasoning off or claim a clean review.
 
 The core validates and redacts the report before persistence. It writes a private, bounded artifact atomically and refuses to replace an existing `warmup.json`. Use a new capture directory for another run. Persistence failure must not become a successful handoff.
 

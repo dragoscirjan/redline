@@ -347,6 +347,9 @@ it('retains authoritative JSON when a later Markdown destination cannot be writt
       findings: [],
     });
     expect(await readFile(markdown, 'utf8')).toBe('existing Markdown');
+    await expect(readFile(join(fixture.outputDirectory, 'reviews/provenance.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   } finally {
     linkBoundary.mockImplementation(originalLink).mockClear();
     await fixture.close();
@@ -445,6 +448,7 @@ it('retains a finding as redacted guidance when suggestion source contains a sel
     await Promise.all([
       cp(join(fixture.outputDirectory, 'source'), join(output, 'source'), { recursive: true }),
       cp(join(fixture.outputDirectory, 'bundle'), join(output, 'bundle'), { recursive: true }),
+      cp(join(fixture.outputDirectory, 'capture.json'), join(output, 'capture.json')),
     ]);
     const capture = {
       sourceDirectory: join(output, 'source'),
@@ -1175,7 +1179,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
         version: 5,
         outcome: 'clean',
       });
-      expect(await readFile(join(fixture.outputDirectory, 'reviews/review.md'), 'utf8')).toContain('completed');
+      expect(await readFile(join(fixture.outputDirectory, 'reviews/review.md'), 'utf8')).toContain('**COMPLETED**');
       expect(fixture.calls).toContain('echo');
       expect(
         fixture.modelRequests.map((request) =>

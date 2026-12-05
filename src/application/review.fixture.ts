@@ -17,6 +17,8 @@ export async function reviewFixture(
     onReview?: (root: string, repository: string) => Promise<void>;
     omitImpact?: boolean;
     reviewToolValue?: string;
+    chatFields?: Readonly<Record<string, unknown>>;
+    fenceWithoutJsonObject?: boolean;
     baseFiles?: Readonly<Record<string, string | Uint8Array>>;
   } = {},
 ) {
@@ -125,6 +127,11 @@ export async function reviewFixture(
         : undefined;
     if (tool) toolsUsed.add(fileId);
     const toolName = tool?.function?.name ?? tool?.name;
+    const answerText = JSON.stringify(review ? answer : claims);
+    const content =
+      options.fenceWithoutJsonObject && body.response_format?.type !== 'json_object'
+        ? '```json\n' + answerText + '\n```'
+        : answerText;
     const message = tool
       ? {
           role: 'assistant',
@@ -140,7 +147,7 @@ export async function reviewFixture(
             },
           ],
         }
-      : { role: 'assistant', content: JSON.stringify(review ? answer : claims) };
+      : { role: 'assistant', content };
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(
       JSON.stringify(
@@ -166,7 +173,13 @@ export async function reviewFixture(
               id: 'fixture',
               object: 'chat.completion',
               model: 'fixture-model',
-              choices: [{ index: 0, message, finish_reason: tool ? 'tool_calls' : 'stop' }],
+              choices: [
+                {
+                  index: 0,
+                  message: { ...message, ...options.chatFields },
+                  finish_reason: tool ? 'tool_calls' : 'stop',
+                },
+              ],
               usage: { prompt_tokens: 5, completion_tokens: 10, total_tokens: 15 },
             },
       ),

@@ -17,6 +17,7 @@ export interface ReviewRequest {
 /** Return run state and artifact location; callers own presentation and exit-code mapping. */
 export interface ReviewResult {
   readonly projection?: ValidatedReviewProjection;
+  readonly provenanceSha256?: string;
   readonly status: 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'deadline-exhausted';
   readonly outputDirectory?: string;
 }

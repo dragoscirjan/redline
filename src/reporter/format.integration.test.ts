@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { expect, it } from 'vitest';
 import { parseReviewDocument } from '../review/document.ts';
 import { finding } from '../review/report.fixture.ts';
@@ -33,6 +34,24 @@ it('renders a compact terminal summary without repeating per-file model prose', 
     expect(output).toContain('reviews/review.md');
     expect(output).toContain('reviews/review.json');
     expect(output).toContain('Provenance SHA-256: ' + 'a'.repeat(64));
+    expect(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).toBe(before);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('styles terminal badges, metrics and headings without changing report text or saved JSON', async () => {
+  const fixture = await presentationFixture();
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const before = await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8');
+    const options = { columns: 88, artifacts: { directory: fixture.outputDirectory } };
+    const plain = formatCliReview(fixture.result.projection, { ...options, isTTY: false, color: true });
+    const colored = formatCliReview(fixture.result.projection, { ...options, isTTY: true, color: true });
+    expect(colored).toContain('\u001b[42m');
+    expect(colored).toContain('\u001b[36m');
+    expect(stripVTControlCharacters(colored)).toBe(plain);
+    expect(formatCliReview(fixture.result.projection, { ...options, isTTY: true, color: false })).toBe(plain);
     expect(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).toBe(before);
   } finally {
     await fixture.close();
@@ -113,7 +132,9 @@ it('formats a bounded execution warning without hiding its security meaning', ()
   expect(warning.replace(/\s+/gu, ' ')).toContain('Redline does not run reviewed builds or scripts itself.');
   expect(warning.split('\n').every((line) => line.length < 40)).toBe(true);
   expect(warning).not.toContain('\u001b');
-  expect(formatLocalExecutionWarning({ isTTY: true, color: true })).toContain('\u001b[1;33m');
+  const colored = formatLocalExecutionWarning({ columns: 40, isTTY: true, color: true });
+  expect(colored).toContain('\u001b[43m');
+  expect(stripVTControlCharacters(colored)).toBe(warning);
 });
 
 it('keeps collapsed model context inert without changing its recorded claims', async () => {

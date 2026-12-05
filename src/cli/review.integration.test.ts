@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { writeFile, readFile, readdir, symlink, mkdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
+import { clearLine, cursorTo, moveCursor } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { execa } from 'execa';
@@ -101,56 +102,69 @@ it('streams plain --progress events on stderr without changing the report or rev
 });
 
 it.each([
-  [undefined, true],
-  ['dumb', true],
-  [undefined, false],
-] as const)('selects interactive CLI rendering with TERM=%s and progress=%s', async (term, progress) => {
-  const stdout: string[] = [],
-    stderr: string[] = [];
-  let duringReview = '';
-  const fixture = await reviewFixture(undefined, {
-    onReview: async () => {
-      vi.advanceTimersByTime(160);
-      duringReview = stderr.join('');
-    },
-  });
-  const request = await command(fixture);
-  const tty = Object.getOwnPropertyDescriptor(process.stderr, 'isTTY');
-  const columns = Object.getOwnPropertyDescriptor(process.stderr, 'columns');
-  try {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    Object.defineProperty(process.stderr, 'isTTY', { configurable: true, value: true });
-    Object.defineProperty(process.stderr, 'columns', { configurable: true, value: 80 });
-    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
-      stdout.push(String(chunk));
-      return true;
+  [undefined, true, false],
+  ['dumb', true, false],
+  [undefined, false, false],
+  [undefined, true, true],
+] as const)(
+  'selects interactive CLI rendering with TERM=%s, progress=%s and NO_COLOR=%s',
+  async (term, progress, noColor) => {
+    const stdout: string[] = [],
+      stderr: string[] = [];
+    let duringReview = '';
+    const fixture = await reviewFixture(undefined, {
+      onReview: async () => {
+        vi.advanceTimersByTime(160);
+        duringReview = stderr.join('');
+      },
     });
-    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
-      stderr.push(String(chunk));
-      return true;
-    });
-    const result = await main([...request.args.slice(1), ...(progress ? ['--progress'] : [])], {
-      ...fixture.environment,
-      ...(term === undefined ? {} : { TERM: term }),
-    });
-    expect(result).toBe(0);
-    expect(duringReview.includes('Reviewing files')).toBe(progress);
-    expect(duringReview).not.toContain('Review completed.');
-    expect(stdout.join('')).toContain('REDLINE  COMPLETED');
-    expect(stdout.join('')).not.toContain('Progress:');
-    expect(stderr.join('').includes(term === 'dumb' ? '- clean run.ts' : '• clean run.ts')).toBe(progress);
-    expect(stderr.join('').includes('\r')).toBe(progress && term !== 'dumb');
-    expect(vi.getTimerCount()).toBe(0);
-  } finally {
-    vi.restoreAllMocks();
-    vi.useRealTimers();
-    if (tty === undefined) Reflect.deleteProperty(process.stderr, 'isTTY');
-    else Object.defineProperty(process.stderr, 'isTTY', tty);
-    if (columns === undefined) Reflect.deleteProperty(process.stderr, 'columns');
-    else Object.defineProperty(process.stderr, 'columns', columns);
-    await fixture.close();
-  }
-});
+    const request = await command(fixture);
+    const descriptors = (['isTTY', 'columns', 'cursorTo', 'moveCursor', 'clearLine'] as const).map(
+      (key) => [key, Object.getOwnPropertyDescriptor(process.stderr, key)] as const,
+    );
+    try {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      Object.defineProperties(process.stderr, {
+        isTTY: { configurable: true, value: true },
+        columns: { configurable: true, value: 80 },
+        cursorTo: { configurable: true, value: (column: number) => cursorTo(process.stderr, column) },
+        moveCursor: { configurable: true, value: (x: number, y: number) => moveCursor(process.stderr, x, y) },
+        clearLine: { configurable: true, value: (direction: -1 | 0 | 1) => clearLine(process.stderr, direction) },
+      });
+      vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+        stdout.push(String(chunk));
+        return true;
+      });
+      vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+        stderr.push(String(chunk));
+        return true;
+      });
+      const result = await main([...request.args.slice(1), ...(progress ? ['--progress'] : [])], {
+        ...fixture.environment,
+        ...(term === undefined ? {} : { TERM: term }),
+        ...(noColor ? { NO_COLOR: '' } : {}),
+      });
+      expect(result).toBe(0);
+      expect(duringReview.includes('Reviewing files')).toBe(progress);
+      expect(duringReview).not.toContain('Review completed.');
+      expect(stdout.join('')).toContain('REDLINE  COMPLETED');
+      expect(stdout.join('')).not.toContain('Progress:');
+      expect(stderr.join('').includes(term === 'dumb' ? '- clean run.ts' : '• clean run.ts')).toBe(progress);
+      const escapes = stderr.join('').split('\u001b').slice(1);
+      expect(escapes.some((part) => /^\[[\d;]*[AGK]/u.test(part))).toBe(progress && term !== 'dumb');
+      expect(escapes.some((part) => /^\[[\d;]*m/u.test(part))).toBe(term !== 'dumb' && !noColor);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+      for (const [key, descriptor] of descriptors) {
+        if (descriptor === undefined) Reflect.deleteProperty(process.stderr, key);
+        else Object.defineProperty(process.stderr, key, descriptor);
+      }
+      await fixture.close();
+    }
+  },
+);
 
 it('uses an explicitly selected native JSON-object mode for warmup and every review turn', async () => {
   const fixture = await reviewFixture(undefined, { fenceWithoutJsonObject: true });

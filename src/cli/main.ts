@@ -141,10 +141,11 @@ export async function main(
             ? createCliProgress(
                 {
                   isTTY: process.stderr.isTTY === true && environment.TERM !== 'dumb',
+                  color,
                   get columns() {
                     return process.stderr.columns;
                   },
-                  write: (text) => process.stderr.write(text),
+                  stream: process.stderr,
                 },
                 configuration.selectedCredentials,
               )

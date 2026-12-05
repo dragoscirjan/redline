@@ -869,12 +869,14 @@ describe('package distribution', () => {
     configuration: string | null = join(fixture.root, 'configuration.json'),
     entry: 'redline.mjs' | 'redline-review.mjs' = 'redline.mjs',
     home?: string,
+    verbose = false,
   ) {
     return execa(
       process.execPath,
       [
         join(installed, 'node_modules/@dragoscirjan/redline/bin', entry),
         ...(entry === 'redline.mjs' ? ['review'] : []),
+        ...(verbose ? ['--verbose'] : []),
         '--repository',
         fixture.repository,
         '--base',
@@ -944,7 +946,7 @@ describe('package distribution', () => {
       const document = JSON.parse(readFileSync(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
       expect(result.exitCode).toBe(0);
       expect(result.stderr).toContain('UNSANDBOXED');
-      expect(result.stdout).toContain('completed');
+      expect(result.stdout).toContain('REDLINE  COMPLETED');
       expect(document).toMatchObject({
         version: 3,
         status: 'completed',
@@ -1013,11 +1015,11 @@ describe('package distribution', () => {
   });
 
   it.each([
-    ['node', 'redline.mjs'],
-    ['node', 'redline-review.mjs'],
-    ['bun', 'redline.mjs'],
-    ['bun', 'redline-review.mjs'],
-  ] as const)('uses the private default in installed %s %s', async (runtime, entry) => {
+    ['node', 'redline.mjs', false],
+    ['node', 'redline-review.mjs', true],
+    ['bun', 'redline.mjs', true],
+    ['bun', 'redline-review.mjs', false],
+  ] as const)('uses the private default in installed %s %s with verbose=%s', async (runtime, entry, verbose) => {
     const fixture = await reviewFixture(undefined, { fenceWithoutJsonObject: true });
     try {
       const directory = join(fixture.root, '.config/redline');
@@ -1033,9 +1035,12 @@ describe('package distribution', () => {
           })),
         }),
       );
-      const result = await reviewCommand(runtime, fixture, null, entry, fixture.root);
+      const result = await reviewCommand(runtime, fixture, null, entry, fixture.root, verbose);
       expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('Review completed.');
+      expect(result.stdout).toContain('REDLINE  COMPLETED');
+      expect(result.stdout).toContain('Reports');
+      expect(result.stdout.includes('Synthetic fixture does not attest semantic analysis.')).toBe(verbose);
+      expect(fixture.modelRequests).toHaveLength(3);
       expect(JSON.parse(readFileSync(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).status).toBe(
         'completed',
       );
@@ -1104,7 +1109,7 @@ describe('package distribution', () => {
           await writeFile(join(fixture.root, 'configuration.json'), JSON.stringify(fixture.configuration));
           const result = await reviewCommand(runtime, fixture);
           expect(result.exitCode).toBe(1);
-          expect(result.stdout).toContain('incomplete');
+          expect(result.stdout).toContain('REDLINE  INCOMPLETE');
           const reports = join(fixture.outputDirectory, 'reviews');
           expect(JSON.parse(readFileSync(join(reports, 'review.json'), 'utf8'))).toMatchObject({
             status: 'incomplete',
@@ -1150,7 +1155,7 @@ describe('package distribution', () => {
         await writeFile(join(fixture.root, 'configuration.json'), JSON.stringify(fixture.configuration));
         const result = await reviewCommand(runtime, fixture);
         expect(result.exitCode).toBe(1);
-        expect(result.stdout).not.toContain('Review completed.');
+        expect(result.stdout).not.toContain('REDLINE  COMPLETED');
         expect(fixture.git('status', '--porcelain')).toBe('');
       } finally {
         await fixture.close();

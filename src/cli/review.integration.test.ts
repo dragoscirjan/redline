@@ -39,12 +39,34 @@ it('runs the actual local command to validated artifacts with an unsandboxed war
     const result = await execa('bun', request.args, request.options);
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain('UNSANDBOXED');
-    expect(result.stdout).toContain('Review completed.');
-    expect(result.stdout).toContain('Coverage: 1/1 required files reviewed; 0 omitted; 0 excluded.');
-    expect(result.stdout).toContain('Findings: 0');
+    expect(result.stdout).toContain('REDLINE  COMPLETED');
+    expect(result.stdout).toContain('Reviewed  1 / 1   Omitted  0   Findings  0');
+    expect(result.stdout).toContain('Verdict   Mergeable');
     expect(result.stdout).not.toContain('\u001b');
     expect(result.stdout).not.toContain('\r');
     expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).version).toBe(3);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each([false, true])('renders compact reports with --verbose=%s without changing review calls', async (verbose) => {
+  const fixture = await reviewFixture();
+  try {
+    const request = await command(fixture);
+    const result = await execa('bun', [...request.args, ...(verbose ? ['--verbose'] : [])], request.options);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('REDLINE  COMPLETED');
+    expect(result.stdout).toContain('Reports');
+    expect(result.stdout).toContain('reviews/review.md');
+    expect(result.stdout).toContain('reviews/review.json');
+    expect(result.stdout.includes('Synthetic fixture does not attest semantic analysis.')).toBe(verbose);
+    expect(result.stdout.includes('Selected index query observed: false')).toBe(verbose);
+    expect(fixture.modelRequests).toHaveLength(3);
+    expect(JSON.stringify(fixture.modelRequests)).not.toContain('--verbose');
+    expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).status).toBe(
+      'completed',
+    );
   } finally {
     await fixture.close();
   }
@@ -67,7 +89,7 @@ it('uses an explicitly selected native JSON-object mode for warmup and every rev
     );
     const result = await execa('bun', request.args, request.options);
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('Review completed.');
+    expect(result.stdout).toContain('REDLINE  COMPLETED');
     expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'warmup.json'), 'utf8')).gate).toBe('ready');
     expect(fixture.modelRequests.length).toBeGreaterThan(1);
     expect(
@@ -162,7 +184,7 @@ it('preserves OpenRouter reasoning through warmup, review and native tool contin
     const request = await command(fixture);
     const result = await execa('bun', request.args, request.options);
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('Review completed.');
+    expect(result.stdout).toContain('REDLINE  COMPLETED');
     expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'warmup.json'), 'utf8'))).toMatchObject({
       gate: 'ready',
       model: { status: 'valid', failure: null },
@@ -240,7 +262,7 @@ it('uses the private redline.json default when --config is omitted', async () =>
       env: { ...request.options.env, HOME: fixture.root, USERPROFILE: fixture.root },
     });
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('Review completed.');
+    expect(result.stdout).toContain('REDLINE  COMPLETED');
     expect(fixture.modelRequests.length).toBeGreaterThan(0);
   } finally {
     await fixture.close();
@@ -383,7 +405,7 @@ it('returns exit 1 with incomplete artifacts rather than a clean result for inva
     const request = await command(fixture);
     const result = await execa('bun', request.args, request.options);
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain('incomplete');
+    expect(result.stdout).toContain('REDLINE  INCOMPLETE');
     expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'))).toMatchObject({
       coverage: { complete: false },
       verdict: { status: 'inconclusive' },

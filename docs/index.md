@@ -136,20 +136,24 @@ Capture preserves the source index and working tree. Concurrent changes during c
 
 ## Inspect the result
 
-The terminal prints the execution status, coverage, verdict, model-reported impact notes and validated findings. It prints no progress animation or color when redirected. `NO_COLOR` or `TERM=dumb` disables terminal color. Wrapping preserves grapheme clusters and measures terminal cells. A glyph wider than the available line becomes `?` in terminal output; saved artifacts keep the full text.
+The default terminal view is compact. It shows a status header, coverage/omission/finding totals, verdict, validated findings, every omitted path, all recorded limitations and a `Reports` footer. Incomplete results remain explicit; zero findings does not mean a clean review.
+
+Add `--verbose` when starting a review to include full per-file model-impact notes and selected-query observations in the terminal. The flag changes presentation only, not model calls, review settings, findings, omissions or exit-code mapping. Invoking `review` still performs a new review and can incur charges. Do not start another paid review merely to expand old notes; open its saved Markdown or JSON instead.
+
+TTY output uses restrained status colors and section headings. Redirected output contains no color or progress animation. `NO_COLOR` or `TERM=dumb` disables color. Wrapping preserves grapheme clusters, measures terminal cells and maintains indentation for wrapped paths and notes. A glyph wider than the available line becomes `?` in terminal output; saved artifacts keep the full text.
 
 The deterministic clean loopback fixture produces this summary:
 
 ```text
-Review completed.
-Coverage: 1/1 required files reviewed; 0 omitted; 0 excluded.
-Findings: 0
-Verdict: mergeable
+REDLINE  COMPLETED
+────────────────────────────────────────────────────────────
+Reviewed  1 / 1   Omitted  0   Findings  0
+Verdict   Mergeable
 ```
 
 `completed` describes execution, not permission to merge. A completed review with a source-validated defect can have a `blocked` verdict. Incomplete reviews report omitted files and limitations instead of claiming a clean result.
 
-Open `<output>/reviews/review.md` for the saved Markdown report. It includes evidence, proposed diffs when available, and quoted fix prompts. Proposed changes are not applied or independently test-verified. `<output>/reviews/review.json` remains the authoritative machine-readable result. Core validates schema, identity, coverage and finding evidence, then redacts selected credentials before issuing the immutable presentation projection. Formatters cannot accept raw model output or a parsed JSON object.
+Open `<output>/reviews/review.md` for the saved Markdown report. It starts with an outcome/coverage summary, findings and a file-status table. Recorded limitations remain visible. Expand the model-reported context section for the full per-file notes and query observations. The per-file Markdown reports keep their own findings and model context. Evidence, proposed diffs when available, and quoted fix prompts remain included. Proposed changes are not applied or independently test-verified. `<output>/reviews/review.json` remains the authoritative machine-readable result. Core validates schema, identity, coverage and finding evidence, then redacts selected credentials before issuing the immutable presentation projection. Formatters cannot accept raw model output or a parsed JSON object.
 
 | Path                                 | Contents                                                                                 |
 | ------------------------------------ | ---------------------------------------------------------------------------------------- |
@@ -161,7 +165,7 @@ Open `<output>/reviews/review.md` for the saved Markdown report. It includes evi
 | `reviews/review.json` and `.md`      | Version-3 aggregate review, coverage, verdict and synthesis.                             |
 | `reviews/provenance.json`            | Version-1 inventory of authoritative capture, bundle, source and aggregate review bytes. |
 
-After report writing succeeds, the CLI prints `Provenance SHA-256: <digest>`. The writer hashes regular capture files, including binary source, under byte/file limits and writes the manifest last. Retain the printed digest outside the artifact through a trusted channel. Its presence does not authorize publication, and calculating a new digest from untrusted input does not establish provenance. Replay/publication commands remain unavailable. The [approved replay/publication contract](./replay-publication-contract.md) separates the implemented manifest foundation from that remaining work.
+After report writing succeeds, the `Reports` footer shows the Markdown and authoritative JSON paths plus `Provenance SHA-256: <digest>`. The full digest remains visible, with wrapping when a narrow terminal cannot fit it. The writer hashes regular capture files, including binary source, under byte/file limits and writes the manifest last. Retain the printed digest outside the artifact through a trusted channel. Its presence does not authorize publication, and calculating a new digest from untrusted input does not establish provenance. Replay/publication commands remain unavailable. The [approved replay/publication contract](./replay-publication-contract.md) separates the implemented manifest foundation from that remaining work.
 
 Findings require both endpoints on changed diff lines and byte-identical start-line evidence. Supporting evidence must resolve from captured base/head source. Graph references require action-produced provenance; this local integration supplies no indexed graph facts, so graph-only provenance cannot become a validated finding. Configured MCP tools can still help the model discover source candidates. Static-head fallback supplies bounded literal-import candidates, not an exhaustive dependency graph or proof that missing callers/tests do not exist.
 

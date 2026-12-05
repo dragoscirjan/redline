@@ -1179,7 +1179,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
         version: 5,
         outcome: 'clean',
       });
-      expect(await readFile(join(fixture.outputDirectory, 'reviews/review.md'), 'utf8')).toContain('completed');
+      expect(await readFile(join(fixture.outputDirectory, 'reviews/review.md'), 'utf8')).toContain('**COMPLETED**');
       expect(fixture.calls).toContain('echo');
       expect(
         fixture.modelRequests.map((request) =>

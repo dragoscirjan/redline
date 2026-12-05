@@ -10,53 +10,114 @@ type PresentationFinding = ReviewPresentation['findings'][number];
 
 function impactMarkdown(record: PresentationRecord): string {
   const impact = record.impactAnalysis;
-  if (impact === undefined) return 'Impact report: unavailable\n';
-  return `Model-reported impact: ${impact.status}\n\n${markdownText(impact.summary)}\n\n${markdownText(impact.limitation)}\n\nSelected index query observed: ${impact.indexQueryObserved}\n`;
+  if (impact === undefined) return 'No model-reported impact details were supplied.';
+  const lines = [
+    `**Model-reported impact:** ${markdownText(impact.status)}`,
+    '',
+    `**Selected index query observed:** ${impact.indexQueryObserved}`,
+    '',
+    '**Summary**',
+    '',
+    markdownText(impact.summary),
+  ];
+  if (impact.limitation !== '') lines.push('', '**Model-reported limitation**', '', markdownText(impact.limitation));
+  return lines.join('\n');
 }
+
 function findingMarkdown(finding: PresentationFinding): string {
   const lines = [
-    `## ${finding.severity}: ${markdownText(finding.title)}`,
+    `### ${finding.severity.toUpperCase()}: ${markdownText(finding.title)}`,
     '',
     `${markdownText(finding.triggerPath)}:${finding.startLine}-${finding.endLine} [${finding.side}]`,
     '',
-    `Classification: ${finding.classification}. Verification: ${finding.verification.status}.`,
+    `**Classification:** ${finding.classification} · **Verification:** ${finding.verification.status}`,
+    '',
+    '**Impact**',
     '',
     markdownText(finding.impact),
     '',
+    '**Fix guidance**',
+    '',
     markdownText(finding.fix),
     '',
-    '### Evidence',
+    '#### Evidence',
     '',
     codeBlock(finding.evidence),
     '',
   ];
   if (finding.suggestion !== undefined)
-    lines.push('### Proposed fix, not applied or test-verified', '', codeBlock(finding.suggestion, 'diff'), '');
-  lines.push('### Fix prompt', '', quotedText(finding.fixPrompt), '');
+    lines.push('#### Proposed fix, not applied or test-verified', '', codeBlock(finding.suggestion, 'diff'), '');
+  lines.push('#### Fix prompt', '', quotedText(finding.fixPrompt), '');
   return lines.join('\n');
 }
 
-/** Render only. Core services retain source validation, credential redaction and filesystem ownership. */
+/** Render only. Core retains source validation, credential redaction and filesystem ownership. */
 export function formatFileReview(projection: ValidatedReviewProjection): string {
   const report = readReviewProjection(projection);
   const lines = [
-    '# Local review',
+    '# Redline review',
     '',
-    `Status: ${report.status}`,
-    `Verdict: ${report.verdict.status}`,
-    `Base: ${markdownText(report.identity.base)}`,
-    `Head: ${markdownText(report.identity.head)}`,
-    `Reviewed files: ${report.coverage.reviewedFiles}`,
-    `Omitted files: ${report.coverage.omittedFiles}`,
-    `Findings: ${report.findings.length}`,
+    `> **${report.status.toUpperCase()}** · Verdict: **${report.verdict.status}**`,
+    ...(report.status === 'completed'
+      ? []
+      : [
+          '>',
+          report.findings.length === 0
+            ? '> Review did not complete. Zero findings is not a clean result.'
+            : '> Results are partial.',
+        ]),
     '',
-    ...report.findings.map(findingMarkdown),
+    '| Reviewed | Omitted | Excluded | Findings |',
+    '| ---: | ---: | ---: | ---: |',
+    `| ${report.coverage.reviewedFiles} / ${report.records.length} | ${report.coverage.omittedFiles} | ${report.coverage.excludedFiles.length} | ${report.findings.length} |`,
+    '',
+    `**Base:** ${markdownText(report.identity.base)}`,
+    '',
+    `**Head:** ${markdownText(report.identity.head)}`,
+    '',
+    '## Findings',
+    '',
+    ...(report.findings.length === 0
+      ? ['No validated findings were reported.', '']
+      : report.findings.map(findingMarkdown)),
+    '## Files',
+    '',
+    '| File | Result | Model-reported impact |',
+    '| --- | --- | --- |',
   ];
   for (const record of report.records)
-    lines.push('## File impact: ' + markdownText(record.path), '', impactMarkdown(record), '');
-  for (const excluded of report.coverage.excludedFiles)
-    lines.push(`Excluded: ${markdownText(excluded.path)}. ${markdownText(excluded.reason)}`);
-  for (const limitation of report.limitations) lines.push('- ' + markdownText(limitation.message));
+    lines.push(
+      `| ${markdownText(record.path)} | ${record.outcome === 'omitted' ? '**omitted**' : record.outcome} | ${markdownText(record.impactAnalysis?.status ?? 'unavailable')} |`,
+    );
+  if (report.coverage.excludedFiles.length > 0) {
+    lines.push('', '## Excluded files', '');
+    for (const excluded of report.coverage.excludedFiles)
+      lines.push(`- ${markdownText(excluded.path)}: ${markdownText(excluded.reason)}`);
+  }
+  if (report.limitations.length > 0) {
+    lines.push('', '## Limitations', '');
+    for (const limitation of report.limitations) lines.push('- ' + markdownText(limitation.message));
+  }
+  if (report.records.length > 0) {
+    lines.push(
+      '',
+      '## Model-reported context',
+      '',
+      '<details>',
+      `<summary>Show model-reported context for ${report.records.length} ${report.records.length === 1 ? 'file' : 'files'}</summary>`,
+      '',
+    );
+    for (const record of report.records)
+      lines.push(
+        `### ${markdownText(record.path)}`,
+        '',
+        `**Result:** ${record.outcome}`,
+        '',
+        impactMarkdown(record),
+        '',
+      );
+    lines.push('</details>', '');
+  }
   return boundedOutput(lines.join('\n') + '\n');
 }
 
@@ -64,14 +125,18 @@ export function formatFileRecord(projection: ValidatedReviewProjection, fileId: 
   const report = readReviewProjection(projection);
   const record = report.records.find((record) => record.fileId === fileId);
   if (record === undefined) throw new Error('Unknown presentation file');
+  const findings = report.findings.filter((finding) => finding.triggerFileId === fileId);
   const lines = [
     '# ' + markdownText(record.path),
     '',
-    `Outcome: ${record.outcome}`,
+    `> **${record.outcome.toUpperCase()}**`,
+    '',
+    '## Findings',
+    '',
+    ...(findings.length === 0 ? ['No validated findings were reported.', ''] : findings.map(findingMarkdown)),
+    '## Model-reported context',
     '',
     impactMarkdown(record),
-    '',
-    ...report.findings.filter((finding) => finding.triggerFileId === fileId).map(findingMarkdown),
   ];
   return boundedOutput(lines.join('\n') + '\n');
 }

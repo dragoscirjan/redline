@@ -6,7 +6,7 @@ This revision is unreleased. Production review/release automation remains parked
 
 ## Run your first local review
 
-Follow the [local review guide](docs/index.md) to prepare explicit private configuration, select model credentials and capture a committed or working-tree change. The guide explains source disclosure, unsandboxed MCP tools, artifact locations, exit codes and limitations.
+Follow the [local review guide](docs/index.md) to prepare private `~/.config/redline/redline.json` configuration, select model credentials and capture a committed or working-tree change. Use `--config <absolute-path>` to select a different trusted file. The guide explains source disclosure, unsandboxed MCP tools, artifact locations, exit codes and limitations.
 
 For tarball installation and tested Linux amd64 container checks, use the [CLI/Docker candidate guide](docs/cli-docker-candidate.md). This is an unreleased candidate, not an update to the published package.
 

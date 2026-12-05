@@ -4,7 +4,9 @@ This record defines the owner-approved local-review contract for [#262](https://
 
 ## Select trusted configuration
 
-The command requires `--config <absolute-path>` outside the canonical reviewed repository. It does not discover configuration, map legacy flags, or use ambient SDK credentials. Strict version-1 JSON requires these groups:
+The owner-approved update in [#292](https://github.com/dragoscirjan/redline/issues/292) replaces the original explicit-only path selection. Without `--config`, the command reads `~/.config/redline/redline.json`, using `HOME` on Unix or `USERPROFILE` on Windows. An explicit `--config <absolute-path>` wins and never falls back to the default on failure. Reject an absent, empty or non-absolute home when selecting the default. Do not use the executing agent's ambient home instead of the supplied application environment.
+
+Both paths remain subject to canonical repository exclusion, strict schema validation and explicit credential-reference selection. Redline does not search the current directory, repository, parents or `XDG_CONFIG_HOME`, create configuration, map legacy flags, or use ambient SDK credentials. A missing selected file returns exit `2` with a safe fixed-message hint, without model/MCP work or raw filesystem errors. Strict version-1 JSON requires these groups:
 
 | Group      | Contract                                                                      |
 | ---------- | ----------------------------------------------------------------------------- |
@@ -23,11 +25,11 @@ Before execution, warn that bare local execution is unsandboxed and configured M
 
 ## Invoke the command
 
-The repository, base, configuration, and output arguments are required. The output must be a new absolute directory outside the reviewed repository, with an existing parent.
+The repository, base and output arguments are required. Configuration is optional only as a command argument; a valid trusted file must exist at the selected default or explicit path. The output must be a new absolute directory outside the reviewed repository, with an existing parent.
 
 ```text
 redline review --repository <absolute-path> --base <revision>
-  --config <absolute-path> --output <absolute-path>
+  [--config <absolute-path>] --output <absolute-path>
   --head <revision> --comparison <direct|merge-base>
 ```
 

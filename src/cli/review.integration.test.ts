@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { writeFile, readFile, readdir, symlink } from 'node:fs/promises';
+import { writeFile, readFile, readdir, symlink, mkdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -10,10 +10,10 @@ import { finding } from '../review/report.fixture.ts';
 
 async function command(
   fixture: Awaited<ReturnType<typeof reviewFixture>>,
-  configuration = join(fixture.root, 'configuration.json'),
+  configuration: string | null = join(fixture.root, 'configuration.json'),
   worktree?: 'staged' | 'unstaged' | 'all',
 ) {
-  await writeFile(configuration, JSON.stringify(fixture.configuration));
+  if (configuration !== null) await writeFile(configuration, JSON.stringify(fixture.configuration));
   const binary = fileURLToPath(new URL('../../bin/redline.mjs', import.meta.url));
   return {
     args: [
@@ -24,8 +24,7 @@ async function command(
       '--base',
       worktree === undefined ? fixture.base : fixture.head,
       ...(worktree === undefined ? ['--head', fixture.head, '--comparison', 'direct'] : ['--worktree', worktree]),
-      '--config',
-      configuration,
+      ...(configuration === null ? [] : ['--config', configuration]),
       '--output',
       fixture.outputDirectory,
     ],
@@ -46,6 +45,48 @@ it('runs the actual local command to validated artifacts with an unsandboxed war
     expect(result.stdout).not.toContain('\u001b');
     expect(result.stdout).not.toContain('\r');
     expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).version).toBe(3);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('uses the private redline.json default when --config is omitted', async () => {
+  const fixture = await reviewFixture();
+  try {
+    const directory = join(fixture.root, '.config/redline');
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'redline.json'), JSON.stringify(fixture.configuration));
+    const request = await command(fixture, null);
+    const result = await execa('bun', request.args, {
+      ...request.options,
+      env: { ...request.options.env, HOME: fixture.root, USERPROFILE: fixture.root },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('Review completed.');
+    expect(fixture.modelRequests.length).toBeGreaterThan(0);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('explains a missing default without searching the repository or creating configuration', async () => {
+  const fixture = await reviewFixture();
+  try {
+    await writeFile(join(fixture.repository, 'redline.json'), JSON.stringify(fixture.configuration));
+    const request = await command(fixture, null);
+    const result = await execa('bun', request.args, {
+      ...request.options,
+      env: { ...request.options.env, HOME: fixture.root, USERPROFILE: fixture.root },
+    });
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain('configuration file not found');
+    expect(result.stderr).toContain('~/.config/redline/redline.json');
+    expect(result.stdout).toBe('');
+    expect(fixture.modelRequests).toEqual([]);
+    await expect(readFile(join(fixture.root, '.config/redline/redline.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    await expect(readdir(fixture.outputDirectory)).rejects.toMatchObject({ code: 'ENOENT' });
   } finally {
     await fixture.close();
   }

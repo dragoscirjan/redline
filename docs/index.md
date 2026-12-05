@@ -27,7 +27,7 @@ Choose configuration and output paths outside the canonical reviewed repository.
 mkdir -p -m 700 "$HOME/.config/redline" "$HOME/.local/state/redline/reviews"
 ```
 
-Create `$HOME/.config/redline/review.json` with the following content. Replace `YOUR_MODEL_ID` with your selected Chat Completions model. This example declares tool support and high reasoning effort. Confirm that your model supports those controls, or change the capability declaration and controls to match your selected profile. The declaration is not a live-provider compatibility claim.
+Create `$HOME/.config/redline/redline.json` with the following content. Replace `YOUR_MODEL_ID` with your selected Chat Completions model. This example declares tool support and high reasoning effort. Confirm that your model supports those controls, or change the capability declaration and controls to match your selected profile. The declaration is not a live-provider compatibility claim.
 
 ```json
 {
@@ -83,7 +83,9 @@ Create `$HOME/.config/redline/review.json` with the following content. Replace `
 }
 ```
 
-All groups are required. Unknown settings fail. Configuration discovery, legacy flag migration and ambient SDK credential lookup are disabled. Binding IDs explicitly select the warmup and review roles. Credentials remain isolated per selected binding and MCP connection. Reasoning controls are never forced off.
+All groups are required. Unknown settings fail. Without `--config`, local reviews load `~/.config/redline/redline.json`. The home comes from `HOME` on Unix or `USERPROFILE` on Windows. An explicit `--config <absolute-path>` overrides that default, with no fallback if the selected file fails. Redline does not search the current directory, reviewed repository, parent directories or `XDG_CONFIG_HOME`. Both default and explicit configuration must remain outside the canonical reviewed repository.
+
+A missing selected file exits `2` with a configuration-file hint before any model/MCP work. Redline does not create the file or rename an existing `openrouter.json` or `review.json`. Choose and save the complete private configuration yourself. Legacy flag migration and ambient SDK credential lookup remain disabled. Binding IDs explicitly select the warmup and review roles. Credentials remain isolated per selected binding and MCP connection. Reasoning controls are never forced off.
 
 In Bash, read the selected credential without putting it into command history or command arguments:
 
@@ -105,9 +107,10 @@ This command sends source to the configured model and can incur charges:
 node bin/redline.mjs review \
   --repository /absolute/path/to/repository \
   --base HEAD~1 --head HEAD --comparison direct \
-  --config "$HOME/.config/redline/review.json" \
   --output "$HOME/.local/state/redline/reviews/first-review"
 ```
+
+The command uses the default private `redline.json`. To select another trusted file, add `--config /absolute/path/to/config.json`.
 
 Use `--comparison merge-base` to compare against the resolved merge base. Redline does not fetch missing history. Use `REDLINE_ENV=bun bun bin/redline.mjs review` with the same arguments for Bun. `redline-review` accepts the same arguments without the `review` subcommand.
 

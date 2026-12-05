@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path';
 import { Command, CommanderError } from 'commander';
 import { Effect } from 'effect';
 import { createLocalReviewLayer } from '../application/composition.ts';
-import { loadConfiguration } from '../application/configuration.ts';
+import { loadConfiguration, MissingConfigurationFile } from '../application/configuration.ts';
 import { ReviewApplication, type ReviewRequest } from '../application/review.ts';
 import { applicationStatus } from '../application/status.ts';
 import { ToolAllowance } from '../mcp/contracts.ts';
@@ -24,7 +24,7 @@ async function packageVersion(): Promise<string> {
 interface Options {
   repository: string;
   base: string;
-  config: string;
+  config?: string;
   output: string;
   head?: string;
   comparison?: string;
@@ -32,8 +32,7 @@ interface Options {
   untracked?: boolean;
 }
 function reviewRequest(options: Options): ReviewRequest {
-  if (![options.repository, options.config, options.output].every(isAbsolute))
-    throw new Error('Invalid absolute paths');
+  if (![options.repository, options.output].every(isAbsolute)) throw new Error('Invalid absolute paths');
   if (options.worktree !== undefined) {
     const mode = ['staged', 'unstaged', 'all'].find((mode) => mode === options.worktree);
     if (
@@ -94,7 +93,10 @@ export async function main(
       .description('Review immutable Git changes using explicit trusted local configuration')
       .requiredOption('--repository <absolute-path>', 'Repository to capture')
       .requiredOption('--base <revision>', 'Base revision')
-      .requiredOption('--config <absolute-path>', 'Trusted configuration outside the reviewed repository')
+      .option(
+        '--config <absolute-path>',
+        'Trusted configuration outside the reviewed repository; defaults to ~/.config/redline/redline.json',
+      )
       .requiredOption('--output <absolute-path>', 'New output directory outside the reviewed repository')
       .option('--head <revision>', 'Committed head revision')
       .option('--comparison <direct|merge-base>', 'Committed comparison mode')
@@ -106,11 +108,17 @@ export async function main(
         try {
           request = reviewRequest(options);
           configuration = await Effect.runPromise(
-            loadConfiguration({ path: options.config, repository: options.repository, environment }),
+            loadConfiguration({
+              ...(options.config === undefined ? {} : { path: options.config }),
+              repository: options.repository,
+              environment,
+            }),
           );
-        } catch {
+        } catch (error) {
           process.stderr.write(
-            'redline: invalid review arguments or trusted configuration; run redline review --help\n',
+            error instanceof MissingConfigurationFile
+              ? 'redline: configuration file not found; create ~/.config/redline/redline.json or pass --config <absolute-path>\n'
+              : 'redline: invalid review arguments or trusted configuration; run redline review --help\n',
           );
           exitCode = 2;
           return;

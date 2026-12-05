@@ -74,6 +74,111 @@ describe('trusted local configuration', () => {
     }
   });
 
+  it.each([false, true])('selects private redline.json with explicit override=%s', async (explicit) => {
+    const root = await mkdtemp(join(tmpdir(), 'redline-config-default-'));
+    try {
+      const repository = join(root, 'repository');
+      const settings = join(root, '.config/redline');
+      await Promise.all([mkdir(repository), mkdir(settings, { recursive: true })]);
+      execaSync('git', ['init', '--quiet', '--template=', repository]);
+      const configuration = localConfiguration();
+      const override = join(root, 'selected.json');
+      await writeFile(
+        join(settings, 'redline.json'),
+        explicit ? 'invalid default JSON' : JSON.stringify(configuration),
+      );
+      await writeFile(override, JSON.stringify(configuration));
+      const loaded = await Effect.runPromise(
+        loadConfiguration({
+          ...(explicit ? { path: override } : {}),
+          repository,
+          environment: {
+            PATH: process.env.PATH,
+            HOME: root,
+            USERPROFILE: root,
+            SELECTED_MODEL_KEY: 'synthetic-selected-token',
+          },
+        }),
+      );
+      expect(loaded.selectedCredentials).toEqual({ SELECTED_MODEL_KEY: 'synthetic-selected-token' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('does not fall back to valid defaults after an explicit configuration is missing', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'redline-config-no-fallback-'));
+    try {
+      const repository = join(root, 'repository');
+      const settings = join(root, '.config/redline');
+      await Promise.all([mkdir(repository), mkdir(settings, { recursive: true })]);
+      execaSync('git', ['init', '--quiet', '--template=', repository]);
+      await writeFile(join(settings, 'redline.json'), JSON.stringify(localConfiguration()));
+      await expect(
+        Effect.runPromise(
+          loadConfiguration({
+            path: join(root, 'missing.json'),
+            repository,
+            environment: { PATH: process.env.PATH, HOME: root, USERPROFILE: root },
+          }),
+        ),
+      ).rejects.toThrow('configuration file not found');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([false, true])('rejects a repository-owned default with symlink=%s', async (alias) => {
+    const root = await mkdtemp(join(tmpdir(), 'redline-config-untrusted-default-'));
+    try {
+      const repository = join(root, 'repository');
+      const settings = join(repository, '.config/redline');
+      await mkdir(settings, { recursive: true });
+      execaSync('git', ['init', '--quiet', '--template=', repository]);
+      const actual = join(settings, 'redline.json');
+      await writeFile(actual, JSON.stringify(localConfiguration()));
+      if (alias) {
+        await mkdir(join(root, '.config/redline'), { recursive: true });
+        await symlink(actual, join(root, '.config/redline/redline.json'));
+      }
+      await expect(
+        Effect.runPromise(
+          loadConfiguration({
+            repository,
+            environment: {
+              PATH: process.env.PATH,
+              HOME: alias ? root : repository,
+              USERPROFILE: alias ? root : repository,
+            },
+          }),
+        ),
+      ).rejects.toThrow('Invalid trusted review configuration');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['', 'relative-home'])('rejects an unusable home without selecting XDG configuration: %s', async (home) => {
+    const root = await mkdtemp(join(tmpdir(), 'redline-config-no-xdg-'));
+    try {
+      const repository = join(root, 'repository');
+      const settings = join(root, 'redline');
+      await Promise.all([mkdir(repository), mkdir(settings)]);
+      execaSync('git', ['init', '--quiet', '--template=', repository]);
+      await writeFile(join(settings, 'redline.json'), JSON.stringify(localConfiguration()));
+      await expect(
+        Effect.runPromise(
+          loadConfiguration({
+            repository,
+            environment: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: root },
+          }),
+        ),
+      ).rejects.toThrow('Invalid trusted review configuration');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it.each(['directory', 'file'] as const)('loads external configuration through a symlinked %s', async (kind) => {
     const root = await mkdtemp(join(tmpdir(), 'redline-config-alias-'));
     try {

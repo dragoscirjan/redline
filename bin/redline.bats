@@ -19,7 +19,7 @@ setup() {
   [[ "$output" == *'"publication":"not-implemented"'* ]]
 }
 
-@test "review requires explicit trusted configuration and target arguments" {
+@test "review requires explicit target arguments even with a configuration default" {
   run env REDLINE_ENV=bun bun "$PROJECT_ROOT/bin/redline.mjs" review
   [ "$status" -eq 2 ]
   [[ "$output" == *"invalid command or option"* ]]

@@ -35,7 +35,7 @@ Both commands report `phase: "local-review"`, `review: "local-git"`, `docker: "l
 
 ## Configure and run the installed CLI
 
-Follow [private configuration and credential selection](./index.md#create-private-configuration). Keep the JSON outside the canonical reviewed repository. Select the model, endpoint, capabilities and reasoning explicitly. All version-1 groups remain required; unknown settings and repository-owned configuration fail before model disclosure. The installed command does not discover ambient SDK credentials.
+Follow [private configuration and credential selection](./index.md#create-private-configuration). Save the complete JSON as `~/.config/redline/redline.json`, outside the canonical reviewed repository. The CLI uses that file by default. An explicit `--config <absolute-path>` overrides it without fallback; missing files are not created automatically. Select the model, endpoint, capabilities and reasoning explicitly. All version-1 groups remain required; unknown settings and repository-owned configuration fail before model disclosure. The installed command does not discover ambient SDK credentials.
 
 Before the next command, approve sending captured source to the selected model and any configured MCPs. Real model calls can incur charges. Bare local execution is unsandboxed, and configured tools can access files, commands and networks. Installation is not disclosure approval.
 
@@ -45,11 +45,10 @@ Use the same absolute repository, configuration and new output paths described i
 "$candidate/node_modules/.bin/redline" review \
   --repository /absolute/path/to/repository \
   --base HEAD~1 --head HEAD --comparison direct \
-  --config "$HOME/.config/redline/review.json" \
   --output "$HOME/.local/state/redline/reviews/installed-first-review"
 ```
 
-The output parent must exist. `redline-review` accepts the same arguments without the `review` subcommand. Use `REDLINE_ENV=bun` before either executable to select Bun. Both paths preserve the same reasoning, credential selection, immutable capture, bounds and artifact checks.
+The output parent must exist. This example uses the default private `redline.json`. Containers with configuration mounted elsewhere must still pass the matching in-container `--config` path. `redline-review` accepts the same arguments without the `review` subcommand. Use `REDLINE_ENV=bun` before either executable to select Bun. Both paths preserve the same reasoning, credential selection, immutable capture, bounds and artifact checks.
 
 Read `reviews/review.json` and `reviews/review.md` under the output directory. Exit `0` means execution completed, not that the verdict is mergeable. A validated defect can produce a blocked verdict and exit `0`. Missing required coverage, invalid evidence, exhausted budgets and output failures exit `1`; invalid arguments/configuration exit `2`; cancellation exits `130`. See [artifact and recovery details](./index.md#inspect-the-result).
 

@@ -866,8 +866,9 @@ describe('package distribution', () => {
   function reviewCommand(
     runtime: 'node' | 'bun',
     fixture: Awaited<ReturnType<typeof reviewFixture>>,
-    configuration = join(fixture.root, 'configuration.json'),
+    configuration: string | null = join(fixture.root, 'configuration.json'),
     entry: 'redline.mjs' | 'redline-review.mjs' = 'redline.mjs',
+    home?: string,
   ) {
     return execa(
       process.execPath,
@@ -882,14 +883,19 @@ describe('package distribution', () => {
         fixture.head,
         '--comparison',
         'direct',
-        '--config',
-        configuration,
+        ...(configuration === null ? [] : ['--config', configuration]),
         '--output',
         fixture.outputDirectory,
       ],
       {
         cwd: installed,
-        env: { ...env, ...fixture.environment, REDLINE_ENV: runtime, OPENAI_API_KEY: 'unselected-ambient-key' },
+        env: {
+          ...env,
+          ...fixture.environment,
+          ...(home === undefined ? {} : { HOME: home, USERPROFILE: home }),
+          REDLINE_ENV: runtime,
+          OPENAI_API_KEY: 'unselected-ambient-key',
+        },
         extendEnv: false,
         reject: false,
         timeout: 10000,
@@ -985,7 +991,43 @@ describe('package distribution', () => {
     }
   });
 
+  it.each([
+    ['node', 'redline.mjs'],
+    ['node', 'redline-review.mjs'],
+    ['bun', 'redline.mjs'],
+    ['bun', 'redline-review.mjs'],
+  ] as const)('uses the private default in installed %s %s', async (runtime, entry) => {
+    const fixture = await reviewFixture();
+    try {
+      const directory = join(fixture.root, '.config/redline');
+      await mkdir(directory, { recursive: true });
+      await writeFile(join(directory, 'redline.json'), JSON.stringify(fixture.configuration));
+      const result = await reviewCommand(runtime, fixture, null, entry, fixture.root);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('Review completed.');
+      expect(JSON.parse(readFileSync(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).status).toBe(
+        'completed',
+      );
+    } finally {
+      await fixture.close();
+    }
+  });
+
   describe.each(['node', 'bun'] as const)('installed %s review failures', (runtime) => {
+    it('explains a missing default before any model calls', async () => {
+      const fixture = await reviewFixture();
+      try {
+        const result = await reviewCommand(runtime, fixture, null, 'redline.mjs', fixture.root);
+        expect(result.exitCode).toBe(2);
+        expect(result.stderr).toContain('configuration file not found');
+        expect(result.stderr).toContain('~/.config/redline/redline.json');
+        expect(fixture.modelRequests).toEqual([]);
+        expect(existsSync(join(fixture.root, '.config/redline/redline.json'))).toBe(false);
+      } finally {
+        await fixture.close();
+      }
+    });
+
     it('rejects repository-owned configuration before model disclosure', async () => {
       const fixture = await reviewFixture();
       try {

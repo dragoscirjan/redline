@@ -21,6 +21,184 @@ const schema = {
 };
 
 it.each(['chat', 'responses'] as const)(
+  'retains %s schema rules and paths without model-controlled keys or values',
+  async (api) => {
+    let answer = '{"rows":[{"ok":"private value"}]}';
+    const server = await wire(api, (_input, response) =>
+      response.end(JSON.stringify(api === 'chat' ? chatReply(answer) : responsesReply(answer))),
+    );
+    const binding = fixtureBinding(server.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses');
+    const driver = new OpenAiDriver();
+    const request = {
+      ...fixtureRequest(),
+      output: {
+        mode: 'portable-json' as const,
+        name: 'answer',
+        schema: {
+          type: 'object',
+          properties: {
+            rows: { type: 'array', items: schema },
+            labels: { type: 'object', additionalProperties: { type: 'boolean' } },
+          },
+          additionalProperties: false,
+        },
+      },
+    };
+    for (const [content, rejection] of [
+      [
+        answer,
+        {
+          subcode: 'json-schema',
+          path: '/rows/0/ok',
+          schemaPath: '#/properties/rows/items/properties/ok/type',
+          keyword: 'type',
+        },
+      ],
+      [
+        '{"rows":[{}]}',
+        {
+          subcode: 'json-schema',
+          path: '/rows/0',
+          schemaPath: '#/properties/rows/items/required',
+          keyword: 'required',
+        },
+      ],
+      [
+        '{"rows":[{"ok":true,"private-key":"private value"}]}',
+        {
+          subcode: 'json-schema',
+          path: '/rows/0',
+          schemaPath: '#/properties/rows/items/additionalProperties',
+          keyword: 'additionalProperties',
+        },
+      ],
+      [
+        '{"labels":{"private-key":"private value"}}',
+        {
+          subcode: 'json-schema',
+          path: '/labels/*',
+          schemaPath: '#/properties/labels/additionalProperties/type',
+          keyword: 'type',
+        },
+      ],
+      ['```json\n{}\n```', { subcode: 'json-syntax' }],
+    ] as const) {
+      answer = content;
+      const error = await Effect.runPromise(Effect.flip(driver.generate(binding, request)));
+      expect(error).toMatchObject({ code: 'output-schema', rejection, usage: { outputTokens: expect.any(Number) } });
+      expect(JSON.stringify(error)).not.toContain('private-key');
+      expect(JSON.stringify(error)).not.toContain('private value');
+    }
+  },
+);
+
+it.each(['chat', 'responses'] as const)(
+  'locates invalid %s decoded tool arguments in the native response',
+  async (api) => {
+    const server = await wire(api, (_input, response) =>
+      response.end(
+        JSON.stringify(
+          api === 'chat'
+            ? {
+                ...chatReply(),
+                choices: [
+                  {
+                    finish_reason: 'tool_calls',
+                    message: {
+                      role: 'assistant',
+                      content: null,
+                      tool_calls: [
+                        {
+                          type: 'function',
+                          id: 'call',
+                          function: { name: 'lookup', arguments: '{"ok":"private value"}' },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }
+            : {
+                ...responsesReply(),
+                output: [
+                  { type: 'function_call', call_id: 'call', name: 'lookup', arguments: '{"ok":"private value"}' },
+                ],
+              },
+        ),
+      ),
+    );
+    const error = await Effect.runPromise(
+      Effect.flip(
+        new OpenAiDriver().generate(
+          fixtureBinding(server.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses'),
+          { ...fixtureRequest(), tools: [{ name: 'lookup', description: '', parameters: schema }] },
+        ),
+      ),
+    );
+    expect(error).toMatchObject({
+      code: 'output-schema',
+      rejection: {
+        subcode: 'json-schema',
+        keyword: 'type',
+        schemaPath: '#/properties/ok/type',
+        path: api === 'chat' ? '/choices/0/message/tool_calls/0/function/arguments/ok' : '/output/0/arguments/ok',
+      },
+    });
+    expect(JSON.stringify(error)).not.toContain('private value');
+  },
+);
+
+it.each([
+  ['flag/~', { subcode: 'json-schema', path: '/flag~1~0', schemaPath: '#/properties/flag~1~0/type', keyword: 'type' }],
+  ['x'.repeat(600), { subcode: 'json-schema', keyword: 'type' }],
+  ['private\nfield', { subcode: 'json-schema', schemaPath: '#/properties/private%0Afield/type', keyword: 'type' }],
+] as const)(
+  'bounds and escapes schema locations %# without truncating them into misleading paths',
+  async (key, rejection) => {
+    const server = await wire('chat', (_request, response) =>
+      response.end(JSON.stringify(chatReply(JSON.stringify({ [key]: 'private value' })))),
+    );
+    const error = await Effect.runPromise(
+      Effect.flip(
+        new OpenAiDriver().generate(fixtureBinding(server.baseURL), {
+          ...fixtureRequest(),
+          output: {
+            mode: 'portable-json',
+            name: 'answer',
+            schema: { type: 'object', properties: { [key]: { type: 'boolean' } } },
+          },
+        }),
+      ),
+    );
+    expect(error).toMatchObject({ code: 'output-schema' });
+    expect(error).toHaveProperty('rejection', rejection);
+    expect(JSON.stringify(error)).not.toContain('private value');
+  },
+);
+
+it('keeps array offsets under nullable schemas while masking arbitrary map keys', async () => {
+  const server = await wire('chat', (_request, response) =>
+    response.end(JSON.stringify(chatReply('{"rows":[{"ok":3}]}'))),
+  );
+  const error = await Effect.runPromise(
+    Effect.flip(
+      new OpenAiDriver().generate(fixtureBinding(server.baseURL), {
+        ...fixtureRequest(),
+        output: {
+          mode: 'portable-json',
+          name: 'answer',
+          schema: { type: 'object', properties: { rows: { type: ['array', 'null'], items: schema } } },
+        },
+      }),
+    ),
+  );
+  expect(error).toMatchObject({
+    code: 'output-schema',
+    rejection: { path: '/rows/0/ok', schemaPath: '#/properties/rows/items/properties/ok/type', keyword: 'type' },
+  });
+});
+
+it.each(['chat', 'responses'] as const)(
   'validates %s object const and enum members by JSON value rather than prototype',
   async (api) => {
     for (const constraint of [{ const: { ok: true } }, { enum: [{ ok: true }] }]) {

@@ -62,6 +62,51 @@ it('explains attempt stages, unknown usage and configured timeouts in CLI and Ma
   }
 });
 
+it.each([
+  [{ omitImpact: true }, { subcode: 'json-schema', path: '', schemaPath: '#/required', keyword: 'required' }],
+  [
+    {
+      reviewResponse: {
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: { role: 'assistant', content: null, 'private-provider-field': 'private value' },
+          },
+        ],
+      },
+    },
+    { subcode: 'native-unexpected-field', path: '/choices/0/message' },
+  ],
+] as const)('persists and projects credential-safe rejection details %#', async (options, rejection) => {
+  const fixture = await presentationFixture(undefined, options);
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const text = await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8');
+    const report = parseReviewDocument(JSON.parse(text));
+    expect(report.records[0]!.attempts).toHaveLength(2);
+    for (const attempt of report.records[0]!.attempts) expect(attempt.failure).toMatchObject({ rejection });
+    const outputs = [
+      text,
+      await readFile(join(fixture.outputDirectory, 'reviews/000001.json'), 'utf8'),
+      formatCliReview(fixture.result.projection, { verbose: true, columns: 200 }),
+      formatFileReview(fixture.result.projection),
+      formatFileRecord(fixture.result.projection, '000001'),
+    ];
+    expect(outputs[2]).toContain(`Rejection ${rejection.subcode}`);
+    expect(outputs[2]).toContain(`path ${rejection.path || '<root>'}`);
+    const schemaDiagnostic = 'schemaPath' in rejection ? `schema ${rejection.schemaPath}` : rejection.subcode;
+    expect(outputs[2]).toContain(schemaDiagnostic);
+    expect(outputs[3]).toContain(rejection.subcode.replaceAll('-', '\\-'));
+    for (const output of outputs) {
+      expect(output).not.toContain('private-provider-field');
+      expect(output).not.toContain('private value');
+      expect(output).not.toContain('synthetic-selected-token');
+    }
+  } finally {
+    await fixture.close();
+  }
+});
+
 it('rejects inconsistent capture omission counts and completed reviews with missing required source', async () => {
   const fixture = await presentationFixture();
   try {

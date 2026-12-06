@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { Chalk } from 'chalk';
 import stringWidth from 'string-width';
 import { readReviewProjection, type ValidatedReviewProjection } from '../../review/validated-report.ts';
-import { boundedOutput, terminalText } from '../text.ts';
+import { boundedOutput, rejectionText, terminalText } from '../text.ts';
 
 export interface CliReviewOptions {
   readonly isTTY?: boolean;
@@ -238,6 +238,7 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
           `Attempt ${attempt.number}: ${attempt.failure === undefined ? attempt.outcome : `${attempt.failure.stage}/${attempt.failure.code}${attempt.failure.httpStatus === undefined ? '' : ` HTTP ${attempt.failure.httpStatus}`}`}`,
           4,
         );
+        if (attempt.failure?.rejection !== undefined) line(rejectionText(attempt.failure.rejection), 4, 'muted');
         line(
           `Timeout ${attempt.timeoutMs ?? 'unavailable'} ms; elapsed ${attempt.elapsedMs === null ? 'unavailable' : Math.round(attempt.elapsedMs)} ms; output tokens ${attempt.usage?.outputTokens ?? 'unavailable'}; finish ${attempt.nativeFinish ?? 'unavailable'}.`,
           4,

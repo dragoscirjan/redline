@@ -1,5 +1,6 @@
 import { BudgetFailure } from '../application/budget.ts';
 import { McpFailure } from '../mcp/contracts.ts';
+import { safeModelRejection } from '../model-runtime/rejection.ts';
 import { ConversationFailure, ModelFailure } from '../model-runtime/types.ts';
 import type { ReviewAttempt, ReviewAttemptDiagnostic } from './types.ts';
 
@@ -28,7 +29,9 @@ export function attemptDiagnostic(error: unknown, modelResponded = false): Revie
       (error.code === 'provider' &&
         error.status !== undefined &&
         ([408, 409, 429].includes(error.status) || (error.status >= 500 && error.status <= 599)));
+    const rejection = safeModelRejection(error.rejection);
     return {
+      ...(rejection === undefined ? {} : { rejection }),
       stage: 'model',
       code: `model-${error.code}`,
       retryable,

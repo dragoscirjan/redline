@@ -5,11 +5,15 @@ import {
   type ModelFailureCode,
   type ModelMessage,
   type ModelRequest,
+  type ModelRejection,
   type ModelTool,
   type OutputPolicy,
   type ResolvedModelBinding,
 } from './types.ts';
 
+function contractFailure(code: ModelFailureCode, subcode: ModelRejection['subcode']): ModelFailure {
+  return new ModelFailure(code, undefined, code === 'invalid-response' ? { rejection: { subcode } } : undefined);
+}
 export function object(value: unknown, code: ModelFailureCode): Record<string, unknown> {
   if (
     value === null ||
@@ -17,12 +21,12 @@ export function object(value: unknown, code: ModelFailureCode): Record<string, u
     Array.isArray(value) ||
     ![Object.prototype, null].includes(Object.getPrototypeOf(value))
   )
-    throw new ModelFailure(code);
+    throw contractFailure(code, 'native-type');
   if (
     Reflect.ownKeys(value).some((key) => typeof key !== 'string') ||
     Object.values(Object.getOwnPropertyDescriptors(value)).some((descriptor) => !('value' in descriptor))
   )
-    throw new ModelFailure(code);
+    throw contractFailure(code, 'native-shape');
   return value as Record<string, unknown>; // The plain-object/data-property checks establish a string-keyed record.
 }
 export function keys(
@@ -31,13 +35,14 @@ export function keys(
   code: ModelFailureCode,
   required = allowed,
 ): void {
-  if (Object.keys(value).some((key) => !allowed.includes(key)) || required.some((key) => !Object.hasOwn(value, key)))
-    throw new ModelFailure(code);
+  if (Object.keys(value).some((key) => !allowed.includes(key))) throw contractFailure(code, 'native-unexpected-field');
+  if (required.some((key) => !Object.hasOwn(value, key))) throw contractFailure(code, 'native-missing-field');
 }
 export function text(value: unknown, code: ModelFailureCode, max = 1024): string {
+  if (typeof value !== 'string') throw contractFailure(code, 'native-type');
+  if (value.length > max) throw contractFailure(code, 'native-limit');
   // eslint-disable-next-line no-control-regex -- Reject C0/DEL in single-line metadata and selected credentials.
-  if (typeof value !== 'string' || value.length > max || /[\u0000-\u001f\u007f]/u.test(value))
-    throw new ModelFailure(code);
+  if (/[\u0000-\u001f\u007f]/u.test(value)) throw contractFailure(code, 'native-value');
   return value;
 }
 function choice<T extends string>(value: unknown, allowed: readonly T[], code: ModelFailureCode): T {
@@ -195,8 +200,8 @@ export function jsonObject(value: unknown, code: ModelFailureCode): JsonObject {
   return clean as JsonObject; // json() validates every value; object() excludes null and arrays.
 }
 export function integer(value: unknown, code: ModelFailureCode, maximum: number, minimum = 1): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum || value > maximum)
-    throw new ModelFailure(code);
+  if (typeof value !== 'number') throw contractFailure(code, 'native-type');
+  if (!Number.isSafeInteger(value) || value < minimum || value > maximum) throw contractFailure(code, 'native-value');
   return value;
 }
 function content(value: unknown): string {
@@ -206,7 +211,7 @@ function content(value: unknown): string {
 }
 export function toolName(value: unknown, code: ModelFailureCode): string {
   const result = text(value, code, 64);
-  if (!/^[a-zA-Z0-9_-]+$/u.test(result)) throw new ModelFailure(code);
+  if (!/^[a-zA-Z0-9_-]+$/u.test(result)) throw contractFailure(code, 'native-value');
   return result;
 }
 export function parseModelRequest(value: unknown): ModelRequest {

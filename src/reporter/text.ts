@@ -1,4 +1,14 @@
 import { stripVTControlCharacters } from 'node:util';
+import type { ModelRejection } from '../model-runtime/types.ts';
+
+export function rejectionText(rejection: ModelRejection): string {
+  return [
+    `Rejection ${rejection.subcode}`,
+    ...(rejection.path === undefined ? [] : [`path ${rejection.path || '<root>'}`]),
+    ...(rejection.schemaPath === undefined ? [] : [`schema ${rejection.schemaPath}`]),
+    ...(rejection.keyword === undefined ? [] : [`rule ${rejection.keyword}`]),
+  ].join('; ');
+}
 
 /** Adapted from the existing terminal reporter. Never interpret reviewed text as terminal commands. */
 export function terminalText(value: string): string {

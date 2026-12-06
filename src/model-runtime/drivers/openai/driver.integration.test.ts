@@ -101,6 +101,132 @@ it.each([
   ).rejects.toMatchObject({ code: 'invalid-response' });
 });
 
+it('retains the native rejection rule and safe message path without echoing unknown field names', async () => {
+  const server = await wire('chat', (_request, response) => {
+    const reply = chatReply();
+    response.end(
+      JSON.stringify({
+        ...reply,
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: { ...reply.choices[0]!.message, 'private-provider-field': 'private value' },
+          },
+        ],
+      }),
+    );
+  });
+  const error = await Effect.runPromise(
+    Effect.flip(new OpenAiDriver().generate(fixtureBinding(server.baseURL), fixtureRequest())),
+  );
+  expect(error).toMatchObject({
+    code: 'invalid-response',
+    nativeFinish: 'tool_calls',
+    rejection: { subcode: 'native-unexpected-field', path: '/choices/0/message' },
+    usage: { outputTokens: 7 },
+  });
+  expect(JSON.stringify(error)).not.toContain('private-provider-field');
+  expect(JSON.stringify(error)).not.toContain('private value');
+});
+
+it.each([
+  [{ role: 'assistant' }, 'native-missing-field', '/choices/0/message'],
+  [{ role: 'assistant', content: 3 }, 'native-type', '/choices/0/message/content'],
+  [{ role: 'assistant', content: null, tool_calls: null }, 'native-type', '/choices/0/message/tool_calls'],
+  [
+    { role: 'assistant', content: '', reasoning_details: [{ type: 'private-kind', text: 'private value' }] },
+    'native-value',
+    '/choices/0/message/reasoning_details/0/type',
+  ],
+  [
+    { role: 'assistant', content: '', reasoning_details: [{ type: 'reasoning.text', text: false }] },
+    'native-type',
+    '/choices/0/message/reasoning_details/0/text',
+  ],
+  [
+    {
+      role: 'assistant',
+      content: '',
+      tool_calls: [{ id: 'call', type: 'function', function: { name: 'not-offered', arguments: '{}' } }],
+    },
+    'native-tool-name',
+    '/choices/0/message/tool_calls/0/function/name',
+  ],
+  [{ role: 'assistant', content: '' }, 'native-finish', '/choices/0/finish_reason'],
+])('distinguishes native Chat rejection %# without retaining response data', async (message, subcode, path) => {
+  const server = await wire('chat', (_request, response) =>
+    response.end(
+      JSON.stringify({
+        ...chatReply(),
+        choices: [{ message, finish_reason: 'tool_calls' }],
+      }),
+    ),
+  );
+  const error = await Effect.runPromise(
+    Effect.flip(new OpenAiDriver().generate(fixtureBinding(server.baseURL), fixtureRequest())),
+  );
+  expect(error).toMatchObject({ code: 'invalid-response', nativeFinish: 'tool_calls', rejection: { subcode, path } });
+  expect(JSON.stringify(error)).not.toContain('private-kind');
+  expect(JSON.stringify(error)).not.toContain('private value');
+});
+
+it.each([
+  [{ object: 'private-kind' }, 'native-envelope', ''],
+  [{ status: 'private-status' }, 'native-finish', '/status'],
+  [{ output: [{ type: 'private-kind' }] }, 'native-value', '/output/0/type'],
+  [
+    {
+      output: [
+        {
+          type: 'message',
+          id: 'message',
+          role: 'assistant',
+          status: 'completed',
+          content: [{ type: 'private-kind', text: 'private value', annotations: [] }],
+        },
+      ],
+    },
+    'native-value',
+    '/output/0/content/0/type',
+  ],
+  [{ id: '' }, 'native-value', '/id'],
+] as const)('locates native Responses rejection %#', async (fields, subcode, path) => {
+  const server = await wire('responses', (_request, response) =>
+    response.end(JSON.stringify({ ...responsesReply(), ...fields })),
+  );
+  const error = await Effect.runPromise(
+    Effect.flip(new OpenAiDriver().generate(fixtureBinding(server.baseURL, 'openai-responses'), fixtureRequest())),
+  );
+  expect(error).toMatchObject({ code: 'invalid-response', rejection: { subcode, path } });
+  expect(JSON.stringify(error)).not.toContain('private-kind');
+  expect(JSON.stringify(error)).not.toContain('private value');
+});
+
+it.each(['chat', 'responses'] as const)('keeps the known %s finish reason when usage validation fails', async (api) => {
+  const server = await wire(api, (_request, response) =>
+    response.end(
+      JSON.stringify({
+        ...(api === 'chat' ? chatReply() : responsesReply()),
+        usage: api === 'chat' ? { completion_tokens: -1 } : { output_tokens: -1 },
+      }),
+    ),
+  );
+  const error = await Effect.runPromise(
+    Effect.flip(
+      new OpenAiDriver().generate(
+        fixtureBinding(server.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses'),
+        fixtureRequest(),
+      ),
+    ),
+  );
+  expect(error).toMatchObject({
+    code: 'invalid-response',
+    nativeFinish: api === 'chat' ? 'stop' : 'completed',
+    usage: undefined,
+    rejection: { subcode: 'native-value', path: api === 'chat' ? '/usage/completion_tokens' : '/usage/output_tokens' },
+  });
+});
+
 it('uses the distinct native Responses endpoint without implicit server-side storage', async () => {
   const server = await wire('responses');
   const result = await Effect.runPromise(

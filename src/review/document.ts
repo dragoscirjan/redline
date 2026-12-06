@@ -1,4 +1,5 @@
 import { compileSchema, jsonBytes } from '../mcp/schema.ts';
+import { MODEL_REJECTION_SUBCODES } from '../model-runtime/types.ts';
 import { IMPACT_ANALYSIS_SCHEMA, PUBLISHED_FINDING_SCHEMA, SOURCE_EVIDENCE_SCHEMA } from './generation-schema.ts';
 import { FILE_REVIEW_DOCUMENT_VERSION, parseFileReviewDocument } from './report.ts';
 import type { ReviewDocument } from './types.ts';
@@ -66,6 +67,15 @@ const record = object(
           failure: object(
             {
               httpStatus: { type: 'integer', minimum: 100, maximum: 599 },
+              rejection: object(
+                {
+                  subcode: { enum: [...MODEL_REJECTION_SUBCODES] },
+                  path: text(512),
+                  schemaPath: text(512),
+                  keyword: text(32),
+                },
+                ['path', 'schemaPath', 'keyword'],
+              ),
               stage: {
                 enum: [
                   'budget',
@@ -85,7 +95,7 @@ const record = object(
               code: text(128),
               retryable: boolean,
             },
-            ['httpStatus'],
+            ['httpStatus', 'rejection'],
           ),
         },
         ['error', 'failure'],

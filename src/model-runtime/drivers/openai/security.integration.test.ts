@@ -25,6 +25,48 @@ async function failure(binding: ResolvedModelBinding, request: ModelRequest) {
   return error;
 }
 
+it.each([
+  ['text/plain', '{}', 65536, 'transport-content-type'],
+  ['application/json', 'not JSON', 65536, 'transport-json'],
+  ['application/json', JSON.stringify(chatReply()), 32, 'transport-response-bytes'],
+] as const)('distinguishes safe transport rejection %#', async (contentType, body, maxResponseBytes, subcode) => {
+  const server = await wire('chat', (_request, response) => {
+    response.setHeader('content-type', contentType);
+    response.end(body);
+  });
+  const request = fixtureRequest();
+  const error = await failure(fixtureBinding(server.baseURL), {
+    ...request,
+    limits: { ...request.limits, maxResponseBytes },
+  });
+  expect(error).toMatchObject({ code: 'invalid-response', rejection: { subcode } });
+  expect(error).not.toHaveProperty('cause');
+});
+
+it('omits diagnostic metadata that happens to contain the selected credential', async () => {
+  const server = await wire('chat', (_request, response) =>
+    response.end(
+      JSON.stringify({
+        ...chatReply(),
+        choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 3 } }],
+      }),
+    ),
+  );
+  const error = await failure(
+    { ...fixtureBinding(server.baseURL), credential: { kind: 'api-key', value: 'native-type' } },
+    fixtureRequest(),
+  );
+  expect(error).toMatchObject({ code: 'invalid-response', rejection: undefined });
+  expect(`${error}${error.stack}${JSON.stringify(error)}`).not.toContain('native-type');
+});
+
+it('keeps invalid binding errors safe before a credential has been resolved', async () => {
+  const invalid = fixtureBinding();
+  Reflect.deleteProperty(invalid, 'credential');
+  const error = await failure(invalid, fixtureRequest());
+  expect(error).toMatchObject({ code: 'invalid-binding', rejection: undefined });
+});
+
 it.each(['reasoning', 'text', 'encrypted', 'signature'] as const)(
   'guards selected credentials inside OpenRouter reasoning %s',
   async (kind) => {

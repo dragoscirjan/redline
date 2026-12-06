@@ -14,6 +14,7 @@ import {
   toolName,
 } from '../contracts.ts';
 import { compileModelSchema, parseModelJson } from '../output.ts';
+import { atResponsePath, rejectNative, safeModelRejection } from '../rejection.ts';
 import {
   ModelFailure,
   type ModelCapabilities,
@@ -37,14 +38,19 @@ function count(value: unknown): number | null {
 }
 function usage(value: unknown, responses = false): ModelResponse['usage'] {
   const input = value === undefined || value === null ? {} : object(value, 'invalid-response');
-  const prompt = input[responses ? 'input_tokens_details' : 'prompt_tokens_details'] ?? {};
-  const completion = input[responses ? 'output_tokens_details' : 'completion_tokens_details'] ?? {};
+  const field = <T>(name: string, operation: () => T) => atResponsePath(`/usage/${name}`, operation);
+  const inputName = responses ? 'input_tokens' : 'prompt_tokens';
+  const outputName = responses ? 'output_tokens' : 'completion_tokens';
+  const promptName = responses ? 'input_tokens_details' : 'prompt_tokens_details';
+  const completionName = responses ? 'output_tokens_details' : 'completion_tokens_details';
+  const prompt = field(promptName, () => object(input[promptName] ?? {}, 'invalid-response'));
+  const completion = field(completionName, () => object(input[completionName] ?? {}, 'invalid-response'));
   return {
-    inputTokens: count(input[responses ? 'input_tokens' : 'prompt_tokens']),
-    outputTokens: count(input[responses ? 'output_tokens' : 'completion_tokens']),
-    totalTokens: count(input.total_tokens),
-    cachedInputTokens: count(object(prompt, 'invalid-response').cached_tokens),
-    reasoningTokens: count(object(completion, 'invalid-response').reasoning_tokens),
+    inputTokens: field(inputName, () => count(input[inputName])),
+    outputTokens: field(outputName, () => count(input[outputName])),
+    totalTokens: field('total_tokens', () => count(input.total_tokens)),
+    cachedInputTokens: field(`${promptName}/cached_tokens`, () => count(prompt.cached_tokens)),
+    reasoningTokens: field(`${completionName}/reasoning_tokens`, () => count(completion.reasoning_tokens)),
   };
 }
 function continuation(
@@ -53,10 +59,10 @@ function continuation(
   request: ModelRequest,
   calls: ModelResponse['toolCalls'],
 ): ModelContinuation {
-  if (!Array.isArray(native) || native.length > 256) throw new ModelFailure('invalid-response');
+  if (!Array.isArray(native) || native.length > 256) rejectNative('native-continuation');
   const state = JSON.stringify(json(native, 'invalid-response'));
   if (Buffer.byteLength(state) > Math.min(1_048_576, request.limits.maxRequestBytes))
-    throw new ModelFailure('invalid-response');
+    rejectNative('native-continuation');
   const value: ModelContinuation = { version: 1, binding: bindingKey(binding), state };
   const messages: ModelRequest['messages'] =
     calls.length === 0
@@ -66,7 +72,7 @@ function continuation(
   try {
     parseModelRequest({ ...request, messages, continuation: value });
   } catch {
-    throw new ModelFailure('invalid-response');
+    rejectNative('native-continuation');
   }
   return value;
 }
@@ -75,13 +81,22 @@ function toolCall(
   name: unknown,
   args: unknown,
   validators: ReadonlyMap<string, ValidateFunction>,
+  path: { readonly name: string; readonly id: string; readonly arguments: string },
 ): ModelResponse['toolCalls'][number] {
-  const called = toolName(name, 'invalid-response');
+  const called = atResponsePath(path.name, () => toolName(name, 'invalid-response'));
   const validate = validators.get(called);
-  if (validate === undefined || typeof args !== 'string') throw new ModelFailure('invalid-response');
-  const callId = text(id, 'invalid-response', 256);
-  if (!callId) throw new ModelFailure('invalid-response');
-  return { id: callId, name: called, arguments: jsonObject(parseModelJson(args, validate), 'invalid-response') };
+  if (validate === undefined) rejectNative('native-tool-name', path.name);
+  if (typeof args !== 'string') rejectNative('native-type', path.arguments);
+  const callId = atResponsePath(path.id, () => text(id, 'invalid-response', 256));
+  if (!callId) rejectNative('native-tool-id', path.id);
+  try {
+    return { id: callId, name: called, arguments: jsonObject(parseModelJson(args, validate), 'invalid-response') };
+  } catch (error) {
+    if (!(error instanceof ModelFailure) || error.rejection === undefined) throw error;
+    throw new ModelFailure(error.code, error.status, {
+      rejection: { ...error.rejection, path: `${path.arguments}${error.rejection.path ?? ''}` },
+    });
+  }
 }
 function checkToolResults(past: unknown[], request: ModelRequest): void {
   const pending = new Set<string>();
@@ -116,8 +131,10 @@ export class OpenAiDriver implements ModelDriver {
         let deadline: number | undefined;
         let observedUsage: ModelResponse['usage'] | undefined;
         let observedFinish: string | undefined;
+        let credential: string | undefined;
         try {
           const binding = openAiBinding(selected);
+          credential = binding.credential.kind === 'api-key' ? binding.credential.value : undefined;
           const request = parseModelRequest(requested);
           deadline = started + request.limits.timeoutMs;
           if (request.tools.length && !binding.capabilities.tools) throw new ModelFailure('unsupported-control');
@@ -219,38 +236,46 @@ export class OpenAiDriver implements ModelDriver {
               'invalid-response',
             );
             if (result.object !== 'response' || !Array.isArray(result.output) || result.output.length > 256)
-              throw new ModelFailure('invalid-response');
-            observedUsage = usage(result.usage, true);
+              rejectNative('native-envelope', '');
             if (
               typeof result.status === 'string' &&
               ['completed', 'incomplete', 'failed', 'cancelled', 'in_progress', 'queued'].includes(result.status)
             )
               observedFinish = result.status;
-            if (observedFinish === undefined) throw new ModelFailure('invalid-response');
+            observedUsage = atResponsePath('/usage', () => usage(result.usage, true));
+            if (observedFinish === undefined) rejectNative('native-finish', '/status');
             if (result.error != null || result.status === 'failed') throw new ModelFailure('provider');
             if (result.status !== 'completed') throw new ModelFailure('incomplete');
-            const items = result.output.map((value) => responseItem(value, 'invalid-response'));
+            const items = result.output.map((value, index) =>
+              atResponsePath(`/output/${index}`, () => responseItem(value, 'invalid-response', `/output/${index}`)),
+            );
             let finalAnswer: string | undefined;
-            for (const value of result.output) {
+            for (const [index, value] of result.output.entries()) {
               const item = object(value, 'invalid-response');
               if (item.type === 'function_call')
-                calls.push(toolCall(item.call_id, item.name, item.arguments, validators));
+                calls.push(
+                  toolCall(item.call_id, item.name, item.arguments, validators, {
+                    id: `/output/${index}/call_id`,
+                    name: `/output/${index}/name`,
+                    arguments: `/output/${index}/arguments`,
+                  }),
+                );
               else if (item.type === 'message' && Array.isArray(item.content)) {
                 if (item.phase === 'final_answer') finalAnswer ??= '';
                 for (const value of item.content) {
                   const part = object(value, 'invalid-response');
-                  if (typeof part.text !== 'string') throw new ModelFailure('invalid-response');
+                  if (typeof part.text !== 'string') rejectNative('native-type', `/output/${index}/content`);
                   output += part.text;
                   if (item.phase === 'final_answer') finalAnswer += part.text;
                 }
-              } else if (item.type !== 'reasoning') throw new ModelFailure('invalid-response');
+              } else if (item.type !== 'reasoning') rejectNative('native-value', `/output/${index}/type`);
             }
             if (
               !result.output.some((value) =>
                 ['message', 'function_call'].includes(String(object(value, 'invalid-response').type)),
               )
             )
-              throw new ModelFailure('invalid-response');
+              rejectNative('native-envelope', '/output');
             if (finalAnswer !== undefined) output = finalAnswer;
             native = [...input, ...items];
             nativeFinish = 'completed';
@@ -305,33 +330,44 @@ export class OpenAiDriver implements ModelDriver {
               'invalid-response',
             );
             if (result.object !== 'chat.completion' || !Array.isArray(result.choices) || result.choices.length !== 1)
-              throw new ModelFailure('invalid-response');
-            const choice = object(result.choices[0], 'invalid-response');
-            observedUsage = usage(result.usage);
+              rejectNative('native-envelope', '');
+            const first = result.choices[0];
+            const choice = atResponsePath('/choices/0', () => object(first, 'invalid-response'));
             if (
               typeof choice.finish_reason === 'string' &&
               ['stop', 'tool_calls', 'length', 'content_filter', 'function_call'].includes(choice.finish_reason)
             )
               observedFinish = choice.finish_reason;
+            observedUsage = atResponsePath('/usage', () => usage(result.usage));
             if (choice.finish_reason === 'length') throw new ModelFailure('incomplete');
             if (choice.finish_reason === 'content_filter') throw new ModelFailure('refusal');
-            const message = chatMessage(choice.message, 'invalid-response');
-            if (message.role !== 'assistant') throw new ModelFailure('invalid-response');
+            const message = atResponsePath('/choices/0/message', () =>
+              chatMessage(choice.message, 'invalid-response', '/choices/0/message'),
+            );
+            if (message.role !== 'assistant') rejectNative('native-value', '/choices/0/message/role');
             output = typeof message.content === 'string' ? message.content : '';
-            calls = (message.tool_calls ?? []).map((call) => {
-              if (call.type !== 'function') throw new ModelFailure('invalid-response');
-              return toolCall(call.id, call.function.name, call.function.arguments, validators);
+            calls = (message.tool_calls ?? []).map((call, index) => {
+              if (call.type !== 'function') rejectNative('native-value', `/choices/0/message/tool_calls/${index}/type`);
+              return toolCall(call.id, call.function.name, call.function.arguments, validators, {
+                id: `/choices/0/message/tool_calls/${index}/id`,
+                name: `/choices/0/message/tool_calls/${index}/function/name`,
+                arguments: `/choices/0/message/tool_calls/${index}/function/arguments`,
+              });
             });
             const expectedFinish = calls.length ? 'tool_calls' : 'stop';
-            if (choice.finish_reason !== expectedFinish) throw new ModelFailure('invalid-response');
+            if (choice.finish_reason !== expectedFinish) rejectNative('native-finish', '/choices/0/finish_reason');
             native = [...messages, message];
             nativeFinish = expectedFinish;
           }
           if (calls.length > 64 || new Set(calls.map((call) => call.id)).size !== calls.length)
-            throw new ModelFailure('invalid-response');
-          const id = text(result.id, 'invalid-response');
-          const model = text(result.model, 'invalid-response');
-          if (!id || !model) throw new ModelFailure('invalid-response');
+            rejectNative(
+              'native-tool-calls',
+              binding.protocol === 'openai-responses' ? '/output' : '/choices/0/message/tool_calls',
+            );
+          const id = atResponsePath('/id', () => text(result.id, 'invalid-response'));
+          const model = atResponsePath('/model', () => text(result.model, 'invalid-response'));
+          if (!id) rejectNative('native-value', '/id');
+          if (!model) rejectNative('native-value', '/model');
           const normalized: ModelResponse = {
             bindingId: binding.id,
             id,
@@ -355,12 +391,17 @@ export class OpenAiDriver implements ModelDriver {
         } catch (error) {
           const failure =
             deadline !== undefined && performance.now() >= deadline ? new ModelFailure('timeout') : modelFailure(error);
-          throw observedUsage === undefined
-            ? failure
-            : new ModelFailure(failure.code, failure.status, {
-                usage: observedUsage,
-                ...(observedFinish === undefined ? {} : { nativeFinish: observedFinish }),
-              });
+          const rejection = safeModelRejection(
+            failure.rejection ??
+              (failure.code === 'invalid-response' ? { subcode: 'native-shape', path: '' } : undefined),
+          );
+          const safeRejection =
+            credential !== undefined && exposesCredential(rejection, credential) ? undefined : rejection;
+          throw new ModelFailure(failure.code, failure.status, {
+            ...(observedUsage === undefined ? {} : { usage: observedUsage }),
+            ...(observedFinish === undefined ? {} : { nativeFinish: observedFinish }),
+            ...(safeRejection === undefined ? {} : { rejection: safeRejection }),
+          });
         }
       },
       catch: modelFailure,

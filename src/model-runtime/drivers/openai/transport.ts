@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { rejectNative } from '../../rejection.ts';
 import { ModelFailure, type ModelRequest, type ResolvedModelBinding } from '../../types.ts';
 
 export function exposesCredential(value: unknown, secret: string): boolean {
@@ -60,18 +61,18 @@ export function createClient(binding: ResolvedModelBinding, request: ModelReques
       }
       if (response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
         await response.body?.cancel();
-        throw new ModelFailure('invalid-response');
+        rejectNative('transport-content-type');
       }
       const reader = response.body?.getReader();
       const chunks: Uint8Array[] = [];
       let size = 0;
       try {
-        if (reader === undefined) throw new ModelFailure('invalid-response');
+        if (reader === undefined) rejectNative('transport-body');
         for (;;) {
           const next = await reader.read();
           if (next.done) break;
           size += next.value.byteLength;
-          if (size > request.limits.maxResponseBytes) throw new ModelFailure('invalid-response');
+          if (size > request.limits.maxResponseBytes) rejectNative('transport-response-bytes');
           chunks.push(next.value);
         }
       } finally {
@@ -83,7 +84,7 @@ export function createClient(binding: ResolvedModelBinding, request: ModelReques
       try {
         parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
       } catch {
-        throw new ModelFailure('invalid-response');
+        rejectNative('transport-json');
       }
       if (secret !== undefined && exposesCredential(parsed, secret)) throw new ModelFailure('credential-exposure');
       return new Response(bytes, { status: response.status, headers: { 'content-type': 'application/json' } });

@@ -1,6 +1,7 @@
 import type { ValidateFunction } from 'ajv';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { json, object } from './contracts.ts';
+import { safeModelRejection } from './rejection.ts';
 import { ModelFailure, type JsonObject, type JsonValue } from './types.ts';
 
 const keywords = new Set([
@@ -60,13 +61,47 @@ export function compileModelSchema(schema: JsonObject): ValidateFunction {
     throw new ModelFailure('invalid-request');
   }
 }
+/** Preserve known schema property names and array offsets, but mask arbitrary map keys. */
+function schemaInstancePath(path: string, schema: unknown): string {
+  const safe: string[] = [];
+  let current = schema;
+  for (const token of path.split('/').slice(1)) {
+    const node = object(current, 'invalid-request');
+    const key = token.replace(/~1/gu, '/').replace(/~0/gu, '~');
+    const array = node.type === 'array' || (Array.isArray(node.type) && node.type.includes('array'));
+    if (array && /^(0|[1-9][0-9]*)$/u.test(key)) {
+      safe.push(token);
+      current = node.items;
+    } else if (node.properties !== undefined && Object.hasOwn(object(node.properties, 'invalid-request'), key)) {
+      safe.push(token);
+      current = object(node.properties, 'invalid-request')[key];
+    } else {
+      safe.push('*');
+      current = node.additionalProperties;
+    }
+  }
+  return safe.length === 0 ? '' : `/${safe.join('/')}`;
+}
 export function parseModelJson(text: string, validate: ValidateFunction): JsonValue {
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    throw new ModelFailure('output-schema');
+    throw new ModelFailure('output-schema', undefined, { rejection: { subcode: 'json-syntax' } });
   }
-  if (!validate(value)) throw new ModelFailure('output-schema');
+  if (!validate(value)) {
+    const error = validate.errors?.[0];
+    const rejection = safeModelRejection({
+      subcode: 'json-schema',
+      ...(error === undefined
+        ? {}
+        : {
+            path: schemaInstancePath(error.instancePath, validate.schema),
+            schemaPath: error.schemaPath,
+            keyword: error.keyword,
+          }),
+    });
+    throw new ModelFailure('output-schema', undefined, rejection === undefined ? undefined : { rejection });
+  }
   return json(value, 'output-schema');
 }

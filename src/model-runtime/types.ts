@@ -142,15 +142,46 @@ export type ModelFailureCode =
   | 'refusal'
   | 'incomplete'
   | 'credential-exposure';
+export const MODEL_REJECTION_SUBCODES = [
+  'native-shape',
+  'native-unexpected-field',
+  'native-missing-field',
+  'native-type',
+  'native-value',
+  'native-limit',
+  'native-envelope',
+  'native-finish',
+  'native-tool-name',
+  'native-tool-id',
+  'native-tool-calls',
+  'native-continuation',
+  'transport-content-type',
+  'transport-body',
+  'transport-response-bytes',
+  'transport-json',
+  'json-syntax',
+  'json-schema',
+] as const;
+export interface ModelRejection {
+  readonly subcode: (typeof MODEL_REJECTION_SUBCODES)[number];
+  readonly path?: string;
+  readonly schemaPath?: string;
+  readonly keyword?: string;
+}
 export class ModelFailure extends Error {
   readonly code: ModelFailureCode;
   readonly status: number | undefined;
   readonly usage: ModelResponse['usage'] | undefined;
   readonly nativeFinish: string | undefined;
+  readonly rejection: ModelRejection | undefined;
   constructor(
     code: ModelFailureCode,
     status?: number,
-    observed?: { readonly usage: ModelResponse['usage']; readonly nativeFinish?: string },
+    observed?: {
+      readonly usage?: ModelResponse['usage'];
+      readonly nativeFinish?: string;
+      readonly rejection?: ModelRejection;
+    },
   ) {
     super(`Model ${code}`);
     this.name = 'ModelFailure';
@@ -158,6 +189,7 @@ export class ModelFailure extends Error {
     this.status = status;
     this.usage = observed?.usage;
     this.nativeFinish = observed?.nativeFinish;
+    this.rejection = observed?.rejection;
   }
 }
 

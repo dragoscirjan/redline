@@ -21,6 +21,18 @@ export function exposesCredential(value: unknown, secret: string): boolean {
   return false;
 }
 
+/** Inspect decoded JSON before schema rejection can retain it for a corrective turn. */
+export function guardJsonCredential(value: string, secret: string | undefined): void {
+  if (secret === undefined) return;
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(value);
+  } catch {
+    return;
+  }
+  if (exposesCredential(decoded, secret)) throw new ModelFailure('credential-exposure');
+}
+
 /** Keep SDK serialization/protocols, but authorize the destination, headers and byte bounds at dispatch. */
 export function createClient(binding: ResolvedModelBinding, request: ModelRequest, deadline: number): OpenAI {
   const route = binding.protocol === 'openai-chat-completions' ? 'chat/completions' : 'responses';

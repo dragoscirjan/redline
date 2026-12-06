@@ -103,7 +103,10 @@ export function chatMessage(value: unknown, code: ModelFailureCode, path = ''): 
       : at('tool_calls', () => array(item.tool_calls, code)).map((value, index) =>
           at(`tool_calls/${index}`, () => {
             const call = object(value, code);
-            keys(call, ['id', 'type', 'function'], code);
+            keys(call, ['id', 'type', 'function', 'index'], code, ['id', 'type', 'function']);
+            // OpenRouter can include output-only assembly indices on non-streaming calls.
+            // Validate and discard this metadata; the original call ID owns routing and continuation.
+            if (call.index !== undefined) at(`tool_calls/${index}/index`, () => integer(call.index, code, 255, 0));
             if (call.type !== 'function') at(`tool_calls/${index}/type`, () => invalid(code, 'native-value'));
             const fn = at(`tool_calls/${index}/function`, () => object(call.function, code));
             at(`tool_calls/${index}/function`, () => keys(fn, ['name', 'arguments'], code));

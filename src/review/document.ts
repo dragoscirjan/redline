@@ -1,5 +1,5 @@
 import { compileSchema, jsonBytes } from '../mcp/schema.ts';
-import { MODEL_REJECTION_SUBCODES } from '../model-runtime/types.ts';
+import { MODEL_REJECTION_SUBCODES, TOOL_FAILURE_CODES } from '../model-runtime/types.ts';
 import { IMPACT_ANALYSIS_SCHEMA, PUBLISHED_FINDING_SCHEMA, SOURCE_EVIDENCE_SCHEMA } from './generation-schema.ts';
 import { FILE_REVIEW_DOCUMENT_VERSION, parseFileReviewDocument } from './report.ts';
 import type { ReviewDocument } from './types.ts';
@@ -30,6 +30,16 @@ const trigger = object({
   startLine: count(),
   endLine: count(),
 });
+const rejection = object(
+  {
+    subcode: { enum: [...MODEL_REJECTION_SUBCODES] },
+    path: text(512),
+    schemaPath: text(512),
+    keyword: text(32),
+    missingProperty: text(512),
+  },
+  ['path', 'schemaPath', 'keyword', 'missingProperty'],
+);
 const record = object(
   {
     version: { const: 6 },
@@ -58,6 +68,7 @@ const record = object(
       object(
         {
           number: count(5),
+          kind: { enum: ['initial', 'correction', 'retry'] },
           timeoutMs: { ...count(120000), type: ['integer', 'null'] },
           elapsedMs: { type: ['number', 'null'], minimum: 0 },
           usage: { ...tokenUsage, type: ['object', 'null'] },
@@ -67,15 +78,12 @@ const record = object(
           failure: object(
             {
               httpStatus: { type: 'integer', minimum: 100, maximum: 599 },
-              rejection: object(
-                {
-                  subcode: { enum: [...MODEL_REJECTION_SUBCODES] },
-                  path: text(512),
-                  schemaPath: text(512),
-                  keyword: text(32),
-                },
-                ['path', 'schemaPath', 'keyword'],
-              ),
+              rejection,
+              rejections: array(rejection, 8),
+              tool: object({
+                name: text(128),
+                code: { enum: [...TOOL_FAILURE_CODES] },
+              }),
               stage: {
                 enum: [
                   'budget',
@@ -95,10 +103,10 @@ const record = object(
               code: text(128),
               retryable: boolean,
             },
-            ['httpStatus', 'rejection'],
+            ['httpStatus', 'rejection', 'rejections', 'tool'],
           ),
         },
-        ['error', 'failure'],
+        ['error', 'failure', 'kind'],
       ),
       5,
     ),

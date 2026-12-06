@@ -67,6 +67,88 @@ it('keeps invalid binding errors safe before a credential has been resolved', as
   expect(error).toMatchObject({ code: 'invalid-binding', rejection: undefined });
 });
 
+it('never offers credential-bearing invalid JSON data as a corrective continuation', async () => {
+  const secret = 'fixture-correction-secret';
+  const encoded = Array.from(secret, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`).join(
+    '',
+  );
+  const server = await wire('chat', (_request, response) =>
+    response.end(JSON.stringify(chatReply(`{"private":"${encoded}"}`))),
+  );
+  const error = await failure(
+    { ...fixtureBinding(server.baseURL), credential: { kind: 'api-key', value: secret } },
+    {
+      ...fixtureRequest(),
+      output: {
+        mode: 'portable-json',
+        name: 'answer',
+        schema: {
+          type: 'object',
+          properties: { ok: { type: 'boolean' } },
+          required: ['ok'],
+          additionalProperties: false,
+        },
+      },
+    },
+  );
+  expect(error).toMatchObject({ code: 'credential-exposure' });
+  expect(error).toBeInstanceOf(ModelFailure);
+  expect(error instanceof ModelFailure ? error.recovery() : null).toBeUndefined();
+  expect(JSON.stringify(error)).not.toContain(secret);
+});
+
+it('checks every decoded argument in a rejected batch before retaining native history', async () => {
+  const secret = 'fixture-batch-secret';
+  const encoded = Array.from(secret, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`).join(
+    '',
+  );
+  const server = await wire('chat', (_request, response) =>
+    response.end(
+      JSON.stringify({
+        ...chatReply(),
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [
+                { type: 'function', id: 'first', function: { name: 'lookup', arguments: '{}' } },
+                {
+                  type: 'function',
+                  id: 'second',
+                  function: { name: 'lookup', arguments: `{"ok":true,"private":"${encoded}"}` },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    ),
+  );
+  const error = await failure(
+    { ...fixtureBinding(server.baseURL), credential: { kind: 'api-key', value: secret } },
+    {
+      ...fixtureRequest(),
+      tools: [
+        {
+          name: 'lookup',
+          description: '',
+          parameters: {
+            type: 'object',
+            properties: { ok: { type: 'boolean' } },
+            required: ['ok'],
+            additionalProperties: false,
+          },
+        },
+      ],
+    },
+  );
+  expect(error).toMatchObject({ code: 'credential-exposure' });
+  expect(error instanceof ModelFailure ? error.recovery() : null).toBeUndefined();
+  expect(JSON.stringify(error)).not.toContain(secret);
+});
+
 it.each(['reasoning', 'text', 'encrypted', 'signature'] as const)(
   'guards selected credentials inside OpenRouter reasoning %s',
   async (kind) => {

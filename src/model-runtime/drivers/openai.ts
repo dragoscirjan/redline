@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import type { ValidateFunction } from 'ajv';
 import { Effect } from 'effect';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import type { ResponseInput } from 'openai/resources/responses/responses';
+import type { SchemaValidator } from '../../schema.ts';
 import {
   integer,
   json,
@@ -17,6 +17,7 @@ import { compileModelSchema, parseModelJson } from '../output.ts';
 import { atResponsePath, rejectNative, safeModelRejection } from '../rejection.ts';
 import {
   ModelFailure,
+  type ConversationCheckpoint,
   type ModelCapabilities,
   type ModelContinuation,
   type ModelDriver,
@@ -26,7 +27,7 @@ import {
 } from '../types.ts';
 import { validateStrictSchema } from './openai/schema.ts';
 import { chatMessage, history, responseItem } from './openai/state.ts';
-import { createClient, exposesCredential, modelFailure } from './openai/transport.ts';
+import { createClient, exposesCredential, guardJsonCredential, modelFailure } from './openai/transport.ts';
 
 function bindingKey(binding: ResolvedModelBinding): string {
   return createHash('sha256')
@@ -80,8 +81,9 @@ function toolCall(
   id: unknown,
   name: unknown,
   args: unknown,
-  validators: ReadonlyMap<string, ValidateFunction>,
+  validators: ReadonlyMap<string, SchemaValidator>,
   path: { readonly name: string; readonly id: string; readonly arguments: string },
+  credential: string | undefined,
 ): ModelResponse['toolCalls'][number] {
   const called = atResponsePath(path.name, () => toolName(name, 'invalid-response'));
   const validate = validators.get(called);
@@ -89,14 +91,51 @@ function toolCall(
   if (typeof args !== 'string') rejectNative('native-type', path.arguments);
   const callId = atResponsePath(path.id, () => text(id, 'invalid-response', 256));
   if (!callId) rejectNative('native-tool-id', path.id);
+  guardJsonCredential(args, credential);
   try {
     return { id: callId, name: called, arguments: jsonObject(parseModelJson(args, validate), 'invalid-response') };
   } catch (error) {
     if (!(error instanceof ModelFailure) || error.rejection === undefined) throw error;
     throw new ModelFailure(error.code, error.status, {
       rejection: { ...error.rejection, path: `${path.arguments}${error.rejection.path ?? ''}` },
+      ...(error.rejections === undefined
+        ? {}
+        : {
+            rejections: error.rejections.map((issue) => ({ ...issue, path: `${path.arguments}${issue.path ?? ''}` })),
+          }),
     });
   }
+}
+function toolRecovery(
+  binding: ResolvedModelBinding,
+  native: unknown,
+  request: ModelRequest,
+  pending: readonly { readonly id: string; readonly name: string; readonly arguments: string }[],
+): (ConversationCheckpoint & { readonly responseBytes: number }) | undefined {
+  if (
+    pending.length === 0 ||
+    pending.length > 64 ||
+    new Set(pending.map((call) => call.id)).size !== pending.length ||
+    pending.some((call) => !request.tools.some((tool) => tool.name === call.name))
+  )
+    return undefined;
+  const credential = binding.credential.kind === 'api-key' ? binding.credential.value : undefined;
+  for (const call of pending) guardJsonCredential(call.arguments, credential);
+  const messages = pending.map((call) => ({
+    role: 'tool' as const,
+    callId: call.id,
+    content: '{"status":"tool-error","code":"tool-arguments-invalid"}',
+  }));
+  const checkpoint = {
+    continuation: continuation(
+      binding,
+      native,
+      request,
+      pending.map((call) => ({ ...call, arguments: {} })),
+    ),
+    messages,
+  };
+  return { ...checkpoint, responseBytes: Buffer.byteLength(JSON.stringify(checkpoint)) };
 }
 function checkToolResults(past: unknown[], request: ModelRequest): void {
   const pending = new Set<string>();
@@ -132,6 +171,7 @@ export class OpenAiDriver implements ModelDriver {
         let observedUsage: ModelResponse['usage'] | undefined;
         let observedFinish: string | undefined;
         let credential: string | undefined;
+        let recovery: (ConversationCheckpoint & { readonly responseBytes: number }) | undefined;
         try {
           const binding = openAiBinding(selected);
           credential = binding.credential.kind === 'api-key' ? binding.credential.value : undefined;
@@ -250,25 +290,51 @@ export class OpenAiDriver implements ModelDriver {
               atResponsePath(`/output/${index}`, () => responseItem(value, 'invalid-response', `/output/${index}`)),
             );
             let finalAnswer: string | undefined;
-            for (const [index, value] of result.output.entries()) {
-              const item = object(value, 'invalid-response');
-              if (item.type === 'function_call')
-                calls.push(
-                  toolCall(item.call_id, item.name, item.arguments, validators, {
-                    id: `/output/${index}/call_id`,
-                    name: `/output/${index}/name`,
-                    arguments: `/output/${index}/arguments`,
+            try {
+              for (const [index, value] of result.output.entries()) {
+                const item = object(value, 'invalid-response');
+                if (item.type === 'function_call')
+                  calls.push(
+                    toolCall(
+                      item.call_id,
+                      item.name,
+                      item.arguments,
+                      validators,
+                      {
+                        id: `/output/${index}/call_id`,
+                        name: `/output/${index}/name`,
+                        arguments: `/output/${index}/arguments`,
+                      },
+                      credential,
+                    ),
+                  );
+                else if (item.type === 'message' && Array.isArray(item.content)) {
+                  if (item.phase === 'final_answer') finalAnswer ??= '';
+                  for (const value of item.content) {
+                    const part = object(value, 'invalid-response');
+                    if (typeof part.text !== 'string') rejectNative('native-type', `/output/${index}/content`);
+                    output += part.text;
+                    if (item.phase === 'final_answer') finalAnswer += part.text;
+                  }
+                } else if (item.type !== 'reasoning') rejectNative('native-value', `/output/${index}/type`);
+              }
+            } catch (error) {
+              if (error instanceof ModelFailure && error.code === 'output-schema')
+                recovery = toolRecovery(
+                  binding,
+                  [...input, ...items],
+                  request,
+                  result.output.flatMap((value) => {
+                    const item = object(value, 'invalid-response');
+                    return item.type === 'function_call' &&
+                      typeof item.call_id === 'string' &&
+                      typeof item.name === 'string' &&
+                      typeof item.arguments === 'string'
+                      ? [{ id: item.call_id, name: item.name, arguments: item.arguments }]
+                      : [];
                   }),
                 );
-              else if (item.type === 'message' && Array.isArray(item.content)) {
-                if (item.phase === 'final_answer') finalAnswer ??= '';
-                for (const value of item.content) {
-                  const part = object(value, 'invalid-response');
-                  if (typeof part.text !== 'string') rejectNative('native-type', `/output/${index}/content`);
-                  output += part.text;
-                  if (item.phase === 'final_answer') finalAnswer += part.text;
-                }
-              } else if (item.type !== 'reasoning') rejectNative('native-value', `/output/${index}/type`);
+              throw error;
             }
             if (
               !result.output.some((value) =>
@@ -346,14 +412,41 @@ export class OpenAiDriver implements ModelDriver {
             );
             if (message.role !== 'assistant') rejectNative('native-value', '/choices/0/message/role');
             output = typeof message.content === 'string' ? message.content : '';
-            calls = (message.tool_calls ?? []).map((call, index) => {
-              if (call.type !== 'function') rejectNative('native-value', `/choices/0/message/tool_calls/${index}/type`);
-              return toolCall(call.id, call.function.name, call.function.arguments, validators, {
-                id: `/choices/0/message/tool_calls/${index}/id`,
-                name: `/choices/0/message/tool_calls/${index}/function/name`,
-                arguments: `/choices/0/message/tool_calls/${index}/function/arguments`,
+            try {
+              calls = (message.tool_calls ?? []).map((call, index) => {
+                if (call.type !== 'function')
+                  rejectNative('native-value', `/choices/0/message/tool_calls/${index}/type`);
+                return toolCall(
+                  call.id,
+                  call.function.name,
+                  call.function.arguments,
+                  validators,
+                  {
+                    id: `/choices/0/message/tool_calls/${index}/id`,
+                    name: `/choices/0/message/tool_calls/${index}/function/name`,
+                    arguments: `/choices/0/message/tool_calls/${index}/function/arguments`,
+                  },
+                  credential,
+                );
               });
-            });
+            } catch (error) {
+              if (
+                error instanceof ModelFailure &&
+                error.code === 'output-schema' &&
+                choice.finish_reason === 'tool_calls'
+              )
+                recovery = toolRecovery(
+                  binding,
+                  [...messages, message],
+                  request,
+                  (message.tool_calls ?? []).flatMap((call) =>
+                    call.type === 'function'
+                      ? [{ id: call.id, name: call.function.name, arguments: call.function.arguments }]
+                      : [],
+                  ),
+                );
+              throw error;
+            }
             const expectedFinish = calls.length ? 'tool_calls' : 'stop';
             if (choice.finish_reason !== expectedFinish) rejectNative('native-finish', '/choices/0/finish_reason');
             native = [...messages, message];
@@ -368,7 +461,7 @@ export class OpenAiDriver implements ModelDriver {
           const model = atResponsePath('/model', () => text(result.model, 'invalid-response'));
           if (!id) rejectNative('native-value', '/id');
           if (!model) rejectNative('native-value', '/model');
-          const normalized: ModelResponse = {
+          let normalized: ModelResponse = {
             bindingId: binding.id,
             id,
             model,
@@ -378,8 +471,21 @@ export class OpenAiDriver implements ModelDriver {
             nativeFinish,
             usage: usage(result.usage, binding.protocol === 'openai-responses'),
             continuation: continuation(binding, native, request, calls),
-            ...(validate === undefined || calls.length !== 0 ? {} : { json: parseModelJson(output, validate) }),
           };
+          if (validate !== undefined && calls.length === 0) {
+            guardJsonCredential(output, credential);
+            try {
+              normalized = { ...normalized, json: parseModelJson(output, validate) };
+            } catch (error) {
+              if (error instanceof ModelFailure && error.code === 'output-schema')
+                recovery = {
+                  continuation: normalized.continuation,
+                  messages: [],
+                  responseBytes: Buffer.byteLength(JSON.stringify(normalized)),
+                };
+              throw error;
+            }
+          }
           if (
             binding.credential.kind === 'api-key' &&
             exposesCredential([normalized.json, normalized.toolCalls], binding.credential.value)
@@ -397,11 +503,20 @@ export class OpenAiDriver implements ModelDriver {
           );
           const safeRejection =
             credential !== undefined && exposesCredential(rejection, credential) ? undefined : rejection;
-          throw new ModelFailure(failure.code, failure.status, {
+          const rejections = failure.rejections?.slice(0, 8).flatMap((issue) => {
+            const safe = safeModelRejection(issue);
+            return safe === undefined || (credential !== undefined && exposesCredential(safe, credential))
+              ? []
+              : [safe];
+          });
+          const result = new ModelFailure(failure.code, failure.status, {
             ...(observedUsage === undefined ? {} : { usage: observedUsage }),
             ...(observedFinish === undefined ? {} : { nativeFinish: observedFinish }),
             ...(safeRejection === undefined ? {} : { rejection: safeRejection }),
+            ...(rejections === undefined ? {} : { rejections }),
           });
+          if (failure.code === 'output-schema' && recovery !== undefined) result.withRecovery(recovery);
+          throw result;
         }
       },
       catch: modelFailure,

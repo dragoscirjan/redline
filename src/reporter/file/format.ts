@@ -3,7 +3,7 @@ import {
   type ReviewPresentation,
   type ValidatedReviewProjection,
 } from '../../review/validated-report.ts';
-import { boundedOutput, codeBlock, markdownText, quotedText, rejectionText } from '../text.ts';
+import { boundedOutput, codeBlock, markdownText, quotedText, rejectionText, toolFailureText } from '../text.ts';
 
 type PresentationRecord = ReviewPresentation['records'][number];
 type PresentationFinding = ReviewPresentation['findings'][number];
@@ -28,7 +28,7 @@ function attemptMarkdown(record: PresentationRecord): string {
   return record.attempts
     .map(
       (attempt) =>
-        `- Attempt ${attempt.number}: ${markdownText(attempt.failure === undefined ? attempt.outcome : `${attempt.failure.stage}/${attempt.failure.code}${attempt.failure.httpStatus === undefined ? '' : ` HTTP ${attempt.failure.httpStatus}`}`)}. Timeout ${attempt.timeoutMs ?? 'unavailable'} ms; elapsed ${attempt.elapsedMs === null ? 'unavailable' : Math.round(attempt.elapsedMs)} ms; output tokens ${attempt.usage?.outputTokens ?? 'unavailable'}; finish ${markdownText(attempt.nativeFinish ?? 'unavailable')}.${attempt.failure?.rejection === undefined ? '' : ` ${markdownText(rejectionText(attempt.failure.rejection))}.`}`,
+        `- Attempt ${attempt.number}: ${markdownText(attempt.failure === undefined ? attempt.outcome : `${attempt.failure.stage}/${attempt.failure.code}${attempt.failure.httpStatus === undefined ? '' : ` HTTP ${attempt.failure.httpStatus}`}`)}. Timeout ${attempt.timeoutMs ?? 'unavailable'} ms; elapsed ${attempt.elapsedMs === null ? 'unavailable' : Math.round(attempt.elapsedMs)} ms; output tokens ${attempt.usage?.outputTokens ?? 'unavailable'}; finish ${markdownText(attempt.nativeFinish ?? 'unavailable')}.${attempt.kind === 'correction' ? ' Continued the same conversation for correction.' : ''}${attempt.failure?.tool === undefined ? '' : ` ${markdownText(toolFailureText(attempt.failure.tool))}`}${(attempt.failure?.rejections ?? (attempt.failure?.rejection === undefined ? [] : [attempt.failure.rejection])).map((rejection) => ` ${markdownText(rejectionText(rejection))}.`).join('')}`,
     )
     .join('\n');
 }

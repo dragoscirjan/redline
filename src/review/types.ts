@@ -1,6 +1,6 @@
 /** Established neutral finding/synthesis contracts, without archived executors or runtime validators. */
 import type { CodeContextGraphReference } from '../code-context/provider.ts';
-import type { ModelRejection, ModelResponse } from '../model-runtime/types.ts';
+import type { ConversationToolDiagnostic, ModelRejection, ModelResponse } from '../model-runtime/types.ts';
 import type { CapturedRevision } from '../revision-source/types.ts';
 import type { FileImpactAnalysis } from './impact.ts';
 
@@ -155,9 +155,12 @@ export interface ReviewAttemptDiagnostic {
   readonly retryable: boolean;
   readonly httpStatus?: number;
   readonly rejection?: ModelRejection;
+  readonly rejections?: readonly ModelRejection[];
+  readonly tool?: ConversationToolDiagnostic;
 }
 export interface ReviewAttempt {
   readonly number: number;
+  readonly kind?: 'initial' | 'correction' | 'retry';
   readonly timeoutMs: number | null;
   readonly elapsedMs: number | null;
   readonly outcome: string;

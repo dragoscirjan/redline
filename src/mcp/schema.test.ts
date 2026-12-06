@@ -130,6 +130,42 @@ describe('finite JSON Schema compiler, unit', () => {
   ])('rejects invalid schemas or unsupported dialects: %j', (value) => {
     expect(() => compileSchema(value, 4096)).toThrow('MCP');
   });
+  it('preserves JSON Schema equality, sibling constraints, Unicode lengths, and required unconstrained properties', () => {
+    const constant = compileSchema(
+      { type: 'object', const: { value: 1 }, properties: { value: { type: 'number', minimum: 2 } } },
+      4096,
+    );
+    expect(constant({ value: 1 })).toBe(false);
+    const enumeration = compileSchema({ enum: [{ ok: true }, [1, 2]] }, 4096);
+    expect(enumeration(Object.assign(Object.create(null), { ok: true }))).toBe(true);
+    expect(enumeration([1, 2])).toBe(true);
+    expect(enumeration({ ok: false })).toBe(false);
+    const unicode = compileSchema({ type: 'string', minLength: 1, maxLength: 1 }, 4096);
+    expect(unicode('😀')).toBe(true);
+    expect(unicode('😀x')).toBe(false);
+    const required = compileSchema({ type: 'object', properties: { value: {} }, required: ['value'] }, 4096);
+    expect(required({ value: null })).toBe(true);
+    expect(required({})).toBe(false);
+  });
+  it('compares JSON zero values and object key order structurally', () => {
+    const validate = compileSchema({ const: { a: 0, b: [0] } }, 4096);
+    expect(validate({ b: [-0], a: -0 })).toBe(true);
+    expect(() => compileSchema({ enum: [0, -0] }, 4096)).toThrow('invalid-schema');
+  });
+  it('rejects duplicate enum members as invalid schemas', () => {
+    expect(() => compileSchema({ enum: [{ ok: true }, { ok: true }] }, 4096)).toThrow('invalid-schema');
+  });
+  it('preserves reserved-name and required-undeclared-property rejection', () => {
+    const schema = JSON.parse(
+      '{"type":"object","properties":{"__proto__":{"type":"string"},"constructor":{"type":"string"}},"required":["__proto__","constructor"],"additionalProperties":false}',
+    );
+    const validate = compileSchema(schema, 4096);
+    expect(validate(JSON.parse('{"__proto__":"value","constructor":"value"}'))).toBe(false);
+    expect(validate({ constructor: 'value' })).toBe(false);
+    expect(() => compileSchema({ type: 'object', required: ['value'], additionalProperties: false }, 4096)).toThrow(
+      'invalid-schema',
+    );
+  });
   it('bounds schema bytes and the number of schema nodes', () => {
     expect(() => compileSchema({ type: 'object', description: 'x'.repeat(1000) }, 100)).toThrow('byte-limit');
     const properties = Object.fromEntries(Array.from({ length: 2049 }, (_, index) => [`v${index}`, {}]));

@@ -62,6 +62,32 @@ it('explains attempt stages, unknown usage and configured timeouts in CLI and Ma
   }
 });
 
+it('explains captured-tool failures in the default CLI summary and Markdown', async () => {
+  const fixture = await presentationFixture(
+    undefined,
+    {
+      reviewToolName: 'capture_read_file',
+      reviewToolArguments: { path: 'run.ts', startLine: 1, endLine: 1001 },
+    },
+    async (fixture) => {
+      fixture.configuration.review.maxAttempts = 1;
+    },
+  );
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const cli = formatCliReview(fixture.result.projection, { columns: 200 });
+    expect(cli).toContain('Tool capture_read_file failed');
+    expect(cli).toContain('invalid-line-range');
+    expect(cli).toContain('1000');
+    const markdown = formatFileReview(fixture.result.projection);
+    expect(markdown).toContain('capture\\_read\\_file');
+    expect(markdown).toContain('invalid\\-line\\-range');
+    expect(formatFileRecord(fixture.result.projection, '000001')).toContain('invalid\\-line\\-range');
+  } finally {
+    await fixture.close();
+  }
+});
+
 it.each([
   [{ omitImpact: true }, { subcode: 'json-schema', path: '', schemaPath: '#/required', keyword: 'required' }],
   [

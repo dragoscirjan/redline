@@ -9,7 +9,7 @@ import { conversationContext, conversationLimits, conversationRequest } from './
 import { ModelConversation } from './conversation.ts';
 import { chatReply, responsesReply, wireFixture } from './drivers/openai/wire.fixture.ts';
 import { fixtureBinding } from './model.fixture.ts';
-import type { JsonObject } from './types.ts';
+import type { ConversationCheckpoint, JsonObject } from './types.ts';
 
 function toolReply(api: 'chat' | 'responses', turn: number, names = ['lookup'], args?: JsonObject) {
   const calls = names.map((name, index) => ({
@@ -97,6 +97,94 @@ it.each(['chat', 'responses'] as const)(
       toolCalls: 0,
     });
     expect(result.budget).toMatchObject({ modelCalls: 1, pendingModelCalls: 0, cost: null });
+  },
+);
+
+it.each(['chat', 'responses'] as const)(
+  'continues a rejected %s tool batch without dispatching remaining calls or losing native IDs',
+  async (api) => {
+    let turn = 0;
+    const model = await wireFixture(api, (_request, response) =>
+      response.end(
+        JSON.stringify(
+          ++turn === 1
+            ? toolReply(api, 1, ['capture_read_file', 'capture_read_file', 'capture_read_file'], {
+                path: 'example.ts',
+                startLine: 1,
+                endLine: 1001,
+              })
+            : api === 'chat'
+              ? chatReply('{"answer":"corrected"}')
+              : responsesReply('{"answer":"corrected"}'),
+        ),
+      ),
+    );
+    cleanup.push(model.close);
+    const fixture = await conversationContext();
+    cleanup.push(fixture.close);
+    const budget = new RunBudget({ ...conversationLimits, maxModelCalls: 2, maxToolCalls: 1 });
+    const context = { ...fixture.context, budget };
+    const checkpoints: ConversationCheckpoint[] = [];
+    const binding = fixtureBinding(model.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses');
+    const request = {
+      ...conversationRequest(),
+      reasoning: { effort: 'high' as const },
+      tools: [
+        {
+          definition: {
+            name: 'capture_read_file',
+            description: 'Read captured source.',
+            parameters: {
+              type: 'object' as const,
+              properties: {
+                path: { type: 'string' as const },
+                startLine: { type: 'integer' as const },
+                endLine: { type: 'integer' as const },
+              },
+              required: ['path', 'startLine', 'endLine'],
+              additionalProperties: false,
+            },
+          },
+          route: { kind: 'capture' as const, name: 'read_file' as const },
+        },
+      ],
+    };
+    const first = await Effect.runPromise(
+      Effect.scoped(
+        new ModelConversation()
+          .run(binding, request, {
+            ...context,
+            onCheckpoint: (checkpoint) => checkpoints.push(checkpoint),
+          })
+          .pipe(Effect.result),
+      ),
+    );
+    expect(first).toMatchObject({ _tag: 'Failure', failure: { code: 'tool', correctable: true } });
+    const checkpoint = checkpoints.at(-1);
+    if (checkpoint === undefined) throw new Error('Missing tool correction checkpoint');
+    expect(checkpoint.messages).toMatchObject([
+      { role: 'tool', callId: 'call-1-0', content: expect.stringContaining('invalid-line-range') },
+      { role: 'tool', callId: 'call-1-1', content: expect.stringContaining('not-executed') },
+      { role: 'tool', callId: 'call-1-2', content: expect.stringContaining('not-executed') },
+    ]);
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        new ModelConversation().run(
+          binding,
+          {
+            ...request,
+            continuation: checkpoint.continuation,
+            messages: [...checkpoint.messages, { role: 'user', content: 'Withdraw unsupported claims.' }],
+          },
+          context,
+        ),
+      ),
+    );
+    expect(result.candidate).toEqual({ answer: 'corrected' });
+    expect(result.budget).toMatchObject({ modelCalls: 2, toolCalls: 1, pendingModelCalls: 0 });
+    expect(JSON.stringify(model.requests[1]!.body)).toContain(
+      api === 'chat' ? 'preserved-reasoning' : 'preserved-encrypted',
+    );
   },
 );
 

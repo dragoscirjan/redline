@@ -3,9 +3,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { ListToolsResultSchema, CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
-import type { ValidateFunction } from 'ajv';
 import { Effect, type Scope } from 'effect';
 import type { CapturedRevision } from '../revision-source/types.ts';
+import type { SchemaValidator } from '../schema.ts';
 import { callCapturedTool, type CapturedToolCall } from './captured-source.ts';
 import {
   McpFailure,
@@ -30,8 +30,8 @@ import { boundedFetch, OwnedStdioTransport } from './transports.ts';
 export type { McpServerConfiguration, McpSession, McpToolCall, McpToolCatalog, McpToolResult } from './contracts.ts';
 interface DiscoveredTool {
   readonly definition: McpToolDefinition;
-  readonly input: ValidateFunction;
-  readonly output?: ValidateFunction;
+  readonly input: SchemaValidator;
+  readonly output?: SchemaValidator;
 }
 interface McpAcquisition {
   readonly session: McpSession;
@@ -238,7 +238,13 @@ export class McpClient {
           release();
         }
       },
-      catch: failure,
+      catch: (error) => {
+        if (error instanceof Error && 'code' in error) {
+          if (error.code === 'ENOENT') return new McpFailure('source-missing');
+          if (error.code === 'EACCES' || error.code === 'EPERM') return new McpFailure('access-denied');
+        }
+        return failure(error);
+      },
     });
   }
   /** Trusted connection metadata, without exposing credentials or redacted routing identifiers. */

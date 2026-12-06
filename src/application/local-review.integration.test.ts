@@ -72,6 +72,169 @@ async function run(
   );
 }
 
+it('executes an indexed native tool call and completes the original conversation without correction', async () => {
+  const fixture = await reviewFixture(undefined, { reviewToolIndex: 0 });
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([{ kind: 'initial', outcome: 'clean' }]);
+    expect(review.records[0]!.attempts).toHaveLength(1);
+    expect(fixture.calls).toEqual(['echo']);
+    // Two warmup observations and the one review dispatch share this ledger.
+    expect(review.usage.toolCalls).toBe(3);
+    expect(review.usage.modelCalls).toBe(3);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each(['openai-chat-completions', 'openai-responses'] as const)(
+  'corrects a captured-tool range error in the same %s conversation with safe diagnostics',
+  async (protocol) => {
+    const fixture = await reviewFixture(undefined, {
+      reviewToolName: 'capture_read_file',
+      reviewToolArguments: { path: 'run.ts', startLine: 1, endLine: 1001 },
+    });
+    Object.assign(fixture.configuration.bindings[0]!, { protocol });
+    try {
+      expect((await run(fixture)).status).toBe('completed');
+      const report = parseReviewDocument(
+        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+      );
+      expect(report.records[0]!.attempts).toMatchObject([
+        {
+          kind: 'initial',
+          outcome: 'omitted',
+          failure: {
+            stage: 'conversation',
+            code: 'conversation-tool',
+            retryable: true,
+            tool: { name: 'capture_read_file', code: 'invalid-line-range' },
+          },
+        },
+        { kind: 'correction', outcome: 'clean' },
+      ]);
+      expect(report.records[0]!.attempts).toHaveLength(2);
+      expect(report.usage.modelCalls).toBe(3);
+      expect(report.usage.toolCalls).toBe(3);
+      expect(JSON.stringify(fixture.modelRequests[1]!.tools)).toContain('at most 1000 lines');
+      const corrected = JSON.stringify(fixture.modelRequests.at(-1));
+      expect(corrected).toContain('invalid-line-range');
+      expect(corrected).toContain('review-tool');
+      expect(corrected).toContain('1000');
+      expect(corrected).not.toContain('synthetic-selected-token');
+      expect(fixture.calls).not.toContain('echo');
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it.each(['source-missing', 'byte-limit', 'deadline'] as const)(
+  'retains a blocking captured-tool %s diagnostic without retrying or renewing its allowance',
+  async (code) => {
+    const fixture = await reviewFixture(undefined, {
+      reviewToolName: 'capture_read_file',
+      reviewToolArguments: {
+        path: code === 'source-missing' ? 'missing-context.ts' : 'run.ts',
+        startLine: 1,
+        endLine: 1,
+      },
+    });
+    fixture.configuration.mcp = [];
+    let mcp: McpClient;
+    if (code === 'deadline') {
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() - 121000);
+      try {
+        mcp = new McpClient({ profile: 'local' });
+      } finally {
+        clock.mockRestore();
+      }
+    } else
+      mcp = new McpClient({ profile: 'local', ...(code === 'byte-limit' ? { limits: { transportBytes: 1 } } : {}) });
+    try {
+      expect((await run(fixture, mcp)).status).toBe('incomplete');
+      const report = parseReviewDocument(
+        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+      );
+      expect(report.records[0]!.attempts).toMatchObject([
+        { failure: { code: 'conversation-tool', retryable: false, tool: { name: 'capture_read_file', code } } },
+      ]);
+      expect(report.records[0]!.attempts).toHaveLength(1);
+      expect(report.usage.modelCalls).toBe(2);
+      expect(report.usage.toolCalls).toBe(1);
+      expect(report.coverage.complete).toBe(false);
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it.each([1, 2])('does not exceed %i attempts when captured-tool correction keeps failing', async (maxAttempts) => {
+  const fixture = await reviewFixture(undefined, {
+    reviewResponse: {
+      choices: [
+        {
+          index: 0,
+          finish_reason: 'tool_calls',
+          message: {
+            role: 'assistant',
+            content: null,
+            tool_calls: [
+              {
+                id: 'range-error',
+                type: 'function',
+                function: {
+                  name: 'capture_read_file',
+                  arguments: JSON.stringify({ path: 'run.ts', startLine: 1, endLine: 1001 }),
+                },
+              },
+            ],
+          },
+        },
+      ],
+    },
+  });
+  fixture.configuration.mcp = [];
+  fixture.configuration.review.maxAttempts = maxAttempts;
+  try {
+    expect((await run(fixture)).status).toBe('incomplete');
+    const report = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(report.records[0]!.attempts).toHaveLength(maxAttempts);
+    for (const attempt of report.records[0]!.attempts)
+      expect(attempt.failure).toMatchObject({ tool: { code: 'invalid-line-range' } });
+    expect(report.usage.modelCalls).toBe(1 + maxAttempts);
+    expect(report.usage.toolCalls).toBe(maxAttempts);
+    expect(report.coverage.complete).toBe(false);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('preserves a safe MCP result failure code and alias without retrying a failed connection', async () => {
+  const fixture = await reviewFixture(undefined, { mcpMode: 'deep-result' });
+  try {
+    expect((await run(fixture)).status).toBe('incomplete');
+    const text = await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8');
+    const report = parseReviewDocument(JSON.parse(text));
+    expect(report.records[0]!.attempts).toHaveLength(1);
+    expect(report.records[0]!.attempts[0]!.failure).toMatchObject({
+      code: 'conversation-tool',
+      retryable: false,
+      tool: { name: 'mcp_0_0', code: 'json-depth' },
+    });
+    expect(text).not.toContain('synthetic-selected-token');
+    expect(text).not.toContain('synthetic-tool-token');
+    expect(text).not.toContain('nested');
+  } finally {
+    await fixture.close();
+  }
+});
+
 it('observes actual review lifecycle and completed files without changing validated results', async () => {
   const fixture = await reviewFixture();
   const events: Parameters<ReviewProgressObserver>[0][] = [];
@@ -1003,6 +1166,160 @@ it('cancels model work at the shared deadline and uses the remaining budget for 
   }
 });
 
+it.each(['openai-chat-completions', 'openai-responses'] as const)(
+  'continues %s history with the exact missing-field feedback',
+  async (protocol) => {
+    const clean = { version: 4, fileId: '000001', outcome: 'clean', contextRequests: [], findings: [] };
+    const fixture = await reviewFixture(clean, {
+      omitImpact: true,
+      candidateForRequest: (request) =>
+        JSON.stringify(request).includes('Review correction feedback')
+          ? {
+              ...clean,
+              impactAnalysis: {
+                status: 'not-applicable',
+                changedSymbols: [],
+                callers: [],
+                summary: '',
+                limitation: '',
+              },
+            }
+          : clean,
+    });
+    fixture.configuration.bindings[0]!.protocol = protocol;
+    try {
+      expect((await run(fixture)).status).toBe('completed');
+      const review = parseReviewDocument(
+        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+      );
+      expect(review.records[0]!.attempts).toMatchObject([
+        { kind: 'initial', failure: { rejection: { keyword: 'required', missingProperty: 'impactAnalysis' } } },
+        { kind: 'correction', outcome: 'clean' },
+      ]);
+      expect(review.usage.modelCalls).toBe(4);
+      const correction = fixture.modelRequests.at(-1)!;
+      const history = correction.messages ?? correction.input;
+      expect(history).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            role: 'user',
+            content: expect.stringContaining('"missingProperty":"impactAnalysis"'),
+          }),
+        ]),
+      );
+      expect(JSON.stringify(history)).toContain('"outcome\\":\\"clean');
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it.each(['openai-chat-completions', 'openai-responses'] as const)(
+  'corrects invalid %s tool arguments without dispatching the rejected call',
+  async (protocol) => {
+    const fixture = await reviewFixture(undefined, { reviewToolValue: 3 });
+    fixture.configuration.bindings[0]!.protocol = protocol;
+    try {
+      expect((await run(fixture)).status).toBe('completed');
+      const review = parseReviewDocument(
+        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+      );
+      expect(review.records[0]!.attempts).toMatchObject([
+        { kind: 'initial', failure: { code: 'model-output-schema' } },
+        { kind: 'correction', outcome: 'clean' },
+      ]);
+      expect(fixture.calls).toEqual([]);
+      const correction = fixture.modelRequests.at(-1)!;
+      expect(JSON.stringify(correction.messages ?? correction.input)).toContain('tool-arguments-invalid');
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it('does not replay a selected tool credential decoded from a rejected answer', async () => {
+  const secret = 'synthetic-tool-token';
+  const encoded = Array.from(secret, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`).join(
+    '',
+  );
+  const fixture = await reviewFixture(undefined, {
+    reviewResponse: {
+      choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: `{"private":"${encoded}"}` } }],
+    },
+  });
+  try {
+    expect((await run(fixture)).status).toBe('incomplete');
+    expect(JSON.stringify(fixture.modelRequests.at(-1)).includes(encoded.replaceAll('\\', '\\\\'))).toBe(false);
+    const report = await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8');
+    expect(report).not.toContain(secret);
+    expect(report).not.toContain(encoded);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('does not start another review after its single corrective continuation is exhausted', async () => {
+  const fixture = await reviewFixture(undefined, { omitImpact: true });
+  fixture.configuration.review.maxAttempts = 5;
+  try {
+    expect((await run(fixture)).status).toBe('incomplete');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([
+      { kind: 'initial', failure: { rejection: { missingProperty: 'impactAnalysis' } } },
+      { kind: 'correction', failure: { rejection: { missingProperty: 'impactAnalysis' } } },
+    ]);
+    expect(review.records[0]!.attempts).toHaveLength(2);
+    expect(fixture.modelRequests).toHaveLength(4);
+    expect(review.coverage.complete).toBe(false);
+    expect(review.verdict.status).toBe('inconclusive');
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('cancels a corrective continuation at the original run deadline', async () => {
+  let entered!: () => void;
+  const correcting = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const fixture = await reviewFixture(undefined, {
+    omitImpact: true,
+    delayReviewForRequest: (request) => (JSON.stringify(request).includes('Review correction feedback') ? 2000 : 0),
+    onReviewRequest: (request) => {
+      if (JSON.stringify(request).includes('Review correction feedback')) entered();
+    },
+  });
+  fixture.configuration.run.timeoutMs = 1000;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  let pending: ReturnType<typeof run> | undefined;
+  try {
+    pending = run(fixture);
+    void pending.catch(() => undefined);
+    await Promise.race([
+      correcting,
+      pending.then(() => {
+        throw new Error('Review ended before correction');
+      }),
+    ]);
+    await vi.advanceTimersByTimeAsync(900);
+    expect((await pending).status).toBe('deadline-exhausted');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([
+      { kind: 'initial', failure: { code: 'model-output-schema' } },
+      { kind: 'correction', elapsedMs: 900, failure: { code: 'review-interrupted' } },
+    ]);
+    expect(review.usage.pendingModelCalls).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    await pending?.catch(() => undefined);
+    await fixture.close();
+  }
+});
+
 it('corrects an empty optional suggestion using bounded feedback without relaxing validation', async () => {
   const candidate = (suggestedChange?: string) => ({
     version: 4,
@@ -1031,6 +1348,13 @@ it('corrects an empty optional suggestion using bounded feedback without relaxin
     expect(retry).toBeDefined();
     expect(JSON.stringify(retry)).toContain('omit suggestedChange');
     expect(JSON.stringify(retry)).toContain('redline-file-review/v13');
+    expect(retry).toHaveProperty(
+      'messages',
+      expect.arrayContaining([
+        expect.objectContaining({ role: 'assistant', content: expect.stringContaining('"suggestedChange":""') }),
+        expect.objectContaining({ role: 'tool', tool_call_id: 'review-tool' }),
+      ]),
+    );
   } finally {
     await fixture.close();
   }
@@ -1124,7 +1448,9 @@ it.each([
       )!;
       const messages = retry.messages as { role: string; content: string }[];
       expect(
-        messages.find((message) => message.content.startsWith('Review correction feedback'))?.content,
+        messages.find(
+          (message) => typeof message.content === 'string' && message.content.startsWith('Review correction feedback'),
+        )?.content,
       ).not.toContain(injected);
       expect(messages[0]!.role).toBe('system');
       expect(
@@ -1202,19 +1528,25 @@ it('records exact configured request timeouts and elapsed time without mistaking
   }
 });
 
-it('does not grant correction retries a second run-budget allowance', async () => {
+it.each([2, 3])('does not grant a continuation a new model-call allowance, cap=%s', async (cap) => {
   const fixture = await reviewFixture(undefined, { omitImpact: true });
-  fixture.configuration.run.maxModelCalls = 2;
+  fixture.configuration.run.maxModelCalls = cap;
   try {
     expect((await run(fixture)).status).toBe('incomplete');
     const review = parseReviewDocument(
       JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
     );
-    expect(review.records[0]!.attempts).toMatchObject([
-      { failure: { stage: 'budget', code: 'budget-model-calls', retryable: false } },
-    ]);
-    expect(review.usage.modelCalls).toBe(2);
-    expect(fixture.modelRequests).toHaveLength(2);
+    const exhausted = { failure: { stage: 'budget', code: 'budget-model-calls', retryable: false } };
+    expect(review.records[0]!.attempts).toMatchObject(
+      cap === 2
+        ? [exhausted]
+        : [
+            { kind: 'initial', failure: { code: 'model-output-schema' } },
+            { ...exhausted, kind: 'correction' },
+          ],
+    );
+    expect(review.usage.modelCalls).toBe(cap);
+    expect(fixture.modelRequests).toHaveLength(cap);
     expect(review.coverage.complete).toBe(false);
   } finally {
     await fixture.close();

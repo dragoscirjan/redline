@@ -1,5 +1,4 @@
-import type { ValidateFunction } from 'ajv';
-import { Ajv2020 } from 'ajv/dist/2020.js';
+import { compileZodSchema, type SchemaValidator } from '../schema.ts';
 import { json, object } from './contracts.ts';
 import { safeModelRejection } from './rejection.ts';
 import { ModelFailure, type JsonObject, type JsonValue } from './types.ts';
@@ -29,7 +28,7 @@ const keywords = new Set([
 ]);
 
 /** Bounded structural schemas only: no remote references, regexes, formats or executable validators. */
-export function compileModelSchema(schema: JsonObject): ValidateFunction {
+export function compileModelSchema(schema: JsonObject): SchemaValidator {
   let nodes = 0;
   const visit = (value: unknown, depth: number): void => {
     if (++nodes > 512 || depth > 12) throw new ModelFailure('invalid-request');
@@ -51,12 +50,9 @@ export function compileModelSchema(schema: JsonObject): ValidateFunction {
     }
   };
   visit(schema, 0);
-  // Ajv's const/enum equality expects the same ordinary JSON object model as parsed answers.
   const canonical = JSON.parse(JSON.stringify(json(schema, 'invalid-request')));
   try {
-    return new Ajv2020({ strict: true, allErrors: false, validateFormats: false, ownProperties: true }).compile(
-      canonical,
-    );
+    return compileZodSchema(canonical);
   } catch {
     throw new ModelFailure('invalid-request');
   }
@@ -82,7 +78,7 @@ function schemaInstancePath(path: string, schema: unknown): string {
   }
   return safe.length === 0 ? '' : `/${safe.join('/')}`;
 }
-export function parseModelJson(text: string, validate: ValidateFunction): JsonValue {
+export function parseModelJson(text: string, validate: SchemaValidator): JsonValue {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -90,18 +86,18 @@ export function parseModelJson(text: string, validate: ValidateFunction): JsonVa
     throw new ModelFailure('output-schema', undefined, { rejection: { subcode: 'json-syntax' } });
   }
   if (!validate(value)) {
-    const error = validate.errors?.[0];
-    const rejection = safeModelRejection({
-      subcode: 'json-schema',
-      ...(error === undefined
-        ? {}
-        : {
-            path: schemaInstancePath(error.instancePath, validate.schema),
-            schemaPath: error.schemaPath,
-            keyword: error.keyword,
-          }),
+    const rejections = (validate.errors ?? []).slice(0, 8).flatMap((error) => {
+      const safe = safeModelRejection({
+        subcode: 'json-schema',
+        path: schemaInstancePath(error.instancePath, validate.schema),
+        schemaPath: error.schemaPath,
+        keyword: error.keyword,
+        ...(error.missingProperty === undefined ? {} : { missingProperty: error.missingProperty }),
+      });
+      return safe === undefined ? [] : [safe];
     });
-    throw new ModelFailure('output-schema', undefined, rejection === undefined ? undefined : { rejection });
+    const rejection = rejections[0] ?? { subcode: 'json-schema' as const };
+    throw new ModelFailure('output-schema', undefined, { rejection, rejections });
   }
   return json(value, 'output-schema');
 }

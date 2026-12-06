@@ -5,8 +5,9 @@ import type { CodeContextProvider } from '../code-context/provider.ts';
 import { ToolAllowance } from '../mcp/contracts.ts';
 import type { ToolDispatcher } from '../mcp/tools.ts';
 import type { ModelBindings } from '../model-runtime/bindings.ts';
+import { json } from '../model-runtime/contracts.ts';
 import type { ConversationRunner, ConversationContext } from '../model-runtime/conversation.ts';
-import type { ConversationTool, ModelDriver } from '../model-runtime/types.ts';
+import type { ConversationCheckpoint, ConversationTool, ModelDriver } from '../model-runtime/types.ts';
 import type { CapturedRevision } from '../revision-source/types.ts';
 import { attemptDiagnostic, boundary, ReviewAttemptFailure, safeNativeFinish, sourceBoundary } from './attempt.ts';
 import { authorityDigest, loadAuthoritativeContext, type ReviewBundle } from './bundle.ts';
@@ -21,6 +22,33 @@ import { reviewCorrectionFeedback } from './retry-feedback.ts';
 import { synthesizeReview } from './synthesis.ts';
 import type { FileReviewInput, FileReviewRecord, ReviewDocument, PublishedFinding, ReviewAttempt } from './types.ts';
 
+interface ReviewCheckpoint extends ConversationCheckpoint {
+  readonly indexQueryObserved: boolean;
+}
+function credentialSafeCheckpoint(value: ConversationCheckpoint, redaction: ToolAllowance): boolean {
+  const native: unknown = JSON.parse(value.continuation.state);
+  if (JSON.stringify(redaction.redact(native)) !== JSON.stringify(native)) return false;
+  const pending: unknown[] = [native, value.messages];
+  while (pending.length > 0) {
+    const item = pending.pop();
+    if (typeof item === 'string') {
+      let decoded: unknown;
+      try {
+        decoded = JSON.parse(item);
+      } catch {
+        continue;
+      }
+      try {
+        const bounded = json(decoded, 'invalid-response');
+        if (JSON.stringify(redaction.redact(bounded)) !== JSON.stringify(bounded)) return false;
+      } catch {
+        return false;
+      }
+    } else if (Array.isArray(item)) pending.push(...item);
+    else if (item !== null && typeof item === 'object') pending.push(...Object.values(item));
+  }
+  return true;
+}
 export interface ReviewEngineContext {
   readonly configuration: ReviewConfiguration;
   readonly drivers: readonly ModelDriver[];
@@ -65,6 +93,8 @@ export class ReviewEngine {
     attempt: number,
     feedback?: string,
     interrupted?: (attempt: ReviewAttempt) => void,
+    checkpoint?: ReviewCheckpoint,
+    onCheckpoint?: (checkpoint: ReviewCheckpoint) => void,
   ) {
     return Effect.suspend(() => {
       const started = performance.now();
@@ -103,7 +133,7 @@ export class ReviewEngine {
                   tool.route.connectionId === selectedQuery.connectionId &&
                   tool.route.name === selectedQuery.name,
               );
-        let indexQueryObserved = false;
+        let indexQueryObserved = checkpoint?.indexQueryObserved ?? false;
         const observedTools: Pick<ToolDispatcher, 'call'> = {
           call: (request, toolContext) =>
             context.conversationContext.tools.call(request, toolContext).pipe(
@@ -150,8 +180,16 @@ export class ReviewEngine {
           binding,
           {
             version: 1,
+            ...(checkpoint === undefined ? {} : { continuation: checkpoint.continuation }),
             messages:
-              feedback === undefined ? prompt.messages : [...prompt.messages, { role: 'user', content: feedback }],
+              checkpoint === undefined
+                ? feedback === undefined
+                  ? prompt.messages
+                  : [...prompt.messages, { role: 'user', content: feedback }]
+                : [
+                    ...checkpoint.messages,
+                    { role: 'user', content: feedback ?? 'Return the corrected candidate document.' },
+                  ],
             tools: binding.capabilities.tools ? context.reviewTools : [],
             output: {
               mode: context.configuration.outputMode,
@@ -164,6 +202,9 @@ export class ReviewEngine {
           {
             ...context.conversationContext,
             tools: observedTools,
+            ...(onCheckpoint === undefined
+              ? {}
+              : { onCheckpoint: (value: ConversationCheckpoint) => onCheckpoint({ ...value, indexQueryObserved }) }),
             onModelObservation: (observation) => {
               nativeFinish = safeNativeFinish(observation.nativeFinish) ?? nativeFinish;
               if (
@@ -273,6 +314,12 @@ export class ReviewEngine {
       });
       const metadata = () => ({
         number: attempt,
+        kind:
+          checkpoint === undefined
+            ? attempt === 1
+              ? ('initial' as const)
+              : ('retry' as const)
+            : ('correction' as const),
         timeoutMs: configuredTimeout,
         elapsedMs: Math.max(0, performance.now() - started),
         nativeFinish,
@@ -356,7 +403,13 @@ export class ReviewEngine {
             if (context.blockedReason !== undefined) return context.completedRecords?.get(file.id) ?? record;
             const attempts: FileReviewRecord['attempts'][number][] = [];
             let feedback: string | undefined;
+            let checkpoint: ReviewCheckpoint | undefined;
+            let corrections = 0;
+            const redaction = new ToolAllowance();
+            redaction.register(context.configuration.selectedCredentials);
             for (let attempt = 1; attempt <= context.configuration.review.maxAttempts; attempt++) {
+              if (corrections >= 1) break;
+              if (checkpoint !== undefined) corrections++;
               if (reportExhausted) {
                 record = { ...record, reason: 'Review report byte limit' };
                 break;
@@ -378,6 +431,11 @@ export class ReviewEngine {
                     }),
                   );
                 },
+                checkpoint,
+                (value) => {
+                  // Never modify signed/native history or replay selected credentials in correction requests.
+                  checkpoint = credentialSafeCheckpoint(value, redaction) ? value : undefined;
+                },
               ).pipe(
                 Effect.map((value) => ({ ok: true as const, ...value })),
                 Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
@@ -386,18 +444,29 @@ export class ReviewEngine {
                 record = tried.record;
                 attempts.push(...record.attempts);
                 const diagnostic = record.attempts[0]?.failure;
-                if (record.outcome !== 'omitted' || diagnostic?.retryable !== true) break;
-                feedback = reviewCorrectionFeedback(
-                  diagnostic,
-                  record.rejectedCandidates,
-                  record.attempts[0]?.nativeFinish,
+                if (record.outcome !== 'omitted' || diagnostic?.retryable !== true || checkpoint === undefined) break;
+                feedback = String(
+                  redaction.redact(
+                    reviewCorrectionFeedback(diagnostic, record.rejectedCandidates, record.attempts[0]?.nativeFinish),
+                  ),
                 );
               } else {
                 const failed = tried.error.attempt;
                 attempts.push(failed);
                 record = { ...record, reason: failed.error };
                 if (failed.failure?.retryable !== true) break;
-                feedback = reviewCorrectionFeedback(failed.failure, [], failed.nativeFinish);
+                if (
+                  [
+                    'model-output-schema',
+                    'document-invalid',
+                    'impact-invalid',
+                    'candidate-identity-invalid',
+                    'conversation-tool',
+                  ].includes(failed.failure.code)
+                ) {
+                  if (checkpoint === undefined) break;
+                } else checkpoint = undefined;
+                feedback = String(redaction.redact(reviewCorrectionFeedback(failed.failure, [], failed.nativeFinish)));
               }
             }
             return retain(file, { ...record, attempts });

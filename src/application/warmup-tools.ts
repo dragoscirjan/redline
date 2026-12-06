@@ -1,4 +1,3 @@
-import type { ValidateFunction } from 'ajv';
 import { Effect, Exit } from 'effect';
 import { keys, name, record, type McpToolCatalog } from '../mcp/contracts.ts';
 import { compileSchema, jsonBytes } from '../mcp/schema.ts';
@@ -6,6 +5,7 @@ import type { ReviewToolResult, ToolDispatcher } from '../mcp/tools.ts';
 import { parseModelBinding } from '../model-runtime/contracts.ts';
 import type { ConversationTool } from '../model-runtime/types.ts';
 import { WARMUP_COMPONENTS, type OperationObservation, type WarmupReport } from '../review/warmup-report.ts';
+import type { SchemaValidator } from '../schema.ts';
 import { BudgetFailure } from './budget.ts';
 import type { WarmupContext, WarmupOperation, WarmupRequest } from './warmup.ts';
 
@@ -63,7 +63,7 @@ export function snapshotWarmupRequest(value: unknown): WarmupRequest {
 interface PlannedOperation {
   readonly operation: WarmupOperation;
   readonly observation: OperationObservation;
-  readonly validate: ValidateFunction;
+  readonly validate: SchemaValidator;
   readonly requires?: OperationObservation;
   readonly indexStage?: 'prepare' | 'query';
 }

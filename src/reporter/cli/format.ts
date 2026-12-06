@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { Chalk } from 'chalk';
 import stringWidth from 'string-width';
 import { readReviewProjection, type ValidatedReviewProjection } from '../../review/validated-report.ts';
-import { boundedOutput, rejectionText, terminalText } from '../text.ts';
+import { boundedOutput, rejectionText, terminalText, toolFailureText } from '../text.ts';
 
 export interface CliReviewOptions {
   readonly isTTY?: boolean;
@@ -27,6 +27,9 @@ const omissionReasons: ReadonlyMap<string, string> = new Map([
   ['budget-cancelled', 'Review work was cancelled.'],
   ['review-attempt-failed', 'Review attempt failed. No more specific diagnostic was recorded.'],
   ['model-timeout', 'A model request exceeded its configured timeout.'],
+  ['conversation-tool', 'A model-requested tool call failed. This report did not record its underlying cause.'],
+  ['conversation-tool-timeout', 'A model-requested tool call exceeded its configured timeout.'],
+  ['conversation-tool-result-bytes', 'A model-requested tool result exceeded its byte limit.'],
   ['model-incomplete', 'The model response did not complete. A length finish indicates truncation.'],
   ['model-output-schema', 'The model output failed the required document schema.'],
   ['model-provider', 'The provider rejected the request. See verbose attempt diagnostics.'],
@@ -213,8 +216,10 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
     }
   }
 
-  const omissionReason = (value: string | undefined) => {
-    const reason = terminalText(value ?? '').trim() || 'No omission reason was recorded.';
+  const omissionReason = (record: (typeof report.records)[number]) => {
+    const failure = record.attempts.at(-1)?.failure;
+    if (failure?.tool !== undefined && record.reason === failure.code) return toolFailureText(failure.tool);
+    const reason = terminalText(record.reason ?? '').trim() || 'No omission reason was recorded.';
     return omissionReasons.get(reason) ?? reason;
   };
   const omitted = report.records.filter((record) => record.outcome === 'omitted');
@@ -222,7 +227,7 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
     section('Omitted files');
     for (const record of omitted) {
       line(record.path, 2, 'warning');
-      line('Reason: ' + omissionReason(record.reason), 4, 'warning');
+      line('Reason: ' + omissionReason(record), 4, 'warning');
     }
   }
   if (options.verbose === true && report.coverage.excludedFiles.length > 0) {
@@ -238,7 +243,11 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
           `Attempt ${attempt.number}: ${attempt.failure === undefined ? attempt.outcome : `${attempt.failure.stage}/${attempt.failure.code}${attempt.failure.httpStatus === undefined ? '' : ` HTTP ${attempt.failure.httpStatus}`}`}`,
           4,
         );
-        if (attempt.failure?.rejection !== undefined) line(rejectionText(attempt.failure.rejection), 4, 'muted');
+        if (attempt.kind === 'correction') line('Continued the same conversation for correction.', 4, 'muted');
+        if (attempt.failure?.tool !== undefined) line(toolFailureText(attempt.failure.tool), 4, 'muted');
+        for (const rejection of attempt.failure?.rejections ??
+          (attempt.failure?.rejection === undefined ? [] : [attempt.failure.rejection]))
+          line(rejectionText(rejection), 4, 'muted');
         line(
           `Timeout ${attempt.timeoutMs ?? 'unavailable'} ms; elapsed ${attempt.elapsedMs === null ? 'unavailable' : Math.round(attempt.elapsedMs)} ms; output tokens ${attempt.usage?.outputTokens ?? 'unavailable'}; finish ${attempt.nativeFinish ?? 'unavailable'}.`,
           4,
@@ -270,11 +279,7 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
     section('Limitations');
     for (const limitation of report.limitations) {
       output.bullet(limitation.message);
-      if (limitation.code === 'required-files-omitted')
-        groupedReasons(
-          omitted.map((record) => omissionReason(record.reason)),
-          'file',
-        );
+      if (limitation.code === 'required-files-omitted') groupedReasons(omitted.map(omissionReason), 'file');
       else if (limitation.code === 'candidates-rejected')
         groupedReasons(
           report.records.flatMap((record) => record.rejectedCandidates.map((candidate) => candidate.reason)),

@@ -14,10 +14,14 @@ export async function reviewFixture(
   options: {
     mcpMode?: string;
     delayReviewMs?: number;
+    delayReviewForRequest?: (request: Readonly<Record<string, unknown>>) => number;
     onReview?: (root: string, repository: string) => Promise<void>;
-    onReviewRequest?: () => void;
+    onReviewRequest?: (request: Readonly<Record<string, unknown>>) => void;
     omitImpact?: boolean;
-    reviewToolValue?: string;
+    reviewToolValue?: unknown;
+    reviewToolName?: string;
+    reviewToolArguments?: unknown;
+    reviewToolIndex?: unknown;
     chatFields?: Readonly<Record<string, unknown>>;
     fenceWithoutJsonObject?: boolean;
     baseFiles?: Readonly<Record<string, string | Uint8Array>>;
@@ -84,14 +88,15 @@ export async function reviewFixture(
     const body = JSON.parse(Buffer.concat(chunks).toString());
     modelRequests.push(body);
     const review = JSON.stringify(body.messages ?? body.input).includes('redline-file-review/v13');
-    if (review) options.onReviewRequest?.();
+    if (review) options.onReviewRequest?.(body);
     if (review && !notified) {
       notified = true;
       await options.onReview?.(root, repository);
     }
-    if (review && options.delayReviewMs !== undefined) {
+    const delay = options.delayReviewForRequest?.(body) ?? options.delayReviewMs;
+    if (review && delay !== undefined && delay > 0) {
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, options.delayReviewMs);
+        const timer = setTimeout(resolve, delay);
         response.once('close', () => {
           clearTimeout(timer);
           resolve();
@@ -137,7 +142,9 @@ export async function reviewFixture(
     const tool =
       review && !toolsUsed.has(fileId)
         ? body.tools?.find((tool: { name?: string; function?: { name: string } }) =>
-            (tool.function?.name ?? tool.name ?? '').startsWith('mcp_'),
+            options.reviewToolName === undefined
+              ? (tool.function?.name ?? tool.name ?? '').startsWith('mcp_')
+              : (tool.function?.name ?? tool.name) === options.reviewToolName,
           )
         : undefined;
     if (tool) toolsUsed.add(fileId);
@@ -154,10 +161,13 @@ export async function reviewFixture(
           tool_calls: [
             {
               id: 'review-tool',
+              ...(options.reviewToolIndex === undefined ? {} : { index: options.reviewToolIndex }),
               type: 'function',
               function: {
                 name: toolName,
-                arguments: JSON.stringify({ value: options.reviewToolValue ?? 'review probe' }),
+                arguments: JSON.stringify(
+                  options.reviewToolArguments ?? { value: options.reviewToolValue ?? 'review probe' },
+                ),
               },
             },
           ],
@@ -178,7 +188,9 @@ export async function reviewFixture(
                         call_id: 'review-tool',
                         status: 'completed',
                         name: toolName,
-                        arguments: JSON.stringify({ value: options.reviewToolValue ?? 'review probe' }),
+                        arguments: JSON.stringify(
+                          options.reviewToolArguments ?? { value: options.reviewToolValue ?? 'review probe' },
+                        ),
                       },
                     ],
                   }

@@ -14,6 +14,161 @@ async function wire(...args: Parameters<typeof wireFixture>) {
   return fixture;
 }
 
+it('accepts bounded OpenRouter tool-call index metadata without replaying it or changing call routing', async () => {
+  const server = await wire('chat', (_request, response) =>
+    response.end(
+      JSON.stringify(
+        server.requests.length === 1
+          ? {
+              ...chatReply(),
+              choices: [
+                {
+                  finish_reason: 'tool_calls',
+                  message: {
+                    role: 'assistant',
+                    content: null,
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: 'indexed-call',
+                        type: 'function',
+                        function: { name: 'capture_read_diff', arguments: '{"fileId":"000001"}' },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }
+          : chatReply('{"ok":true}'),
+      ),
+    ),
+  );
+  const base = fixtureBinding(server.baseURL);
+  const binding = { ...base, capabilities: { ...base.capabilities, jsonObject: true } };
+  const request = {
+    ...fixtureRequest(),
+    reasoning: { effort: 'high' as const },
+    output: {
+      mode: 'json-object' as const,
+      name: 'answer',
+      schema: {
+        type: 'object',
+        properties: { ok: { type: 'boolean' } },
+        required: ['ok'],
+        additionalProperties: false,
+      },
+    },
+    tools: [
+      {
+        name: 'capture_read_diff',
+        description: 'Synthetic captured diff',
+        parameters: {
+          type: 'object',
+          properties: { fileId: { type: 'string', minLength: 6, maxLength: 6 } },
+          required: ['fileId'],
+          additionalProperties: false,
+        },
+      },
+    ],
+  };
+  const driver = new OpenAiDriver();
+  const first = await Effect.runPromise(driver.generate(binding, request));
+  expect(first.toolCalls).toEqual([{ id: 'indexed-call', name: 'capture_read_diff', arguments: { fileId: '000001' } }]);
+  expect(first.finish).toBe('tool-calls');
+  const second = await Effect.runPromise(
+    driver.generate(binding, {
+      ...request,
+      continuation: first.continuation,
+      messages: [{ role: 'tool', callId: 'indexed-call', content: '{"ok":true}' }],
+    }),
+  );
+  expect(second.json).toEqual({ ok: true });
+  expect(server.requests[0]!.body).toMatchObject({
+    reasoning_effort: 'high',
+    response_format: { type: 'json_object' },
+  });
+  const history = server.requests[1]!.body.messages as { role: string; tool_calls?: unknown[] }[];
+  const assistant = history.find((message) => message.role === 'assistant');
+  expect(assistant?.tool_calls?.[0]).not.toHaveProperty('index');
+  expect(assistant?.tool_calls?.[0]).toHaveProperty('id', 'indexed-call');
+});
+
+it.each([-1, 0.5, 256, '0', null])('rejects invalid tool-call index metadata %j', async (index) => {
+  const server = await wire('chat', (_request, response) =>
+    response.end(
+      JSON.stringify({
+        ...chatReply(),
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [
+                { index, id: 'indexed-call', type: 'function', function: { name: 'lookup', arguments: '{}' } },
+              ],
+            },
+          },
+        ],
+      }),
+    ),
+  );
+  const error = await Effect.runPromise(
+    Effect.flip(
+      new OpenAiDriver().generate(fixtureBinding(server.baseURL), {
+        ...fixtureRequest(),
+        tools: [{ name: 'lookup', description: '', parameters: { type: 'object' } }],
+      }),
+    ),
+  );
+  expect(error).toMatchObject({
+    code: 'invalid-response',
+    rejection: { path: '/choices/0/message/tool_calls/0/index' },
+  });
+});
+
+it('still rejects unknown native tool-call fields alongside a valid index', async () => {
+  const server = await wire('chat', (_request, response) =>
+    response.end(
+      JSON.stringify({
+        ...chatReply(),
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'indexed-call',
+                  type: 'function',
+                  private_metadata: 'private value',
+                  function: { name: 'lookup', arguments: '{}' },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    ),
+  );
+  const error = await Effect.runPromise(
+    Effect.flip(
+      new OpenAiDriver().generate(fixtureBinding(server.baseURL), {
+        ...fixtureRequest(),
+        tools: [{ name: 'lookup', description: '', parameters: { type: 'object' } }],
+      }),
+    ),
+  );
+  expect(error).toMatchObject({
+    code: 'invalid-response',
+    rejection: { subcode: 'native-unexpected-field', path: '/choices/0/message/tool_calls/0' },
+  });
+  expect(JSON.stringify(error)).not.toContain('private_metadata');
+  expect(JSON.stringify(error)).not.toContain('private value');
+});
+
 it('uses the real SDK native Chat endpoint and returns normalized text, usage, and finish metadata', async () => {
   const server = await wire('chat');
   const result = await Effect.runPromise(new OpenAiDriver().generate(fixtureBinding(server.baseURL), fixtureRequest()));

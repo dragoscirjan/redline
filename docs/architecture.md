@@ -47,7 +47,7 @@ CLI / stdio RPC / shared editor client
 
 The local review portion now executes through this dependency structure. RPC, publication, answer reuse and operational-event export remain proposed or gated. `ReviewDependencies` has no publisher. `PublicationDependencies` has no model drivers or MCP client. Publication replay must not rerun models or infer findings from Markdown. These declarations express the boundary; they do not implement or prove authorization.
 
-The implemented MCP slice adds SDK `1.32.2` and Ajv `8.20.0` alongside Effect `4.1.5`. It is intended to own application lifecycle, scopes, expected operational failure, bounded concurrency, deadlines and shared retry accounting. SDKs should own transport and native protocol details. Pure validators, synthesis and formatters remain ordinary functions. Do not introduce a runtime per helper or a second SDK agent loop.
+The implemented MCP slice uses SDK `1.32.2` and Zod `4.6.7` alongside Effect `4.1.5`. It is intended to own application lifecycle, scopes, expected operational failure, bounded concurrency, deadlines and shared retry accounting. SDKs should own transport and native protocol details. Pure validators, synthesis and formatters remain ordinary functions. Do not introduce a runtime per helper or a second SDK agent loop.
 
 ### Declared review class relationships
 
@@ -131,7 +131,7 @@ The neutral finding/evidence/verification/remediation/synthesis declarations are
 
 The aggregate report/driver metadata migration is not settled. The [OpenAI module contract](./model-drivers.md) defines explicit capability declarations and opaque binding-local continuation for the first SDK family. Cross-family continuation semantics, global configuration/flag migration, cache identity, artifact trust, publication receipts, privacy events and editor projections remain undecided. The scoped MCP configuration is defined separately in [its accepted contract](./mcp.md). These use named `unknown` aliases where no schema has been agreed. They are not nominal types, runtime validation or evidence of authorization. Do not access or persist their fields until their specification is accepted.
 
-No fake legacy harness values, default endpoints, role routes, output modes, cache TTLs, collector settings or credential formats were invented. MCP protocol validation belongs to the SDK; Ajv validates the bounded tool-schema subset and tool arguments/results. This does not replace finding/report validation. The existing authoritative schema remains the reuse baseline until an explicitly versioned migration.
+No fake legacy harness values, default endpoints, role routes, output modes, cache TTLs, collector settings or credential formats were invented. MCP protocol validation belongs to the SDK; Zod validates the bounded tool-schema subset and tool arguments/results. The shared `src/schema.ts` adapter preserves the existing JSON Schema wire contracts without coercion, default insertion, or unknown-field stripping. Project-owned validation no longer imports Ajv; SDK transitive dependencies remain SDK-owned. This does not replace finding/report validation. The existing authoritative schema remains the reuse baseline until an explicitly versioned migration.
 
 ## Unfinished bodies
 

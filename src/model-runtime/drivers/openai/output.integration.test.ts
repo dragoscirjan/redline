@@ -20,6 +20,57 @@ const schema = {
   additionalProperties: false,
 };
 
+it('identifies missing required fields without disclosing validation data', async () => {
+  const server = await wire('chat', (_request, response) => response.end(JSON.stringify(chatReply('{}'))));
+  const error = await Effect.runPromise(
+    Effect.flip(
+      new OpenAiDriver().generate(fixtureBinding(server.baseURL), {
+        ...fixtureRequest(),
+        output: { mode: 'portable-json', name: 'answer', schema },
+      }),
+    ),
+  );
+  expect(error).toMatchObject({
+    code: 'output-schema',
+    rejection: {
+      subcode: 'json-schema',
+      path: '',
+      schemaPath: '#/required',
+      keyword: 'required',
+      missingProperty: 'ok',
+    },
+  });
+  expect(JSON.stringify(error)).not.toContain('"message":');
+});
+
+it('retains a bounded list of missing fields for one corrective continuation', async () => {
+  const server = await wire('chat', (_request, response) => response.end(JSON.stringify(chatReply('{}'))));
+  const properties = Object.fromEntries(
+    Array.from({ length: 12 }, (_, index) => [`field${index}`, { type: 'string' }]),
+  );
+  const error = await Effect.runPromise(
+    Effect.flip(
+      new OpenAiDriver().generate(fixtureBinding(server.baseURL), {
+        ...fixtureRequest(),
+        output: {
+          mode: 'portable-json',
+          name: 'answer',
+          schema: { type: 'object', properties, required: Object.keys(properties) },
+        },
+      }),
+    ),
+  );
+  expect(error).toHaveProperty(
+    'rejections',
+    expect.arrayContaining([
+      expect.objectContaining({ missingProperty: 'field0' }),
+      expect.objectContaining({ missingProperty: 'field7' }),
+    ]),
+  );
+  expect(Reflect.get(error, 'rejections')).toHaveLength(8);
+  expect(JSON.stringify(error)).not.toContain('continuation');
+});
+
 it.each(['chat', 'responses'] as const)(
   'retains %s schema rules and paths without model-controlled keys or values',
   async (api) => {

@@ -30,7 +30,12 @@ export function attemptDiagnostic(error: unknown, modelResponded = false): Revie
         error.status !== undefined &&
         ([408, 409, 429].includes(error.status) || (error.status >= 500 && error.status <= 599)));
     const rejection = safeModelRejection(error.rejection);
+    const rejections = error.rejections?.slice(0, 8).flatMap((issue) => {
+      const safe = safeModelRejection(issue);
+      return safe === undefined ? [] : [safe];
+    });
     return {
+      ...(rejections === undefined ? {} : { rejections }),
       ...(rejection === undefined ? {} : { rejection }),
       stage: 'model',
       code: `model-${error.code}`,
@@ -44,7 +49,8 @@ export function attemptDiagnostic(error: unknown, modelResponded = false): Revie
     return {
       stage: 'conversation',
       code: `conversation-${error.code}`,
-      retryable: error.code === 'tool-timeout',
+      retryable: error.code === 'tool-timeout' || error.correctable,
+      ...(error.tool === undefined ? {} : { tool: error.tool }),
     };
   return { stage: 'unknown', code: 'review-attempt-failed', retryable: false };
 }

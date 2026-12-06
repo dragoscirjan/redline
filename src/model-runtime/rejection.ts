@@ -7,6 +7,7 @@ export function safeModelRejection(value: ModelRejection | undefined): ModelReje
     typeof input === 'string' && input.length <= 512 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(input);
   return {
     subcode: value.subcode,
+    ...(path(value.missingProperty) ? { missingProperty: value.missingProperty } : {}),
     ...(path(value.path) ? { path: value.path } : {}),
     ...(path(value.schemaPath) ? { schemaPath: value.schemaPath } : {}),
     ...(typeof value.keyword === 'string' && /^[a-zA-Z]{1,32}$/u.test(value.keyword) ? { keyword: value.keyword } : {}),

@@ -17,7 +17,17 @@ export function prepareConversation(value: unknown, context: ToolExecutionContex
     const input = object(json(value, code), code);
     keys(
       input,
-      ['version', 'messages', 'tools', 'output', 'maxOutputTokens', 'limits', 'reasoning', 'temperature'],
+      [
+        'version',
+        'messages',
+        'tools',
+        'output',
+        'maxOutputTokens',
+        'limits',
+        'reasoning',
+        'temperature',
+        'continuation',
+      ],
       code,
       ['version', 'messages', 'tools', 'output', 'maxOutputTokens', 'limits'],
     );
@@ -61,10 +71,14 @@ export function prepareConversation(value: unknown, context: ToolExecutionContex
         maxRequestBytes: limits.maxRequestBytes,
         maxResponseBytes: limits.maxResponseBytes,
       },
+      ...(input.continuation === undefined ? {} : { continuation: input.continuation }),
       ...(input.reasoning === undefined ? {} : { reasoning: input.reasoning }),
       ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
     });
-    if (modelRequest.output.mode === 'text' || modelRequest.messages.some((message) => message.role === 'tool'))
+    if (
+      modelRequest.output.mode === 'text' ||
+      (modelRequest.continuation === undefined && modelRequest.messages.some((message) => message.role === 'tool'))
+    )
       throw new ConversationFailure(code);
     return { modelRequest, routes, toolTimeoutMs, maxToolResultBytes };
   } catch {

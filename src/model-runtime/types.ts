@@ -96,16 +96,66 @@ export interface ConversationTool {
 }
 export type ConversationFailureCode =
   'invalid-request' | 'invalid-response' | 'model' | 'tool' | 'tool-timeout' | 'tool-result-bytes';
+export const TOOL_FAILURE_CODES = [
+  'invalid-input',
+  'invalid-line-range',
+  'invalid-path',
+  'invalid-file-id',
+  'invalid-query',
+  'invalid-arguments',
+  'invalid-name',
+  'source-missing',
+  'access-denied',
+  'capture-changed',
+  'symlink-denied',
+  'source-byte-limit',
+  'binary-source',
+  'source-depth',
+  'source-file-limit',
+  'invalid-manifest',
+  'deadline',
+  'byte-limit',
+  'attempt-limit',
+  'busy',
+  'invalid-session',
+  'tool-denied',
+  'unknown-connection',
+  'discovery-required',
+  'invalid-result',
+  'json-depth',
+  'transport-failed',
+  'session-closed',
+  'invalid-body',
+  'invalid-json',
+  'redaction-collision',
+  'redaction-failed',
+  'destination-denied',
+  'redirect-denied',
+  'operation-failed',
+] as const;
+export interface ConversationToolDiagnostic {
+  readonly name: string;
+  readonly code: (typeof TOOL_FAILURE_CODES)[number];
+}
 export class ConversationFailure extends Error {
   readonly code: ConversationFailureCode;
-  constructor(code: ConversationFailureCode) {
+  readonly tool: ConversationToolDiagnostic | undefined;
+  readonly correctable: boolean;
+  constructor(code: ConversationFailureCode, tool?: ConversationToolDiagnostic, correctable = false) {
     super(`Conversation ${code}`);
     this.name = 'ConversationFailure';
     this.code = code;
+    this.tool = tool;
+    this.correctable = correctable;
   }
+}
+export interface ConversationCheckpoint {
+  readonly continuation: ModelContinuation;
+  readonly messages: readonly ModelMessage[];
 }
 export interface ConversationRequest {
   readonly version: 1;
+  readonly continuation?: ModelContinuation;
   readonly messages: readonly ModelMessage[];
   readonly tools: readonly ConversationTool[];
   readonly output: Exclude<OutputPolicy, { mode: 'text' }>;
@@ -167,6 +217,7 @@ export interface ModelRejection {
   readonly path?: string;
   readonly schemaPath?: string;
   readonly keyword?: string;
+  readonly missingProperty?: string;
 }
 export class ModelFailure extends Error {
   readonly code: ModelFailureCode;
@@ -174,6 +225,15 @@ export class ModelFailure extends Error {
   readonly usage: ModelResponse['usage'] | undefined;
   readonly nativeFinish: string | undefined;
   readonly rejection: ModelRejection | undefined;
+  readonly rejections: readonly ModelRejection[] | undefined;
+  #recovery: (ConversationCheckpoint & { readonly responseBytes: number }) | undefined;
+  recovery(): (ConversationCheckpoint & { readonly responseBytes: number }) | undefined {
+    return this.#recovery;
+  }
+  withRecovery(value: ConversationCheckpoint & { readonly responseBytes: number }): this {
+    this.#recovery = value;
+    return this;
+  }
   constructor(
     code: ModelFailureCode,
     status?: number,
@@ -181,6 +241,7 @@ export class ModelFailure extends Error {
       readonly usage?: ModelResponse['usage'];
       readonly nativeFinish?: string;
       readonly rejection?: ModelRejection;
+      readonly rejections?: readonly ModelRejection[];
     },
   ) {
     super(`Model ${code}`);
@@ -190,6 +251,7 @@ export class ModelFailure extends Error {
     this.usage = observed?.usage;
     this.nativeFinish = observed?.nativeFinish;
     this.rejection = observed?.rejection;
+    this.rejections = observed?.rejections;
   }
 }
 

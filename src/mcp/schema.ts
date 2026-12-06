@@ -1,6 +1,5 @@
-import type { ValidateFunction } from 'ajv';
-import { Ajv2020 } from 'ajv/dist/2020.js';
-import { McpFailure, record } from './contracts.ts';
+import { compileZodSchema, type SchemaValidator } from '../schema.ts';
+import { McpFailure } from './contracts.ts';
 
 /** Reject cycles, non-JSON values and excessive depth before stringify or recursive SDK validation. */
 export function jsonBytes(value: unknown, limit: number): number {
@@ -74,7 +73,7 @@ const keywords = new Set([
 ]);
 
 /** A deliberately finite JSON Schema 2020-12 subset, with no references, regexes or executable extensions. */
-export function compileSchema(schema: unknown, limit: number): ValidateFunction {
+export function compileSchema(schema: unknown, limit: number): SchemaValidator {
   jsonBytes(schema, limit);
   let nodes = 0;
   const visit = (value: unknown, depth: number): void => {
@@ -94,9 +93,7 @@ export function compileSchema(schema: unknown, limit: number): ValidateFunction 
   };
   visit(schema, 0);
   try {
-    // A fresh schema namespace prevents server-selected identifiers from sharing compiled validators.
-    const ajv = new Ajv2020({ strict: true, allErrors: false, validateFormats: false, ownProperties: true });
-    return ajv.compile(record(schema));
+    return compileZodSchema(schema);
   } catch {
     throw new McpFailure('invalid-schema');
   }

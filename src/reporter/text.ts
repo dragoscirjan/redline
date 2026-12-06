@@ -16,7 +16,7 @@ export function toolFailureText(tool: ConversationToolDiagnostic): string {
     'source-byte-limit': 'The requested source exceeds the read byte limit.',
     'binary-source': 'The requested source is not supported UTF-8 text.',
     deadline: 'The shared MCP runtime lifetime expired.',
-    'byte-limit': 'The shared MCP byte allowance was exhausted.',
+    'byte-limit': 'The tool data exceeded a configured byte limit.',
     'attempt-limit': 'The shared MCP attempt allowance was exhausted.',
     busy: 'The MCP runtime could not admit another operation.',
     'invalid-session': 'The configured MCP session is no longer available.',

@@ -232,7 +232,8 @@ export class McpClient {
           const raw = await callCapturedTool(capture, call, this.allowance, combined);
           combined.throwIfAborted();
           const content = this.allowance.redact(raw);
-          this.allowance.chargeBytes(jsonBytes(content, this.allowance.limits.messageBytes));
+          // Local capture scans/results do not consume the external MCP transport allowance.
+          jsonBytes(content, this.allowance.limits.messageBytes);
           return { status: 'success', content, redacted: JSON.stringify(content) !== JSON.stringify(raw) };
         } finally {
           release();

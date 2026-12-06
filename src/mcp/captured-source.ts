@@ -33,10 +33,7 @@ async function read(
   signal: AbortSignal,
   limit = allowance.limits.messageBytes,
 ): Promise<string> {
-  return readCapturedText(root, sourcePath, limit, signal, (bytes) => {
-    allowance.check();
-    allowance.chargeBytes(bytes);
-  });
+  return readCapturedText(root, sourcePath, limit, signal, () => allowance.check());
 }
 async function files(
   root: string,

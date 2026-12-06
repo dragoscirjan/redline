@@ -88,7 +88,8 @@ const reviewProperties = {
   version: { type: 'integer', const: 4 },
   fileId: { type: 'string', minLength: 6, maxLength: 6 },
   outcome: enumeration('clean', 'findings', 'omitted'),
-  reason: text(500),
+  // Only omitted outcomes require a nonempty reason; the authoritative parser enforces that condition.
+  reason: text(500, 0),
   contextRequests: array(object({ candidateIndex: integer(0), direction: enumeration('incoming', 'outgoing') }), 2),
   findings: array(
     {

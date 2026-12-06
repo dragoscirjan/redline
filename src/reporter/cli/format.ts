@@ -219,6 +219,14 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
   const omissionReason = (record: (typeof report.records)[number]) => {
     const failure = record.attempts.at(-1)?.failure;
     if (failure?.tool !== undefined && record.reason === failure.code) return toolFailureText(failure.tool);
+    if (failure?.code === 'model-output-schema' && record.reason === failure.code) {
+      const issues = failure.rejections ?? (failure.rejection === undefined ? [] : [failure.rejection]);
+      const missing = issues.flatMap((issue) =>
+        issue.missingProperty === undefined ? [] : [`${issue.path ?? ''}/${issue.missingProperty}`],
+      );
+      if (missing.length > 0) return `Model response omitted required fields: ${missing.join(', ')}.`;
+      if (issues[0] !== undefined) return `Model response failed schema validation. ${rejectionText(issues[0])}.`;
+    }
     const reason = terminalText(record.reason ?? '').trim() || 'No omission reason was recorded.';
     return omissionReasons.get(reason) ?? reason;
   };

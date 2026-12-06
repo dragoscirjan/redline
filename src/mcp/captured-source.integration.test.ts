@@ -172,7 +172,7 @@ describe('captured-source review tools', () => {
       await dispatch(captured, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 100 } }),
     ).toMatchObject({ content: { inert: 2, complete: false } });
   });
-  it('bounds source reads, aggregate scan bytes and shared captured-tool attempts', async () => {
+  it('bounds source reads and attempts without charging capture calls to external transport bytes', async () => {
     const captured = await capture();
     const sourceLimit = new McpClient({ profile: 'local', limits: { messageBytes: 10 } });
     await expect(
@@ -183,14 +183,73 @@ describe('captured-source review tools', () => {
       ),
     ).rejects.toThrow('source-byte-limit');
     const scanLimit = new McpClient({ profile: 'local', limits: { transportBytes: 10 } });
-    await expect(
-      dispatch(captured, { kind: 'capture', name: 'search', arguments: { query: 'needle', limit: 10 } }, scanLimit),
-    ).rejects.toThrow('byte-limit');
+    expect(
+      await dispatch(
+        captured,
+        { kind: 'capture', name: 'search', arguments: { query: 'needle', limit: 10 } },
+        scanLimit,
+      ),
+    ).toMatchObject({ status: 'success', content: { complete: true } });
     const attempts = new McpClient({ profile: 'local', limits: { attempts: 1 } });
     await dispatch(captured, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 10 } }, attempts);
     await expect(
       dispatch(captured, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 10 } }, attempts),
     ).rejects.toThrow('attempt-limit');
+  });
+  it('keeps captured tools usable after repeated scans exceed the old shared 16 MiB allowance', async () => {
+    const captured = await capture();
+    await Promise.all(
+      Array.from({ length: 8 }, (_, index) =>
+        writeFile(join(captured.sourceDirectory, `scan-${index}.ts`), 'x'.repeat(128 * 1024 - 1) + '\n'),
+      ),
+    );
+    const client = new McpClient({ profile: 'local' });
+    for (let scan = 0; scan < 18; scan++)
+      expect(
+        await dispatch(
+          captured,
+          {
+            kind: 'capture',
+            name: 'search',
+            arguments: { query: 'absent-query', limit: 1 },
+          },
+          client,
+        ),
+      ).toMatchObject({ status: 'success', content: { matches: [], complete: true } });
+    expect(
+      await dispatch(
+        captured,
+        {
+          kind: 'capture',
+          name: 'read_file',
+          arguments: { path: 'example.ts', startLine: 1, endLine: 1 },
+        },
+        client,
+      ),
+    ).toMatchObject({ content: { text: 'first\r\n' } });
+    expect(
+      await dispatch(
+        captured,
+        {
+          kind: 'capture',
+          name: 'list_files',
+          arguments: { prefix: '', limit: 100 },
+        },
+        client,
+      ),
+    ).toMatchObject({ status: 'success' });
+    expect(
+      await dispatch(
+        captured,
+        {
+          kind: 'capture',
+          name: 'read_diff',
+          arguments: { fileId: '000001' },
+        },
+        client,
+      ),
+    ).toMatchObject({ content: { fileId: '000001' } });
+    expect(client.usage()).toEqual({ attempts: 21, bytes: 0, active: 0 });
   });
   it('rejects unknown connections, shell-like tool requests and extra arguments', async () => {
     const captured = await capture();
@@ -314,13 +373,19 @@ describe('captured-source review tools', () => {
       await dispatch(incomplete, { kind: 'capture', name: 'search', arguments: { query: 'needle', limit: 10 } }),
     ).toMatchObject({ content: { complete: false } });
   });
-  it('charges rendered captured results to the shared byte allowance', async () => {
+  it('bounds each captured result without exhausting later capture calls', async () => {
     const captured = await capture();
     await writeFile(join(captured.sourceDirectory, 'a'), 'a\n');
-    const client = new McpClient({ profile: 'local', limits: { transportBytes: 128 } });
+    const longPath = 'x'.repeat(200);
+    await writeFile(join(captured.sourceDirectory, longPath), 'a\n');
+    const client = new McpClient({ profile: 'local', limits: { transportBytes: 128, messageBytes: 128 } });
     const request = { kind: 'capture', name: 'read_file', arguments: { path: 'a', startLine: 1, endLine: 1 } } as const;
     expect(await dispatch(captured, request, client)).toMatchObject({ status: 'success' });
-    await expect(dispatch(captured, request, client)).rejects.toThrow('byte-limit');
+    await expect(
+      dispatch(captured, { ...request, arguments: { ...request.arguments, path: longPath } }, client),
+    ).rejects.toThrow('byte-limit');
+    expect(await dispatch(captured, request, client)).toMatchObject({ status: 'success' });
+    expect(client.usage()).toEqual({ attempts: 3, bytes: 0, active: 0 });
   });
   it('cancels captured-source work and releases its shared operation slot', async () => {
     const captured = await capture();

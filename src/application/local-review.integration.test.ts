@@ -120,6 +120,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
       expect(report.usage.modelCalls).toBe(3);
       expect(report.usage.toolCalls).toBe(3);
       expect(JSON.stringify(fixture.modelRequests[1]!.tools)).toContain('at most 1000 lines');
+      expect(fixture.modelRequests.at(-1)).toHaveProperty('tools');
       const corrected = JSON.stringify(fixture.modelRequests.at(-1));
       expect(corrected).toContain('invalid-line-range');
       expect(corrected).toContain('review-tool');
@@ -132,7 +133,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
   },
 );
 
-it.each(['source-missing', 'byte-limit', 'deadline'] as const)(
+it.each(['source-missing', 'source-byte-limit', 'deadline'] as const)(
   'retains a blocking captured-tool %s diagnostic without retrying or renewing its allowance',
   async (code) => {
     const fixture = await reviewFixture(undefined, {
@@ -153,7 +154,10 @@ it.each(['source-missing', 'byte-limit', 'deadline'] as const)(
         clock.mockRestore();
       }
     } else
-      mcp = new McpClient({ profile: 'local', ...(code === 'byte-limit' ? { limits: { transportBytes: 1 } } : {}) });
+      mcp = new McpClient({
+        profile: 'local',
+        ...(code === 'source-byte-limit' ? { limits: { messageBytes: 1 } } : {}),
+      });
     try {
       expect((await run(fixture, mcp)).status).toBe('incomplete');
       const report = parseReviewDocument(
@@ -234,6 +238,113 @@ it('preserves a safe MCP result failure code and alias without retrying a failed
     await fixture.close();
   }
 });
+
+it.each(['openai-chat-completions', 'openai-responses'] as const)(
+  'accepts an empty optional reason on a complete %s candidate without wasting a correction',
+  async (protocol) => {
+    const fixture = await reviewFixture({
+      version: 4,
+      fileId: '000001',
+      outcome: 'clean',
+      reason: '',
+      contextRequests: [],
+      findings: [],
+    });
+    Object.assign(fixture.configuration.bindings[0]!, { protocol });
+    try {
+      expect((await run(fixture)).status).toBe('completed');
+      const report = parseReviewDocument(
+        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+      );
+      expect(report.records[0]!.attempts).toMatchObject([{ kind: 'initial', outcome: 'clean' }]);
+      expect(report.records[0]!.attempts).toHaveLength(1);
+      expect(report.records[0]).not.toHaveProperty('reason');
+      expect(report.usage.modelCalls).toBe(3);
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it('keeps an omitted candidate with an empty reason blocked by authoritative document validation', async () => {
+  const fixture = await reviewFixture({
+    version: 4,
+    fileId: '000001',
+    outcome: 'omitted',
+    reason: '',
+    contextRequests: [],
+    findings: [],
+  });
+  try {
+    expect((await run(fixture)).status).toBe('incomplete');
+    const report = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(report.coverage.complete).toBe(false);
+    expect(report.records[0]!.attempts).toHaveLength(2);
+    for (const attempt of report.records[0]!.attempts)
+      expect(attempt.failure).toMatchObject({ stage: 'document', code: 'document-invalid' });
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each(['openai-chat-completions', 'openai-responses'] as const)(
+  'finalizes a malformed %s document without offering more tools, preserving the original native history',
+  async (protocol) => {
+    const clean = { version: 4, fileId: '000001', outcome: 'clean', contextRequests: [], findings: [] };
+    const fixture = await reviewFixture(clean, {
+      omitImpact: true,
+      candidateForRequest: (request) =>
+        JSON.stringify(request).includes('Review correction feedback')
+          ? {
+              ...clean,
+              impactAnalysis: {
+                status: 'not-applicable',
+                changedSymbols: [],
+                callers: [],
+                summary: 'Synthetic format correction.',
+                limitation: '',
+              },
+            }
+          : clean,
+    });
+    Object.assign(fixture.configuration.bindings[0]!, { protocol });
+    Object.assign(fixture.configuration.bindings[0]!.controls, { reasoning: { effort: 'high' } });
+    if (protocol === 'openai-chat-completions') {
+      Object.assign(fixture.configuration, { outputMode: 'json-object' });
+      Object.assign(fixture.configuration.bindings[0]!.capabilities, { jsonObject: true, strictJson: false });
+    }
+    try {
+      expect((await run(fixture)).status).toBe('completed');
+      const report = parseReviewDocument(
+        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+      );
+      expect(report.records[0]!.attempts).toMatchObject([
+        { kind: 'initial', failure: { code: 'model-output-schema', rejection: { missingProperty: 'impactAnalysis' } } },
+        { kind: 'correction', outcome: 'clean' },
+      ]);
+      expect(report.records[0]!.attempts).toHaveLength(2);
+      expect(fixture.modelRequests[1]).toHaveProperty('tools');
+      const corrected = fixture.modelRequests.at(-1)!;
+      expect(corrected).not.toHaveProperty('tools');
+      expect(corrected.response_format).toEqual(
+        protocol === 'openai-chat-completions' ? { type: 'json_object' } : undefined,
+      );
+      expect(protocol === 'openai-chat-completions' ? corrected.reasoning_effort : corrected.reasoning).toEqual(
+        protocol === 'openai-chat-completions' ? 'high' : { effort: 'high' },
+      );
+      const nativeHistory = JSON.stringify(corrected.messages ?? corrected.input);
+      expect(nativeHistory).toContain('review-tool');
+      expect(nativeHistory).toContain('Review correction feedback');
+      expect(nativeHistory).toContain('impactAnalysis');
+      expect(report.usage.modelCalls).toBe(4);
+      expect(fixture.calls).toEqual(['echo']);
+    } finally {
+      await fixture.close();
+    }
+  },
+);
 
 it('observes actual review lifecycle and completed files without changing validated results', async () => {
   const fixture = await reviewFixture();
@@ -1230,6 +1341,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
       ]);
       expect(fixture.calls).toEqual([]);
       const correction = fixture.modelRequests.at(-1)!;
+      expect(correction).toHaveProperty('tools');
       expect(JSON.stringify(correction.messages ?? correction.input)).toContain('tool-arguments-invalid');
     } finally {
       await fixture.close();

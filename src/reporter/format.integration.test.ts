@@ -62,6 +62,18 @@ it('explains attempt stages, unknown usage and configured timeouts in CLI and Ma
   }
 });
 
+it('shows the actual missing document fields in the default CLI omission summary', async () => {
+  const fixture = await presentationFixture(undefined, { omitImpact: true });
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const output = formatCliReview(fixture.result.projection, { columns: 200 });
+    expect(output).toContain('Model response omitted required fields: /impactAnalysis.');
+    expect(output).not.toContain('The model output failed the required document schema.');
+  } finally {
+    await fixture.close();
+  }
+});
+
 it('explains captured-tool failures in the default CLI summary and Markdown', async () => {
   const fixture = await presentationFixture(
     undefined,

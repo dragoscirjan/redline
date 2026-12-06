@@ -195,7 +195,7 @@ export function credentialRedactionValues(credentials: Readonly<Record<string, s
   return [...secrets];
 }
 
-/** One allowance per MCP runtime, shared by every connection and captured-source call. */
+/** Shared lifetime/attempt bounds cover all tools; aggregate I/O bytes cover external MCP transports only. */
 export class ToolAllowance {
   readonly limits: McpLimits;
   readonly deadline: number;

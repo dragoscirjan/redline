@@ -30,7 +30,7 @@ export function reviewTools(
       read_file:
         'Read immutable captured source, at most 1000 lines per call. Use a capture-relative path without dot segments. startLine and endLine are positive inclusive line numbers; endLine must be >= startLine. startLine must not exceed EOF except for an empty file at line 1.',
       search:
-        'Search immutable captured source for a nonempty single-line literal query, at most 256 characters. limit is 1 through 1000. Source scans consume the shared MCP byte allowance; prefer read_file for known paths. Results may be incomplete.',
+        'Search immutable captured source for a nonempty single-line literal query, at most 256 characters. limit is 1 through 1000. Source scans stay local and do not consume external MCP transport bytes. Results may be incomplete.',
       read_diff: 'Read the authoritative captured patch for a fileId of exactly six decimal digits, not a path.',
     };
     const tools: ConversationTool[] = names.map((name, index) => ({

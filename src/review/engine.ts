@@ -404,6 +404,7 @@ export class ReviewEngine {
             const attempts: FileReviewRecord['attempts'][number][] = [];
             let feedback: string | undefined;
             let checkpoint: ReviewCheckpoint | undefined;
+            let finalizeDocument = false;
             let corrections = 0;
             const redaction = new ToolAllowance();
             redaction.register(context.configuration.selectedCredentials);
@@ -416,9 +417,11 @@ export class ReviewEngine {
               }
               if (attempt === 1)
                 context.onFileStart?.({ fileId: file.id, path: file.newPath ?? file.oldPath ?? file.id });
-              const tried = yield* attemptFile(
+              const tried:
+                | { readonly ok: true; readonly result: CandidateValidationResult; readonly record: FileReviewRecord }
+                | { readonly ok: false; readonly error: ReviewAttemptFailure } = yield* attemptFile(
                 { capture, fileId: file.id },
-                context,
+                finalizeDocument ? { ...context, reviewTools: [] } : context,
                 attempt,
                 feedback,
                 (interrupted) => {
@@ -451,7 +454,7 @@ export class ReviewEngine {
                   ),
                 );
               } else {
-                const failed = tried.error.attempt;
+                const failed: ReviewAttempt = tried.error.attempt;
                 attempts.push(failed);
                 record = { ...record, reason: failed.error };
                 if (failed.failure?.retryable !== true) break;
@@ -466,6 +469,14 @@ export class ReviewEngine {
                 ) {
                   if (checkpoint === undefined) break;
                 } else checkpoint = undefined;
+                // Complete an already-generated document without another tool/analysis cycle.
+                // Pending tool-result messages instead require the normal tool-argument repair path.
+                finalizeDocument =
+                  checkpoint !== undefined &&
+                  checkpoint.messages.length === 0 &&
+                  ['model-output-schema', 'document-invalid', 'candidate-identity-invalid'].includes(
+                    failed.failure.code,
+                  );
                 feedback = String(redaction.redact(reviewCorrectionFeedback(failed.failure, [], failed.nativeFinish)));
               }
             }

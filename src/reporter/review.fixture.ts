@@ -6,9 +6,14 @@ import { loadConfiguration } from '../application/configuration.ts';
 import { reviewFixture } from '../application/review.fixture.ts';
 import { ReviewApplication } from '../application/review.ts';
 
-export async function presentationFixture(candidate?: unknown, options?: Parameters<typeof reviewFixture>[1]) {
+export async function presentationFixture(
+  candidate?: unknown,
+  options?: Parameters<typeof reviewFixture>[1],
+  prepare?: (fixture: Awaited<ReturnType<typeof reviewFixture>>) => Promise<void>,
+) {
   const fixture = await reviewFixture(candidate, options);
   try {
+    await prepare?.(fixture);
     const path = join(fixture.root, 'configuration.json');
     await writeFile(path, JSON.stringify(fixture.configuration));
     const configuration = await Effect.runPromise(

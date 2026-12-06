@@ -36,6 +36,7 @@ export interface ReviewEngineContext {
   readonly indexingReady?: boolean;
   readonly blockedReason?: string | undefined;
   readonly completedRecords?: ReadonlyMap<string, FileReviewRecord>;
+  readonly onFileStart?: (file: { readonly fileId: string; readonly path: string }) => void;
   readonly onFileDone?: (record: FileReviewRecord) => void;
 }
 const failure = (error: unknown): string =>
@@ -130,7 +131,11 @@ export class ReviewEngine {
           version: 1,
           messages: prompt.messages,
           tools: binding.capabilities.tools ? context.reviewTools : [],
-          output: { mode: 'portable-json', name: 'file_review', schema: DIRECT_REVIEW_GENERATION_SCHEMA },
+          output: {
+            mode: context.configuration.outputMode,
+            name: 'file_review',
+            schema: DIRECT_REVIEW_GENERATION_SCHEMA,
+          },
           ...selected.controls,
           limits: { ...selected.controls.limits, timeoutMs },
         },
@@ -243,6 +248,8 @@ export class ReviewEngine {
                 record = { ...record, reason: 'Review report byte limit' };
                 break;
               }
+              if (attempt === 1)
+                context.onFileStart?.({ fileId: file.id, path: file.newPath ?? file.oldPath ?? file.id });
               const tried = yield* attemptFile({ capture, fileId: file.id }, context, attempt).pipe(
                 Effect.map((value) => ({ ok: true as const, ...value })),
                 Effect.catch((error) => Effect.succeed({ ok: false as const, error })),

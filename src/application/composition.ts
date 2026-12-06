@@ -21,7 +21,7 @@ import { RunBudget, BudgetFailure } from './budget.ts';
 import type { ReviewConfiguration } from './configuration.ts';
 import { guardSelectedCredentials } from './credential-guard.ts';
 import { reviewTools } from './review-tools.ts';
-import { ReviewApplication, type ReviewRequest } from './review.ts';
+import { ReviewApplication, type ReviewProgressObserver, type ReviewRequest } from './review.ts';
 import { WarmupService } from './warmup.ts';
 export interface ReviewDependencies {
   readonly source: RevisionSource;
@@ -41,7 +41,15 @@ export interface ReviewDependencies {
 export function createReviewLayer(
   configuration: ReviewConfiguration,
   dependencies: ReviewDependencies,
+  progress?: ReviewProgressObserver,
 ): Layer.Layer<ReviewApplication, Error> {
+  const notify: ReviewProgressObserver = (event) => {
+    try {
+      progress?.(event);
+    } catch {
+      // An optional presentation observer must not change review execution or results.
+    }
+  };
   const deps = {
     ...dependencies,
     drivers: dependencies.drivers.map((driver) => guardSelectedCredentials(driver, configuration.selectedCredentials)),
@@ -58,6 +66,7 @@ export function createReviewLayer(
             const driver = deps.drivers[0];
             if (driver === undefined) return yield* Effect.fail(new Error('No selected driver'));
             yield* deps.budget.check();
+            notify({ kind: 'phase', phase: 'capture' });
             const captured = yield* Effect.acquireRelease(
               Effect.tryPromise({
                 try: (signal) => deps.source.capture(signal),
@@ -68,6 +77,12 @@ export function createReviewLayer(
             const bundle = yield* Effect.tryPromise({
               try: (signal) => loadReviewBundle(captured, signal),
               catch: () => new Error('Invalid capture bundle'),
+            });
+            notify({
+              kind: 'plan',
+              files: bundle.manifest.files
+                .filter((file) => file.reviewed)
+                .map((file) => ({ fileId: file.id, path: file.newPath ?? file.oldPath ?? file.id })),
             });
             const policy = yield* Effect.tryPromise({
               try: (signal) => loadReviewPolicy(signal),
@@ -99,8 +114,12 @@ export function createReviewLayer(
               indexingReady: warmup?.indexing.ready === true,
               blockedReason,
               completedRecords: progress,
+              onFileStart: (file: import('./review.ts').ReviewProgressFile) => notify({ kind: 'file-start', ...file }),
               onFileDone: (record: import('../review/types.ts').FileReviewRecord) => {
+                const observed = progress.has(record.fileId);
                 progress.set(record.fileId, record);
+                if (!observed)
+                  notify({ kind: 'file', fileId: record.fileId, path: record.path, outcome: record.outcome });
               },
             });
             const fallback = (reason: string, deadline: boolean) =>
@@ -112,6 +131,7 @@ export function createReviewLayer(
                 })),
               );
             const work = Effect.gen(function* () {
+              notify({ kind: 'phase', phase: 'warmup' });
               for (const server of configuration.mcp) {
                 const credentials = Object.fromEntries(
                   Object.entries(server.transport.credentials).map(([key, reference]) => [
@@ -128,7 +148,12 @@ export function createReviewLayer(
               if (selected === undefined) return yield* Effect.fail(new Error('Warmup selection missing'));
               warmup = yield* deps.warmup
                 .run(
-                  { binding: warmupBinding, controls: selected.controls, ...configuration.warmup },
+                  {
+                    binding: warmupBinding,
+                    controls: selected.controls,
+                    outputMode: configuration.outputMode,
+                    ...configuration.warmup,
+                  },
                   {
                     driver,
                     conversation: deps.conversation,
@@ -144,7 +169,11 @@ export function createReviewLayer(
                 !deps.mcp.readiness().requiredCapabilityFailure &&
                 !configuration.mcp.some((server) => server.required && !sessions.has(server.id))
                   ? undefined
-                  : 'Warmup or required tool capability failed';
+                  : warmup?.model.status === 'invalid'
+                    ? `Warmup model response rejected: ${warmup.model.failure ?? 'invalid-output'}.`
+                    : warmup?.model.status === 'failed'
+                      ? `Warmup model request failed: ${warmup.model.failure ?? 'execution-failed'}.`
+                      : 'Warmup or required tool capability failed';
               related = yield* Effect.tryPromise({
                 try: (signal) => staticHeadContext(bundle, signal),
                 catch: () => new Error('Static captured context unavailable'),
@@ -157,6 +186,7 @@ export function createReviewLayer(
                       new Set(configuration.mcp.filter((server) => server.required).map((server) => server.id)),
                     )
                   : [];
+              notify({ kind: 'phase', phase: 'review' });
               const document = yield* deps.engine.reviewChange(captured, engineContext(blockedReason));
               return {
                 ...document,
@@ -187,12 +217,18 @@ export function createReviewLayer(
                       ),
                     ),
                   );
+            notify({ kind: 'phase', phase: 'artifacts' });
             const artifacts = yield* deps.writer.write(
               document,
               { outputDirectory, capture: captured, bundle },
               { secrets: configuration.selectedCredentials },
             );
-            return { status: document.status, outputDirectory, projection: artifacts.projection };
+            return {
+              status: document.status,
+              outputDirectory,
+              projection: artifacts.projection,
+              provenanceSha256: artifacts.provenanceSha256,
+            };
           }),
         ).pipe(
           Effect.timeoutOrElse({
@@ -209,24 +245,29 @@ export function createLocalReviewLayer(
   configuration: ReviewConfiguration,
   request: ReviewRequest,
   environment: NodeJS.ProcessEnv,
+  progress?: ReviewProgressObserver,
 ): Layer.Layer<ReviewApplication, Error> {
   if (request.outputDirectory === undefined) throw new Error('Explicit output directory required');
-  return createReviewLayer(configuration, {
-    source: new GitRevisionSource(
-      { ...request, outputDirectory: request.outputDirectory },
-      { PATH: environment.PATH, SystemRoot: environment.SystemRoot },
-    ),
-    drivers: [new OpenAiDriver()],
-    bindings: new ModelBindings(configuration.selectedCredentials),
-    conversation: new ModelConversation(),
-    mcp: new McpClient({ profile: 'local' }),
-    tools: new ToolDispatcher(),
-    warmup: new WarmupService(),
-    budget: new RunBudget(configuration.run),
-    codeContext: new CodeContextProvider(),
-    engine: new ReviewEngine(),
-    writer: new ReviewWriter(),
-    reuse: new ReviewReuseStore(),
-    events: new OperationalEvents(),
-  });
+  return createReviewLayer(
+    configuration,
+    {
+      source: new GitRevisionSource(
+        { ...request, outputDirectory: request.outputDirectory },
+        { PATH: environment.PATH, SystemRoot: environment.SystemRoot },
+      ),
+      drivers: [new OpenAiDriver()],
+      bindings: new ModelBindings(configuration.selectedCredentials),
+      conversation: new ModelConversation(),
+      mcp: new McpClient({ profile: 'local' }),
+      tools: new ToolDispatcher(),
+      warmup: new WarmupService(),
+      budget: new RunBudget(configuration.run),
+      codeContext: new CodeContextProvider(),
+      engine: new ReviewEngine(),
+      writer: new ReviewWriter(),
+      reuse: new ReviewReuseStore(),
+      events: new OperationalEvents(),
+    },
+    progress,
+  );
 }

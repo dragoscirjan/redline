@@ -4,18 +4,25 @@ This record defines the owner-approved local-review contract for [#262](https://
 
 ## Select trusted configuration
 
-The command requires `--config <absolute-path>` outside the canonical reviewed repository. It does not discover configuration, map legacy flags, or use ambient SDK credentials. Strict version-1 JSON requires these groups:
+The owner-approved update in [#292](https://github.com/dragoscirjan/redline/issues/292) replaces the original explicit-only path selection. Without `--config`, the command reads `~/.config/redline/redline.json`, using `HOME` on Unix or `USERPROFILE` on Windows. An explicit `--config <absolute-path>` wins and never falls back to the default on failure. Reject an absent, empty or non-absolute home when selecting the default. Do not use the executing agent's ambient home instead of the supplied application environment.
 
-| Group      | Contract                                                                      |
-| ---------- | ----------------------------------------------------------------------------- |
-| `version`  | `1`.                                                                          |
-| `profile`  | `"local"`. Other CLI profiles fail explicitly until their integration exists. |
-| `bindings` | Existing `ModelBinding` fields plus per-binding conversation controls.        |
-| `roles`    | Explicit `warmup` and `review` binding IDs.                                   |
-| `run`      | Existing `RunLimits` shared by all stages.                                    |
-| `review`   | Finding scope, concurrency, maximum attempts, and retry timeout increment.    |
-| `mcp`      | Explicitly selected servers and tool permissions.                             |
-| `warmup`   | Existing component checks and selected/disabled indexing contract.            |
+Both paths remain subject to canonical repository exclusion, strict schema validation and explicit credential-reference selection. Redline does not search the current directory, repository, parents or `XDG_CONFIG_HOME`, create configuration, map legacy flags, or use ambient SDK credentials. A missing selected file returns exit `2` with a safe fixed-message hint, without model/MCP work or raw filesystem errors. Strict version-1 JSON requires these groups:
+
+| Group        | Contract                                                                      |
+| ------------ | ----------------------------------------------------------------------------- |
+| `version`    | `1`.                                                                          |
+| `profile`    | `"local"`. Other CLI profiles fail explicitly until their integration exists. |
+| `outputMode` | Optional `"portable-json"` or `"json-object"`; defaults to portable.          |
+| `bindings`   | Existing `ModelBinding` fields plus per-binding conversation controls.        |
+| `roles`      | Explicit `warmup` and `review` binding IDs.                                   |
+| `run`        | Existing `RunLimits` shared by all stages.                                    |
+| `review`     | Finding scope, concurrency, maximum attempts, and retry timeout increment.    |
+| `mcp`        | Explicitly selected servers and tool permissions.                             |
+| `warmup`     | Existing component checks and selected/disabled indexing contract.            |
+
+The owner-approved update in [#294](https://github.com/dragoscirjan/redline/issues/294) adds explicit native JSON-object selection. Root `outputMode: "json-object"` requires every selected warmup/review binding to declare `capabilities.jsonObject: true` and use `openai-chat-completions`. Missing, false or invalid declarations and unsupported protocols fail before execution. The selection applies to warmup and file-review calls; omitting it preserves portable output. The new capability is optional and unsupported when absent. Existing configuration groups remain required.
+
+Native JSON-object mode requests API-level JSON syntax, not native enforcement of the full schema. Retain schema instructions and all local JSON/schema, finding and captured-source checks. Reject fenced output, invalid JSON and schema mismatches without repair or fallback. The supported model module still exposes native strict JSON separately; that is not a new local profile setting.
 
 Credential references name exact environment variables. Resolve only selected references and isolate their values per model binding or MCP connection. Reject unknown settings, unavailable required capabilities, and unsupported controls. Preserve owner-selected reasoning. Never substitute providers implicitly.
 
@@ -23,11 +30,11 @@ Before execution, warn that bare local execution is unsandboxed and configured M
 
 ## Invoke the command
 
-The repository, base, configuration, and output arguments are required. The output must be a new absolute directory outside the reviewed repository, with an existing parent.
+The repository, base and output arguments are required. Configuration is optional only as a command argument; a valid trusted file must exist at the selected default or explicit path. The output must be a new absolute directory outside the reviewed repository, with an existing parent.
 
 ```text
 redline review --repository <absolute-path> --base <revision>
-  --config <absolute-path> --output <absolute-path>
+  [--config <absolute-path>] --output <absolute-path>
   --head <revision> --comparison <direct|merge-base>
 ```
 
@@ -53,6 +60,9 @@ Retain the [capture artifacts](./capture.md#inspect-artifacts). Root `warmup.jso
 - `reviews/<fileId>.json` and `reviews/<fileId>.md` for each file record.
 - `reviews/summary.json` and `reviews/summary.md` for the execution summary.
 - `reviews/review.json` and `reviews/review.md` for the authoritative aggregate review and its projection.
+- `reviews/provenance.json` for the version-1 inventory of authoritative capture, bundle, source and aggregate review bytes.
+
+The writer emits provenance last, after JSON and Markdown succeed. The review result returns `provenanceSha256`, and the CLI prints `Provenance SHA-256: <digest>`. Retain that digest through a trusted channel outside the artifact if you intend to use future replay. A digest copied from untrusted input does not establish authority. Direct writer callers must supply the complete persisted capture, including `capture.json`. Missing/unsafe capture inputs or manifest-write failure fail execution while retaining completed reports. Replay and GitHub publication remain unimplemented; see the [approved delivery contract](./replay-publication-contract.md).
 
 Keep model finding-document version 4. Direct-runtime candidates retain the parked native `impactAnalysis` metadata alongside that finding portion. Validate and remove the impact metadata before parsing v4; re-resolve its caller citations from captured head and downgrade checked indexing claims without a successful per-file selected query. Migrate persisted file records from version 4 to 5, summaries from version 3 to 4, and aggregate reviews from version 2 to 3. Replace harness metadata with direct-runtime identity and explicit binding, driver, and native-API metadata. Include capture identity, policy digest, usage, coverage, omissions, and candidate rejection reasons. Never invent legacy harness identities for direct drivers.
 
@@ -64,11 +74,15 @@ Disable result-cache reuse until N07-A. Keep verifier activation gated. Restore 
 
 ## Presentation handoff for #260
 
-Core source validation and selected-credential redaction now live in `src/review/validated-report.ts`. After those checks, core creates an immutable, process-local `ValidatedReviewProjection`. `readReviewProjection()` rejects raw model output, parsed artifact JSON and copied handles. Parsing an artifact does not grant source authority; artifact replay remains unavailable.
+Core source validation and selected-credential redaction now live in `src/review/validated-report.ts`. After those checks, core creates an immutable, process-local `ValidatedReviewProjection`. Its presentation records now include already-redacted omission reasons and rejected-candidate diagnostics. The CLI groups these recorded explanations instead of inferring causes from model text or changing review behavior. Each category shows at most eight reason groups and points to reports for additional groups. `readReviewProjection()` rejects raw model output, parsed artifact JSON and copied handles. Parsing an artifact does not grant source authority; artifact replay remains unavailable.
 
 `ReviewWriter` retains create-only JSON and filesystem ownership. It saves the JSON artifacts before calling the pure file-Markdown formatter. It returns the projection only after artifact writing succeeds. `ReviewApplication` passes that handle to callers; the CLI renders it without rereading saved JSON. CLI parsing, help errors, capability selection and exit codes remain in the entrypoint. Formatters do not discover credentials, read source files, run models or publish.
 
-The terminal formatter accepts explicit TTY, color and column capabilities. It uses `Intl.Segmenter` and `string-width@8.3.0` to wrap full graphemes by display cells, with ambiguous-width characters treated as narrow. A grapheme too wide for the available line becomes `?` in terminal output; artifacts retain the full text. Redirected output contains no color or progress animation. Reviewed control characters cannot become terminal commands. Markdown escapes prose and HTML, quotes fix prompts and chooses fences longer than embedded backtick runs. JSON retains the validated bytes; presentation sanitization does not modify authoritative artifacts.
+The presentation-only update in [#295](https://github.com/dragoscirjan/redline/issues/295) makes default CLI output compact. Keep status, coverage, verdict, findings, omission totals and all recorded limitations visible. The current CLI revision replaces default omitted/excluded path inventories with grouped recorded omission and candidate-rejection reasons. Per-file inventories and omission reasons remain in saved artifacts and explicit `--verbose` output. The `Reports` footer contains already-redacted report paths and the full provenance digest. Optional `--verbose` restores omitted/excluded inventories, per-file omission reasons, full model context and query observations in the terminal without entering the review request or changing calls, results or exit codes. The unsandboxed warning remains prominent before execution.
+
+The CLI-only progress update in [#296](https://github.com/dragoscirjan/redline/issues/296) adds opt-in `--progress`, without an alias. An optional composition observer reports capture, the captured eligible-file plan, warmup, actual file-worker starts, completed file outcomes and artifact writing. It does not replace the engine's completion accounting, enter the review request, persist events or enable telemetry. The CLI writes progress to stderr and keeps the final report on stdout. Interactive stderr uses a two-row Ora block: a dotted spinner naming an actually active file, with an additional-active count when needed, and a bounded status strip below it. Queued/running markers become green, red or yellow completed markers in captured manifest order. The processed count includes omissions and never claims complete review coverage. Long strips show an ellipsis, while counts include every eligible file. There is no scrolling per-file feed. Redirected stderr or `TERM=dumb` uses plain lifecycle lines without per-file messages, animation or carriage returns. Ora owns frame timing, cursor handling and temporary stream hooks. Stdin discarding and cursor hiding are disabled. Very narrow terminals use clipped event lines instead of animation. Chalk colors file outcomes green, red or yellow only with explicit interactive color support. Stream errors stop the spinner without removing unrelated stream listeners. Resize events redraw the bounded block; cleanup removes only the renderer's resize/error listeners. Paths pass through selected-credential redaction and terminal sanitization before display. Interactive rows are clipped by display cells. Success, failure and cancellation stop the timer. Observer/output failures cannot change review execution or authoritative results. No model prose, raw errors or inferred percentages enter progress.
+
+The terminal formatter accepts explicit TTY, color and column capabilities. Per-render Chalk instances provide status badges, cyan headings and totals, verdict colors and highlighted security warnings without mutating global color settings. Styling remains disabled for redirected output, `NO_COLOR` and `TERM=dumb`. Supplied fix diffs use green additions and red removals without changing replacement text or the unapplied/unverified disclaimer. Presentation changes do not modify authoritative JSON, saved Markdown or forge bodies. It uses `Intl.Segmenter` and `string-width@8.3.0` to wrap full graphemes by display cells, with ambiguous-width characters treated as narrow. A grapheme too wide for the available line becomes `?` in terminal output; artifacts retain the full text. Redirected output contains no color or progress animation. Reviewed control characters cannot become terminal commands. Markdown uses an outcome/coverage summary, findings-first sections, file tables and grouped model context inside a trusted details wrapper. It retains full per-file model notes and visible recorded limitations. Reviewed prose and HTML remain escaped, fix prompts remain quoted, and code fences remain longer than embedded backtick runs. JSON retains the validated bytes; presentation sanitization does not modify authoritative artifacts.
 
 The GitHub formatter requires an explicit repository, pull-request number and matching reviewed head. It preserves the existing summary/file/finding headings and ownership markers, renders validated RIGHT-side replacement lines as native suggestions, and uses a manual diff when sanitization would change replacement bytes. LEFT-side findings target removed base lines and remain manual, as do delete-only diffs. These are body formatters, not a publisher or proof of target authorization. Publication credentials, managed-object author checks, revision staleness and transport remain separate and unimplemented. No GitLab integration or generic renderer loader is added.
 

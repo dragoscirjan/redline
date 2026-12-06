@@ -11,6 +11,7 @@ export type ReasoningSummary = 'auto' | 'concise' | 'detailed';
 export interface BindingCapabilities {
   readonly tools: boolean;
   readonly strictJson: boolean;
+  readonly jsonObject?: boolean;
   readonly temperature: boolean;
   readonly reasoningEfforts: readonly ReasoningEffort[];
   readonly reasoningSummaries: readonly ReasoningSummary[];
@@ -47,7 +48,11 @@ export interface ModelTool {
 }
 export type OutputPolicy =
   | { readonly mode: 'text' }
-  | { readonly mode: 'strict-json' | 'portable-json'; readonly name: string; readonly schema: JsonObject };
+  | {
+      readonly mode: 'strict-json' | 'portable-json' | 'json-object';
+      readonly name: string;
+      readonly schema: JsonObject;
+    };
 /** Opaque, bounded native state, never a public report or a source of configuration authority. */
 export interface ModelContinuation {
   readonly version: 1;

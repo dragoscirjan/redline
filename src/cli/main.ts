@@ -3,11 +3,12 @@ import { isAbsolute } from 'node:path';
 import { Command, CommanderError } from 'commander';
 import { Effect } from 'effect';
 import { createLocalReviewLayer } from '../application/composition.ts';
-import { loadConfiguration } from '../application/configuration.ts';
+import { loadConfiguration, MissingConfigurationFile } from '../application/configuration.ts';
 import { ReviewApplication, type ReviewRequest } from '../application/review.ts';
 import { applicationStatus } from '../application/status.ts';
 import { ToolAllowance } from '../mcp/contracts.ts';
-import { formatCliReview } from '../reporter/cli/format.ts';
+import { formatCliReview, formatLocalExecutionWarning } from '../reporter/cli/format.ts';
+import { createCliProgress } from '../reporter/cli/progress.ts';
 import { terminalText } from '../reporter/text.ts';
 
 async function packageVersion(): Promise<string> {
@@ -24,16 +25,17 @@ async function packageVersion(): Promise<string> {
 interface Options {
   repository: string;
   base: string;
-  config: string;
+  config?: string;
   output: string;
   head?: string;
   comparison?: string;
   worktree?: string;
   untracked?: boolean;
+  verbose?: boolean;
+  progress?: boolean;
 }
 function reviewRequest(options: Options): ReviewRequest {
-  if (![options.repository, options.config, options.output].every(isAbsolute))
-    throw new Error('Invalid absolute paths');
+  if (![options.repository, options.output].every(isAbsolute)) throw new Error('Invalid absolute paths');
   if (options.worktree !== undefined) {
     const mode = ['staged', 'unstaged', 'all'].find((mode) => mode === options.worktree);
     if (
@@ -94,30 +96,60 @@ export async function main(
       .description('Review immutable Git changes using explicit trusted local configuration')
       .requiredOption('--repository <absolute-path>', 'Repository to capture')
       .requiredOption('--base <revision>', 'Base revision')
-      .requiredOption('--config <absolute-path>', 'Trusted configuration outside the reviewed repository')
+      .option(
+        '--config <absolute-path>',
+        'Trusted configuration outside the reviewed repository; defaults to ~/.config/redline/redline.json',
+      )
       .requiredOption('--output <absolute-path>', 'New output directory outside the reviewed repository')
       .option('--head <revision>', 'Committed head revision')
       .option('--comparison <direct|merge-base>', 'Committed comparison mode')
       .option('--worktree <staged|unstaged|all>', 'Working-tree snapshot mode')
       .option('--untracked', 'Include eligible untracked files')
+      .option('--verbose', 'Include per-file inventories, diagnostics and full model context in the final report')
+      .option('--progress', 'Show live progress on stderr; plain event lines outside interactive terminals')
       .action(async (options: Options) => {
         let request: ReviewRequest;
         let configuration;
         try {
           request = reviewRequest(options);
           configuration = await Effect.runPromise(
-            loadConfiguration({ path: options.config, repository: options.repository, environment }),
+            loadConfiguration({
+              ...(options.config === undefined ? {} : { path: options.config }),
+              repository: options.repository,
+              environment,
+            }),
           );
-        } catch {
+        } catch (error) {
           process.stderr.write(
-            'redline: invalid review arguments or trusted configuration; run redline review --help\n',
+            error instanceof MissingConfigurationFile
+              ? 'redline: configuration file not found; create ~/.config/redline/redline.json or pass --config <absolute-path>\n'
+              : 'redline: invalid review arguments or trusted configuration; run redline review --help\n',
           );
           exitCode = 2;
           return;
         }
+        const color = environment.NO_COLOR === undefined && environment.TERM !== 'dumb';
         process.stderr.write(
-          'WARNING: UNSANDBOXED local execution. Explicitly configured MCP tools can access files, networks, or commands. Redline does not run reviewed builds or scripts itself.\n',
+          formatLocalExecutionWarning({
+            isTTY: process.stderr.isTTY === true,
+            color,
+            columns: process.stderr.columns,
+          }),
         );
+        const progress =
+          options.progress === true
+            ? createCliProgress(
+                {
+                  isTTY: process.stderr.isTTY === true && environment.TERM !== 'dumb',
+                  color,
+                  get columns() {
+                    return process.stderr.columns;
+                  },
+                  stream: process.stderr,
+                },
+                configuration.selectedCredentials,
+              )
+            : undefined;
         const controller = new AbortController();
         const cancel = () => controller.abort();
         process.once('SIGINT', cancel);
@@ -127,27 +159,47 @@ export async function main(
             Effect.gen(function* () {
               const application = yield* ReviewApplication;
               return yield* application.review(request);
-            }).pipe(Effect.provide(createLocalReviewLayer(configuration, request, environment))),
+            }).pipe(Effect.provide(createLocalReviewLayer(configuration, request, environment, progress?.event))),
             { signal: controller.signal },
           );
+          progress?.finish(result.status);
           const redaction = new ToolAllowance();
           redaction.register(configuration.selectedCredentials);
+          const redactedDirectory = redaction.redact(result.outputDirectory);
+          const redactedDigest = redaction.redact(result.provenanceSha256);
+          const directory = typeof redactedDirectory === 'string' ? redactedDirectory : undefined;
+          const provenanceSha256 = typeof redactedDigest === 'string' ? redactedDigest : undefined;
           if (result.projection !== undefined)
             process.stdout.write(
               formatCliReview(result.projection, {
                 isTTY: process.stdout.isTTY === true,
-                color: environment.NO_COLOR === undefined && environment.TERM !== 'dumb',
+                color,
                 columns: process.stdout.columns,
+                verbose: options.verbose === true,
+                ...(directory === undefined
+                  ? {}
+                  : {
+                      artifacts: {
+                        directory,
+                        ...(provenanceSha256 === undefined ? {} : { provenanceSha256 }),
+                      },
+                    }),
               }),
             );
-          process.stdout.write(
-            (result.projection === undefined ? 'Review ' + result.status + '. ' : '') +
-              'Artifacts: ' +
-              terminalText(JSON.stringify(redaction.redact(result.outputDirectory)) ?? 'unavailable') +
-              '\n',
-          );
+          else {
+            // No completed projection means report files may be absent. Do not invent report links.
+            process.stdout.write(
+              'Review ' +
+                result.status +
+                '. Artifacts: ' +
+                terminalText(JSON.stringify(directory) ?? 'unavailable') +
+                '\n',
+            );
+            if (provenanceSha256 !== undefined) process.stdout.write('Provenance SHA-256: ' + provenanceSha256 + '\n');
+          }
           exitCode = result.status === 'completed' ? 0 : result.status === 'cancelled' ? 130 : 1;
         } catch {
+          progress?.finish(controller.signal.aborted ? 'cancelled' : 'failed');
           exitCode = controller.signal.aborted ? 130 : 1;
           process.stderr.write(
             controller.signal.aborted
@@ -155,6 +207,7 @@ export async function main(
               : 'redline: review failed; retained artifacts are not erased\n',
           );
         } finally {
+          progress?.finish(controller.signal.aborted ? 'cancelled' : 'failed');
           process.removeListener('SIGINT', cancel);
           process.removeListener('SIGTERM', cancel);
         }

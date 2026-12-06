@@ -22,7 +22,7 @@ import { RunBudget } from './budget.ts';
 import { createLocalReviewLayer, createReviewLayer } from './composition.ts';
 import { loadConfiguration } from './configuration.ts';
 import { reviewFixture } from './review.fixture.ts';
-import { ReviewApplication } from './review.ts';
+import { ReviewApplication, type ReviewProgressObserver } from './review.ts';
 import { WarmupService } from './warmup.ts';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -30,7 +30,11 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return { ...original, link: vi.fn(original.link) };
 });
 
-async function run(fixture: Awaited<ReturnType<typeof reviewFixture>>, mcp?: McpClient) {
+async function run(
+  fixture: Awaited<ReturnType<typeof reviewFixture>>,
+  mcp?: McpClient,
+  progress?: ReviewProgressObserver,
+) {
   const path = join(fixture.root, 'configuration.json');
   await writeFile(path, JSON.stringify(fixture.configuration));
   const configuration = await Effect.runPromise(
@@ -44,7 +48,7 @@ async function run(fixture: Awaited<ReturnType<typeof reviewFixture>>, mcp?: Mcp
   };
   const layer =
     mcp === undefined
-      ? createLocalReviewLayer(configuration, request, fixture.environment)
+      ? createLocalReviewLayer(configuration, request, fixture.environment, progress)
       : createReviewLayer(configuration, {
           source: new GitRevisionSource(request, fixture.environment),
           drivers: [new OpenAiDriver()],
@@ -67,6 +71,46 @@ async function run(fixture: Awaited<ReturnType<typeof reviewFixture>>, mcp?: Mcp
     }).pipe(Effect.provide(layer)),
   );
 }
+
+it('observes actual review lifecycle and completed files without changing validated results', async () => {
+  const fixture = await reviewFixture();
+  const events: Parameters<ReviewProgressObserver>[0][] = [];
+  try {
+    const result = await run(fixture, undefined, (event) => events.push(event));
+    expect(result.status).toBe('completed');
+    expect(events).toEqual([
+      { kind: 'phase', phase: 'capture' },
+      { kind: 'plan', files: [{ fileId: '000001', path: 'run.ts' }] },
+      { kind: 'phase', phase: 'warmup' },
+      { kind: 'phase', phase: 'review' },
+      { kind: 'file-start', fileId: '000001', path: 'run.ts' },
+      { kind: 'file', fileId: '000001', path: 'run.ts', outcome: 'clean' },
+      { kind: 'phase', phase: 'artifacts' },
+    ]);
+    expect(fixture.modelRequests).toHaveLength(3);
+    const report = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
+    expect(report).toMatchObject({ status: 'completed', coverage: { reviewedFiles: 1, omittedFiles: 0 } });
+    expect(report).not.toHaveProperty('progress');
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('keeps presentation observer failures out of review execution and authoritative results', async () => {
+  const fixture = await reviewFixture();
+  try {
+    const result = await run(fixture, undefined, () => {
+      throw new Error('broken presentation destination');
+    });
+    expect(result.status).toBe('completed');
+    expect(fixture.modelRequests).toHaveLength(3);
+    const report = await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8');
+    expect(JSON.parse(report)).toMatchObject({ status: 'completed', coverage: { reviewedFiles: 1, omittedFiles: 0 } });
+    expect(report).not.toContain('broken presentation');
+  } finally {
+    await fixture.close();
+  }
+});
 
 it.each([false, true])('reviews text changes alongside binary files, binary modified=%s', async (modified) => {
   const fixture = await reviewFixture(undefined, { baseFiles: { 'asset.bin': Buffer.from([0, 255]) } });
@@ -347,6 +391,9 @@ it('retains authoritative JSON when a later Markdown destination cannot be writt
       findings: [],
     });
     expect(await readFile(markdown, 'utf8')).toBe('existing Markdown');
+    await expect(readFile(join(fixture.outputDirectory, 'reviews/provenance.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   } finally {
     linkBoundary.mockImplementation(originalLink).mockClear();
     await fixture.close();
@@ -445,6 +492,7 @@ it('retains a finding as redacted guidance when suggestion source contains a sel
     await Promise.all([
       cp(join(fixture.outputDirectory, 'source'), join(output, 'source'), { recursive: true }),
       cp(join(fixture.outputDirectory, 'bundle'), join(output, 'bundle'), { recursive: true }),
+      cp(join(fixture.outputDirectory, 'capture.json'), join(output, 'capture.json')),
     ]);
     const capture = {
       sourceDirectory: join(output, 'source'),
@@ -795,11 +843,12 @@ it('cancels model work at the shared deadline and uses the remaining budget for 
     },
   });
   fixture.configuration.run.timeoutMs = 1000;
+  const progress: Parameters<ReviewProgressObserver>[0][] = [];
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   let pending: ReturnType<typeof run> | undefined;
   try {
     const started = performance.now();
-    pending = run(fixture);
+    pending = run(fixture, undefined, (event) => progress.push(event));
     void pending.catch(() => undefined);
     await Promise.race([
       modelStarted,
@@ -811,6 +860,9 @@ it('cancels model work at the shared deadline and uses the remaining budget for 
     await vi.advanceTimersByTimeAsync(900);
     expect((await pending).status).toBe('deadline-exhausted');
     expect(performance.now() - started).toBeLessThanOrEqual(1000);
+    expect(progress.filter((event) => event.kind === 'file')).toEqual([
+      { kind: 'file', fileId: '000001', path: 'run.ts', outcome: 'omitted' },
+    ]);
     const review = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
     expect(review).toMatchObject({
       status: 'deadline-exhausted',
@@ -1175,7 +1227,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
         version: 5,
         outcome: 'clean',
       });
-      expect(await readFile(join(fixture.outputDirectory, 'reviews/review.md'), 'utf8')).toContain('completed');
+      expect(await readFile(join(fixture.outputDirectory, 'reviews/review.md'), 'utf8')).toContain('**COMPLETED**');
       expect(fixture.calls).toContain('echo');
       expect(
         fixture.modelRequests.map((request) =>

@@ -124,6 +124,11 @@ export class OpenAiDriver implements ModelDriver {
           if (request.output.mode === 'strict-json' && !binding.capabilities.strictJson)
             throw new ModelFailure('unsupported-control');
           if (
+            request.output.mode === 'json-object' &&
+            (binding.protocol !== 'openai-chat-completions' || binding.capabilities.jsonObject !== true)
+          )
+            throw new ModelFailure('unsupported-control');
+          if (
             request.reasoning?.effort !== undefined &&
             !binding.capabilities.reasoningEfforts.includes(request.reasoning.effort)
           )
@@ -141,11 +146,13 @@ export class OpenAiDriver implements ModelDriver {
           const past = request.continuation === undefined ? [] : history(request.continuation.state);
           const validate = request.output.mode === 'text' ? undefined : compileModelSchema(request.output.schema);
           if (request.output.mode === 'strict-json') validateStrictSchema(request.output.schema);
+          if (request.output.mode === 'json-object' && request.output.schema.type !== 'object')
+            throw new ModelFailure('invalid-request');
           const validators = new Map(request.tools.map((tool) => [tool.name, compileModelSchema(tool.parameters)]));
           const source = request.messages;
           // Generated formatting policy is per-turn control, not caller conversation history.
           const instruction =
-            request.output.mode === 'portable-json'
+            request.output.mode === 'portable-json' || request.output.mode === 'json-object'
               ? {
                   role: 'system' as const,
                   content: `Return only one JSON value matching this schema: ${JSON.stringify(request.output.schema)}`,
@@ -280,14 +287,16 @@ export class OpenAiDriver implements ModelDriver {
                           },
                         })),
                       }),
-                  ...(request.output.mode !== 'strict-json'
-                    ? {}
-                    : {
+                  ...(request.output.mode === 'strict-json'
+                    ? {
                         response_format: {
                           type: 'json_schema',
                           json_schema: { name: request.output.name, strict: true, schema: request.output.schema },
                         },
-                      }),
+                      }
+                    : request.output.mode === 'json-object'
+                      ? { response_format: { type: 'json_object' } }
+                      : {}),
                   ...(request.reasoning?.effort === undefined ? {} : { reasoning_effort: request.reasoning.effort }),
                   ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
                 },

@@ -30,6 +30,7 @@ export default defineConfig({
       { text: 'Architecture and limits', link: '/architecture' },
       { text: 'Conversation contract and Pi Durable', link: '/runtime-contracts' },
       { text: 'Local review contract for #262', link: '/local-review-contract' },
+      { text: 'Replay and GitHub publication contract', link: '/replay-publication-contract' },
     ],
   },
 });

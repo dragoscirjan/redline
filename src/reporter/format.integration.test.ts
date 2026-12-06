@@ -1,14 +1,290 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { expect, it } from 'vitest';
 import { parseReviewDocument } from '../review/document.ts';
 import { finding } from '../review/report.fixture.ts';
 import { readReviewProjection, validateReviewForPresentation } from '../review/validated-report.ts';
 import { GitRevisionSource } from '../revision-source/git.ts';
-import { formatCliReview } from './cli/format.ts';
+import { formatCliReview, formatLocalExecutionWarning } from './cli/format.ts';
 import { formatFileRecord, formatFileReview } from './file/format.ts';
 import { formatGitHubFinding, formatGitHubFile, formatGitHubReview } from './github/format.ts';
 import { presentationFixture } from './review.fixture.ts';
+
+it('renders a compact terminal summary without repeating per-file model prose', async () => {
+  const fixture = await presentationFixture();
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const before = await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8');
+    const output = formatCliReview(fixture.result.projection, {
+      columns: 88,
+      artifacts: { directory: fixture.outputDirectory, provenanceSha256: 'a'.repeat(64) },
+    });
+    expect(output).toMatch(/^REDLINE {2}COMPLETED\n/u);
+    expect(output).toContain('Reviewed  1 / 1');
+    expect(output).toContain('Omitted  0');
+    expect(output).toContain('Findings  0');
+    expect(output).toContain('Verdict   Mergeable');
+    expect(output).not.toContain('Synthetic fixture does not attest semantic analysis.');
+    expect(output).not.toContain('Selected index query observed');
+    const verbose = formatCliReview(fixture.result.projection, { verbose: true });
+    expect(verbose).toContain('Synthetic fixture does not attest semantic analysis.');
+    expect(verbose).toContain('Selected index query observed: false');
+    expect(output).toContain('Reports');
+    expect(output).toContain('reviews/review.md');
+    expect(output).toContain('reviews/review.json');
+    expect(output).toContain('Provenance SHA-256: ' + 'a'.repeat(64));
+    expect(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).toBe(before);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('styles terminal badges, metrics and headings without changing report text or saved JSON', async () => {
+  const fixture = await presentationFixture();
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const before = await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8');
+    const options = { columns: 88, artifacts: { directory: fixture.outputDirectory } };
+    const plain = formatCliReview(fixture.result.projection, { ...options, isTTY: false, color: true });
+    const colored = formatCliReview(fixture.result.projection, { ...options, isTTY: true, color: true });
+    expect(colored).toContain('\u001b[42m');
+    expect(colored).toContain('\u001b[36m');
+    expect(stripVTControlCharacters(colored)).toBe(plain);
+    expect(formatCliReview(fixture.result.projection, { ...options, isTTY: true, color: false })).toBe(plain);
+    expect(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).toBe(before);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('groups complete Markdown details below a readable summary and file table', async () => {
+  const fixture = await presentationFixture();
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const output = formatFileReview(fixture.result.projection);
+    expect(output).toContain('# Redline review\n');
+    expect(output).toContain('| Reviewed | Omitted | Excluded | Findings |');
+    expect(output).toContain('| 1 / 1 | 0 | 0 | 0 |');
+    expect(output).toContain('## Files\n\n| File | Result | Model-reported impact |');
+    expect(output).toContain('<details>\n<summary>Show model-reported context for 1 file</summary>');
+    expect(output).toContain('Synthetic fixture does not attest semantic analysis\\.');
+    expect(output.indexOf('<details>')).toBeGreaterThan(output.indexOf('## Limitations'));
+    expect(output).toContain('**Selected index query observed:** false');
+    expect(output).toContain('</details>');
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('groups recorded omission reasons without listing every file or implying a clean review', async () => {
+  const fixture = await presentationFixture(undefined, undefined, async (fixture) => {
+    for (let index = 0; index < 29; index++)
+      await writeFile(
+        join(fixture.repository, `file-${String(index).padStart(2, '0')}.ts`),
+        `export const value = ${index};\n`,
+      );
+    fixture.git('add', '.');
+    fixture.git('commit', '--quiet', '-m', 'presentation batch');
+    fixture.head = fixture.git('rev-parse', 'HEAD');
+    Object.assign(fixture.configuration.run, {
+      maxModelCalls: 39,
+      maxToolCalls: 50,
+      maxOutputTokens: 100000,
+      timeoutMs: 600000,
+      maxRequestBytes: 16777216,
+      maxResponseBytes: 16777216,
+      maxConversationBytes: 2097152,
+    });
+  });
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const view = readReviewProjection(fixture.result.projection);
+    expect(view.coverage).toMatchObject({ reviewedFiles: 19, omittedFiles: 11, complete: false });
+    const output = formatCliReview(fixture.result.projection, {
+      artifacts: { directory: '<output>', provenanceSha256: 'a'.repeat(64) },
+    });
+    expect(output).toContain('REDLINE  INCOMPLETE');
+    expect(output).toContain('Reviewed  19 / 30   Omitted  11   Findings  0');
+    expect(output).toContain('Verdict   Inconclusive');
+    expect(output).toContain('Zero findings is not a clean result.');
+    expect(output).not.toContain('Synthetic fixture does not attest semantic analysis.');
+    expect(output).not.toContain('Omitted files');
+    expect(output).not.toContain('Excluded files');
+    expect(output).toContain('11 files: Model-call budget exhausted.');
+    const verbose = formatCliReview(fixture.result.projection, { verbose: true });
+    for (const record of view.records.filter((record) => record.outcome === 'omitted')) {
+      expect(output).not.toContain('  ' + record.path + '\n');
+      expect(verbose).toContain('  ' + record.path + '\n');
+    }
+    const flattened = output.replace(/\s+/gu, ' ');
+    for (const limitation of view.limitations) expect(flattened).toContain(limitation.message);
+    const markdown = formatFileReview(fixture.result.projection);
+    expect(markdown).toContain('> **INCOMPLETE** · Verdict: **inconclusive**');
+    expect(markdown).toContain('| 19 / 30 | 11 | 0 | 0 |');
+    expect(markdown.match(/\*\*omitted\*\*/gu)).toHaveLength(11);
+    expect(output).toMatchSnapshot('compact incomplete review');
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('explains recorded rejection and verification limits without inventing findings or changing artifacts', async () => {
+  const fixture = await presentationFixture({
+    version: 4,
+    fileId: '000001',
+    outcome: 'findings',
+    contextRequests: [],
+    findings: [finding({ evidence: 'invented evidence' })],
+  });
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const path = join(fixture.outputDirectory, 'reviews/review.json');
+    const before = await readFile(path, 'utf8');
+    const output = formatCliReview(fixture.result.projection);
+    expect(output).toContain('Finding evidence differs from the diff');
+    expect(output).toContain('Independent candidate verification is not enabled.');
+    expect(output).toContain('Independent fix verification is not enabled.');
+    expect(output).toContain('No independently validated changed-symbol inventory.');
+    expect(output).not.toContain('HIGH  The retry drops the cancellation signal');
+    expect(output).not.toContain('Omitted files');
+    expect(await readFile(path, 'utf8')).toBe(before);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('prioritizes validated findings and supplied fix diffs with colored added and removed code', async () => {
+  const fixture = await presentationFixture({
+    version: 4,
+    fileId: '000001',
+    outcome: 'findings',
+    contextRequests: [],
+    findings: [finding({ suggestedChange: 'return retry(request, signal);' })],
+  });
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const path = join(fixture.outputDirectory, 'reviews/review.json');
+    const before = await readFile(path, 'utf8');
+    const colored = formatCliReview(fixture.result.projection, { isTTY: true, color: true });
+    const plain = stripVTControlCharacters(colored);
+    expect(plain).toContain('HIGH  The retry drops the cancellation signal');
+    expect(plain).toContain('-return retry(request);');
+    expect(plain).toContain('+return retry(request, signal);');
+    expect(colored).toContain('\u001b[32m');
+    expect(colored).toContain('\u001b[31m');
+    expect(plain.indexOf('Findings\n')).toBeLessThan(plain.indexOf('Limitations\n'));
+    expect(plain).toContain('Proposed fix, not applied or test-verified');
+    expect(await readFile(path, 'utf8')).toBe(before);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each([
+  { reason: 'Recorded omission\n\u001b[31munsafe', expected: 'Recorded omission unsafe' },
+  { reason: '\u001b[31m', expected: 'No omission reason was recorded.' },
+  {
+    reason: 'Recorded omission synthetic-selected-token',
+    expected: 'Review attempt failed. No more specific diagnostic was recorded.',
+  },
+])('sanitizes omission reasons without bypassing the credential guard: $expected', async ({ reason, expected }) => {
+  const fixture = await presentationFixture({
+    version: 4,
+    fileId: '000001',
+    outcome: 'omitted',
+    contextRequests: [],
+    findings: [],
+    reason,
+  });
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const path = join(fixture.outputDirectory, 'reviews/review.json');
+    const before = await readFile(path, 'utf8');
+    const output = formatCliReview(fixture.result.projection);
+    expect(output.replace(/\s+/gu, ' ')).toContain(expected);
+    expect(output).not.toContain('synthetic-selected-token');
+    expect(output).not.toContain('\u001b');
+    expect(output).not.toContain('Omitted files');
+    expect(await readFile(path, 'utf8')).toBe(before);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('formats a bounded execution warning without hiding its security meaning', () => {
+  const warning = formatLocalExecutionWarning({ columns: 40, isTTY: false, color: true });
+  expect(warning).toContain('UNSANDBOXED');
+  expect(warning.replace(/\s+/gu, ' ')).toContain(
+    'Explicitly configured MCP tools can access files, networks and commands.',
+  );
+  expect(warning.replace(/\s+/gu, ' ')).toContain('Redline does not run reviewed builds or scripts itself.');
+  expect(warning.split('\n').every((line) => line.length < 40)).toBe(true);
+  expect(warning).not.toContain('\u001b');
+  const colored = formatLocalExecutionWarning({ columns: 40, isTTY: true, color: true });
+  expect(colored).toContain('\u001b[43m');
+  expect(stripVTControlCharacters(colored)).toBe(warning);
+});
+
+it('keeps collapsed model context inert without changing its recorded claims', async () => {
+  const summary = '</details><script>untrusted</script> [link](javascript:alert(1)) \u001b[31mcontext';
+  const fixture = await presentationFixture({
+    version: 4,
+    fileId: '000001',
+    outcome: 'clean',
+    contextRequests: [],
+    findings: [],
+    impactAnalysis: { status: 'not-applicable', changedSymbols: [], callers: [], summary, limitation: '' },
+  });
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const projection = fixture.result.projection;
+    const before = await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8');
+    const markdown = formatFileReview(projection);
+    expect(markdown).toContain('&lt;/details&gt;&lt;script&gt;');
+    expect(markdown).not.toContain('<script>');
+    expect(markdown.match(/<\/details>/gu)).toHaveLength(1);
+    expect(markdown).not.toContain('\u001b');
+    expect(formatCliReview(projection, { verbose: true })).not.toContain('\u001b');
+    expect(readReviewProjection(projection).records[0]?.impactAnalysis?.summary).toBe(summary);
+    expect(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).toBe(before);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('bounds report paths and the full digest on narrow terminals without interpreting controls', async () => {
+  const fixture = await presentationFixture();
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    for (const columns of [2, 8, 24, 80]) {
+      const output = formatCliReview(fixture.result.projection, {
+        columns,
+        artifacts: { directory: '/tmp/\u001b[31mreports/' + 'long-path/'.repeat(10), provenanceSha256: '0'.repeat(64) },
+      });
+      expect(output.split('\n').every((line) => line.length < columns)).toBe(true);
+      expect(output).not.toContain('\u001b');
+      expect(output.replace(/\s/gu, '')).toContain('ProvenanceSHA-256:' + '0'.repeat(64));
+    }
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('wraps long report paths at separators instead of splitting normal filenames', async () => {
+  const fixture = await presentationFixture();
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const output = formatCliReview(fixture.result.projection, {
+      columns: 100,
+      artifacts: { directory: '/tmp/' + 'a'.repeat(63) },
+    });
+    expect(output.split('\n').some((line) => line.trim() === 'review.json')).toBe(true);
+    expect(output.split('\n').every((line) => line.length < 100)).toBe(true);
+  } finally {
+    await fixture.close();
+  }
+});
 
 it('wraps CJK impact text by independently calculated terminal cells', async () => {
   const fixture = await presentationFixture({
@@ -27,17 +303,26 @@ it('wraps CJK impact text by independently calculated terminal cells', async () 
   });
   try {
     if (fixture.result.projection === undefined) throw new Error('Missing projection');
-    const output = formatCliReview(fixture.result.projection, { columns: 24 });
-    // Each 界 occupies two cells. Reserving one of 24 columns allows 11 per line, not 23.
-    expect(output.split('\n').filter((line) => line.includes('界'))).toEqual(['界'.repeat(11), '界'.repeat(11), '界']);
+    const output = formatCliReview(fixture.result.projection, { columns: 24, verbose: true });
+    // One reserved column and four indent cells leave 19 cells: nine two-cell glyphs per line.
+    expect(output.split('\n').filter((line) => line.includes('界'))).toEqual([
+      '    ' + '界'.repeat(9),
+      '    ' + '界'.repeat(9),
+      '    ' + '界'.repeat(5),
+    ]);
   } finally {
     await fixture.close();
   }
 });
 
 it.each([
-  { name: 'combining accents', glyph: 'e\u0301', count: 24, expected: ['e\u0301'.repeat(23), 'e\u0301'] },
-  { name: 'two-cell emoji', glyph: '😀', count: 12, expected: ['😀'.repeat(11), '😀'] },
+  {
+    name: 'combining accents',
+    glyph: 'e\u0301',
+    count: 24,
+    expected: ['    ' + 'e\u0301'.repeat(19), '    ' + 'e\u0301'.repeat(5)],
+  },
+  { name: 'two-cell emoji', glyph: '😀', count: 12, expected: ['    ' + '😀'.repeat(9), '    ' + '😀'.repeat(3)] },
 ])('preserves $name graphemes while fitting terminal cells', async ({ glyph, count, expected }) => {
   const fixture = await presentationFixture({
     version: 4,
@@ -55,7 +340,7 @@ it.each([
   });
   try {
     if (fixture.result.projection === undefined) throw new Error('Missing projection');
-    const output = formatCliReview(fixture.result.projection, { columns: 24 });
+    const output = formatCliReview(fixture.result.projection, { columns: 24, verbose: true });
     expect(output.split('\n').filter((line) => line.includes(glyph))).toEqual(expected);
   } finally {
     await fixture.close();
@@ -187,11 +472,11 @@ it('does not present rejected model findings and retains artifacts after a later
     ]) {
       expect(output).not.toContain(marker);
       expect(output).not.toContain('synthetic-selected-token');
-      expect(output).toContain('incomplete');
+      expect(output).toMatch(/\bincomplete\b/iu);
     }
     expect(() => formatGitHubFinding(projection, scope, 'invented-id')).toThrow('Unknown presentation finding');
     expect(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).toBe(before);
-    expect(await readFile(join(fixture.outputDirectory, 'reviews/review.md'), 'utf8')).toContain('incomplete');
+    expect(await readFile(join(fixture.outputDirectory, 'reviews/review.md'), 'utf8')).toContain('**INCOMPLETE**');
   } finally {
     await fixture.close();
   }
@@ -287,10 +572,10 @@ it('persists formatter output with finding evidence, fix guidance and quoted rep
       formatFileRecord(fixture.result.projection, '000001'),
     );
     expect(expected).toContain('```diff\n-return retry(request);\n+return retry(request, signal);\n```');
-    expect(expected).toContain('### Evidence\n\n```text\nreturn retry(request);\n```');
-    expect(expected).toContain('### Fix prompt');
+    expect(expected).toContain('#### Evidence\n\n```text\nreturn retry(request);\n```');
+    expect(expected).toContain('#### Fix prompt');
     expect(expected).not.toContain('\n> \n');
-    expect(formatCliReview(fixture.result.projection)).toContain('\n\nFindings\nrun.ts\n');
+    expect(formatCliReview(fixture.result.projection)).toContain('\n\nFindings\n  run.ts\n');
     expect(formatCliReview(fixture.result.projection)).toMatchSnapshot('terminal finding cards');
     expect(expected.replaceAll(fixture.base, '<base>').replaceAll(fixture.head, '<head>')).toMatchSnapshot(
       'saved Markdown review',
@@ -338,11 +623,12 @@ it('renders completed terminal totals without colors or progress for redirected 
     if (fixture.result.projection === undefined) throw new Error('Missing projection');
     const output = formatCliReview(fixture.result.projection, { isTTY: false, color: true, columns: 88 });
     expect(output.split('\n').slice(0, 3).join('\n')).toBe(
-      'Review completed.\nCoverage: 1/1 required files reviewed; 0 omitted; 0 excluded.\nFindings: 0',
+      'REDLINE  COMPLETED\n' + '─'.repeat(60) + '\nReviewed  1 / 1   Omitted  0   Findings  0',
     );
     expect(output).not.toContain('\u001b');
     expect(output).not.toContain('\r');
-    expect(output).toContain('Context');
+    expect(output).toContain('--verbose');
+    expect(output).not.toContain('Selected index query observed');
     expect(output).toMatchSnapshot('redirected terminal review');
   } finally {
     await fixture.close();
@@ -376,9 +662,9 @@ it('renders a saved Markdown review from the validated handoff', async () => {
   try {
     if (fixture.result.projection === undefined) throw new Error('Missing projection');
     const output = formatFileReview(fixture.result.projection);
-    expect(output).toContain('# Local review\n\nStatus: completed\n');
-    expect(output).toContain('Reviewed files: 1\nOmitted files: 0\nFindings: 0');
-    expect(output).toContain('## File impact: run\\.ts');
+    expect(output).toContain('# Redline review\n\n> **COMPLETED** · Verdict: **mergeable**');
+    expect(output).toContain('| 1 / 1 | 0 | 0 | 0 |');
+    expect(output).toContain('### run\\.ts');
     expect(output).not.toContain('synthetic-selected-token');
   } finally {
     await fixture.close();

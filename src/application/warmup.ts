@@ -36,6 +36,7 @@ export interface WarmupOperation {
 export interface WarmupRequest {
   readonly binding: ResolvedModelBinding;
   readonly controls: Pick<ConversationRequest, 'maxOutputTokens' | 'limits' | 'reasoning' | 'temperature'>;
+  readonly outputMode?: 'portable-json' | 'json-object';
   readonly components: Readonly<Partial<Record<WarmupComponent, WarmupOperation | null>>>;
   readonly indexing:
     | { readonly mode: 'disabled' }
@@ -173,7 +174,7 @@ export class WarmupService {
               },
             ],
             tools: planned.definitions,
-            output: { mode: 'portable-json', name: 'warmup_claims', schema: warmupClaimsSchema },
+            output: { mode: request.outputMode ?? 'portable-json', name: 'warmup_claims', schema: warmupClaimsSchema },
           },
           { driver: context.driver, tools: planned.tools, toolContext: context.toolContext, budget: context.budget },
         )
@@ -201,12 +202,12 @@ export class WarmupService {
         result.failure instanceof ModelFailure &&
         ['output-schema', 'invalid-response'].includes(result.failure.code)
       )
-        model = { status: 'invalid', claims: null, failure: 'invalid-output' };
+        model = { status: 'invalid', claims: null, failure: result.failure.code };
       if (result._tag === 'Success') {
         try {
           model = { status: 'valid', claims: parseWarmupClaims(result.success.candidate), failure: null };
         } catch {
-          model = { status: 'invalid', claims: null, failure: 'invalid-output' };
+          model = { status: 'invalid', claims: null, failure: 'output-schema' };
         }
       }
       const requiredCapabilityFailure = context.toolContext.mcp.readiness().requiredCapabilityFailure;

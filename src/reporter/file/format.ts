@@ -24,6 +24,15 @@ function impactMarkdown(record: PresentationRecord): string {
   return lines.join('\n');
 }
 
+function attemptMarkdown(record: PresentationRecord): string {
+  return record.attempts
+    .map(
+      (attempt) =>
+        `- Attempt ${attempt.number}: ${markdownText(attempt.failure === undefined ? attempt.outcome : `${attempt.failure.stage}/${attempt.failure.code}${attempt.failure.httpStatus === undefined ? '' : ` HTTP ${attempt.failure.httpStatus}`}`)}. Timeout ${attempt.timeoutMs ?? 'unavailable'} ms; elapsed ${attempt.elapsedMs === null ? 'unavailable' : Math.round(attempt.elapsedMs)} ms; output tokens ${attempt.usage?.outputTokens ?? 'unavailable'}; finish ${markdownText(attempt.nativeFinish ?? 'unavailable')}.`,
+    )
+    .join('\n');
+}
+
 function findingMarkdown(finding: PresentationFinding): string {
   const lines = [
     `### ${finding.severity.toUpperCase()}: ${markdownText(finding.title)}`,
@@ -115,6 +124,8 @@ export function formatFileReview(projection: ValidatedReviewProjection): string 
         '',
         impactMarkdown(record),
         '',
+        attemptMarkdown(record),
+        '',
       );
     lines.push('</details>', '');
   }
@@ -137,6 +148,10 @@ export function formatFileRecord(projection: ValidatedReviewProjection, fileId: 
     '## Model-reported context',
     '',
     impactMarkdown(record),
+    '',
+    '## Attempts',
+    '',
+    attemptMarkdown(record),
   ];
   return boundedOutput(lines.join('\n') + '\n');
 }

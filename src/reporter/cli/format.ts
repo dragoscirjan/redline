@@ -26,6 +26,16 @@ const omissionReasons: ReadonlyMap<string, string> = new Map([
   ['budget-deadline', 'Run deadline exhausted.'],
   ['budget-cancelled', 'Review work was cancelled.'],
   ['review-attempt-failed', 'Review attempt failed. No more specific diagnostic was recorded.'],
+  ['model-timeout', 'A model request exceeded its configured timeout.'],
+  ['model-incomplete', 'The model response did not complete. A length finish indicates truncation.'],
+  ['model-output-schema', 'The model output failed the required document schema.'],
+  ['model-provider', 'The provider rejected the request. See verbose attempt diagnostics.'],
+  ['model-credential-exposure', 'The credential guard rejected unsafe model data.'],
+  ['source-unavailable', 'Required captured source is unavailable.'],
+  ['capture-source-missing', 'Required captured source is missing.'],
+  ['capture-changed', 'Captured source changed during review.'],
+  ['candidate-rejected', 'Candidate validation remains unresolved.'],
+  ['candidate-schema-invalid', 'Candidate fields failed the required schema.'],
 ]);
 
 /** Wrap whole graphemes by display cells, not UTF-16 length or code-point count. */
@@ -223,6 +233,17 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
     section('Model-reported context');
     for (const record of report.records) {
       line(`${record.outcome.toUpperCase()}  ${record.path}`, 2, 'emphasis');
+      for (const attempt of record.attempts) {
+        line(
+          `Attempt ${attempt.number}: ${attempt.failure === undefined ? attempt.outcome : `${attempt.failure.stage}/${attempt.failure.code}${attempt.failure.httpStatus === undefined ? '' : ` HTTP ${attempt.failure.httpStatus}`}`}`,
+          4,
+        );
+        line(
+          `Timeout ${attempt.timeoutMs ?? 'unavailable'} ms; elapsed ${attempt.elapsedMs === null ? 'unavailable' : Math.round(attempt.elapsedMs)} ms; output tokens ${attempt.usage?.outputTokens ?? 'unavailable'}; finish ${attempt.nativeFinish ?? 'unavailable'}.`,
+          4,
+          'muted',
+        );
+      }
       const impact = record.impactAnalysis;
       line('Model-reported impact: ' + (impact?.status ?? 'unavailable'), 4, 'muted');
       if (impact !== undefined) {

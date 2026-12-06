@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path';
 import { Command, CommanderError } from 'commander';
 import { Effect } from 'effect';
 import { createLocalReviewLayer } from '../application/composition.ts';
-import { loadConfiguration, MissingConfigurationFile } from '../application/configuration.ts';
+import { ConfigurationFailure, loadConfiguration, MissingConfigurationFile } from '../application/configuration.ts';
 import { ReviewApplication, type ReviewRequest } from '../application/review.ts';
 import { applicationStatus } from '../application/status.ts';
 import { ToolAllowance } from '../mcp/contracts.ts';
@@ -34,17 +34,41 @@ interface Options {
   verbose?: boolean;
   progress?: boolean;
 }
+class ReviewArgumentFailure extends Error {
+  readonly code: string;
+  readonly field: string;
+  constructor(code: string, field: string) {
+    super(code);
+    this.code = code;
+    this.field = field;
+  }
+}
+function preflightMessage(error: unknown): string {
+  if (error instanceof MissingConfigurationFile)
+    return 'redline: config-file-not-found\n  stage: configuration\n  field: configuration.path\n  configuration file not found; create ~/.config/redline/redline.json or pass --config <absolute-path>\n';
+  if (error instanceof ReviewArgumentFailure)
+    return `redline: ${error.code}\n  stage: arguments\n  field: ${error.field}\n  run redline review --help for valid target combinations\n`;
+  if (error instanceof ConfigurationFailure) {
+    const lines = [`redline: ${error.code}`, '  stage: configuration', `  field: ${error.field}`];
+    if (error.code === 'config-token-budget-conflict') lines.push('  related field: run.maxOutputTokens');
+    if (error.range !== undefined) {
+      lines.push(`  allowed: ${error.range.minimum}..${error.range.maximum}`, '  expected: integer');
+      if (error.range.configured !== undefined) lines.push(`  configured: ${error.range.configured}`);
+    }
+    return lines.join('\n') + '\n';
+  }
+  return 'redline: preflight-failed; run redline review --help\n';
+}
 function reviewRequest(options: Options): ReviewRequest {
-  if (![options.repository, options.output].every(isAbsolute)) throw new Error('Invalid absolute paths');
+  if (!isAbsolute(options.repository))
+    throw new ReviewArgumentFailure('argument-absolute-path-required', '--repository');
+  if (!isAbsolute(options.output)) throw new ReviewArgumentFailure('argument-absolute-path-required', '--output');
   if (options.worktree !== undefined) {
     const mode = ['staged', 'unstaged', 'all'].find((mode) => mode === options.worktree);
-    if (
-      mode === undefined ||
-      options.head !== undefined ||
-      options.comparison !== undefined ||
-      (mode === 'staged' && options.untracked)
-    )
-      throw new Error('Invalid worktree target');
+    if (mode === undefined) throw new ReviewArgumentFailure('argument-invalid-value', '--worktree');
+    if (options.head !== undefined || options.comparison !== undefined)
+      throw new ReviewArgumentFailure('argument-conflict', '--worktree');
+    if (mode === 'staged' && options.untracked) throw new ReviewArgumentFailure('argument-conflict', '--untracked');
     return {
       repository: options.repository,
       base: options.base,
@@ -52,8 +76,10 @@ function reviewRequest(options: Options): ReviewRequest {
       outputDirectory: options.output,
     };
   }
-  if (options.head === undefined || options.untracked || !['direct', 'merge-base'].includes(options.comparison ?? ''))
-    throw new Error('Invalid revision target');
+  if (options.head === undefined) throw new ReviewArgumentFailure('argument-required', '--head');
+  if (options.untracked) throw new ReviewArgumentFailure('argument-conflict', '--untracked');
+  if (!['direct', 'merge-base'].includes(options.comparison ?? ''))
+    throw new ReviewArgumentFailure('argument-invalid-value', '--comparison');
   return {
     repository: options.repository,
     base: options.base,
@@ -112,19 +138,20 @@ export async function main(
         let configuration;
         try {
           request = reviewRequest(options);
-          configuration = await Effect.runPromise(
+          const loaded = await Effect.runPromise(
             loadConfiguration({
               ...(options.config === undefined ? {} : { path: options.config }),
               repository: options.repository,
               environment,
-            }),
+            }).pipe(
+              Effect.map((configuration) => ({ ok: true as const, configuration })),
+              Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
+            ),
           );
+          if (!loaded.ok) throw loaded.error;
+          configuration = loaded.configuration;
         } catch (error) {
-          process.stderr.write(
-            error instanceof MissingConfigurationFile
-              ? 'redline: configuration file not found; create ~/.config/redline/redline.json or pass --config <absolute-path>\n'
-              : 'redline: invalid review arguments or trusted configuration; run redline review --help\n',
-          );
+          process.stderr.write(preflightMessage(error));
           exitCode = 2;
           return;
         }

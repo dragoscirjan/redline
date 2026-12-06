@@ -13,6 +13,14 @@ const object = (properties: Record<string, object>, optional: readonly string[] 
   additionalProperties: false,
 });
 const boolean = { type: 'boolean' };
+const tokenUsage = object(
+  Object.fromEntries(
+    ['inputTokens', 'outputTokens', 'totalTokens', 'cachedInputTokens', 'reasoningTokens'].map((key) => [
+      key,
+      { type: ['integer', 'null'], minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+    ]),
+  ),
+);
 const trigger = object({
   fileId: text(6),
   findingId: text(26),
@@ -23,7 +31,7 @@ const trigger = object({
 });
 const record = object(
   {
-    version: { const: 5 },
+    version: { const: 6 },
     fileId: text(6),
     path: text(),
     bindingId: text(128),
@@ -46,7 +54,42 @@ const record = object(
       30,
     ),
     attempts: array(
-      object({ number: count(5), timeoutMs: count(120000), outcome: text(32), error: text(128) }, ['error']),
+      object(
+        {
+          number: count(5),
+          timeoutMs: { ...count(120000), type: ['integer', 'null'] },
+          elapsedMs: { type: ['number', 'null'], minimum: 0 },
+          usage: { ...tokenUsage, type: ['object', 'null'] },
+          nativeFinish: { ...text(64), type: ['string', 'null'] },
+          outcome: text(32),
+          error: text(128),
+          failure: object(
+            {
+              httpStatus: { type: 'integer', minimum: 100, maximum: 599 },
+              stage: {
+                enum: [
+                  'budget',
+                  'binding',
+                  'source',
+                  'prompt',
+                  'model',
+                  'conversation',
+                  'document',
+                  'evidence',
+                  'impact',
+                  'validation',
+                  'remediation',
+                  'unknown',
+                ],
+              },
+              code: text(128),
+              retryable: boolean,
+            },
+            ['httpStatus'],
+          ),
+        },
+        ['error', 'failure'],
+      ),
       5,
     ),
     context: object({ status: { const: 'partial' }, provider: { const: 'static-head' }, relatedSpans: count(4) }),
@@ -56,18 +99,11 @@ const record = object(
 const usage = object({
   modelCalls: count(),
   toolCalls: count(),
-  reservedOutputTokens: count(),
+  reservedOutputTokens: count(Number.MAX_SAFE_INTEGER),
   requestBytes: count(1073741824),
   responseBytes: count(1073741824),
   remainingMs: { type: 'number', minimum: 0 },
-  usage: object(
-    Object.fromEntries(
-      ['inputTokens', 'outputTokens', 'totalTokens', 'cachedInputTokens', 'reasoningTokens'].map((key) => [
-        key,
-        { type: ['integer', 'null'], minimum: 0 },
-      ]),
-    ),
-  ),
+  usage: tokenUsage,
   unknownModelCalls: count(),
   cost: { type: 'null' },
   cancelled: boolean,
@@ -159,7 +195,7 @@ const semantic = {
   }),
 };
 export const REVIEW_DOCUMENT_SCHEMA = object({
-  version: { const: 3 },
+  version: { const: 4 },
   kind: { const: 'local-review' },
   status: { enum: ['completed', 'incomplete', 'failed', 'cancelled', 'deadline-exhausted'] },
   identity: object({ repository: text(), base: text(64), head: text(64) }),
@@ -193,6 +229,8 @@ export const REVIEW_DOCUMENT_SCHEMA = object({
       ...object({
         excludedUntrackedFiles: count(20000),
         omittedSourceFiles: count(20000),
+        omittedRequiredSourceFiles: count(20000),
+        omittedContextSourceFiles: count(20000),
         inertSymlinks: count(20000),
         inertSubmodules: count(20000),
       }),
@@ -254,6 +292,13 @@ export function parseReviewDocument(value: unknown): ReviewDocument {
   if (!validate(value)) throw new Error('Invalid review artifact schema');
   // The closed runtime schema establishes the serialized interface, not source validity.
   const document = value as ReviewDocument;
+  const capture = document.coverage.capture;
+  if (
+    capture !== null &&
+    (capture.omittedSourceFiles !== capture.omittedRequiredSourceFiles + capture.omittedContextSourceFiles ||
+      (document.coverage.complete && capture.omittedRequiredSourceFiles > 0))
+  )
+    throw new Error('Inconsistent capture coverage');
   for (const record of document.records)
     validatePublishedCandidates(
       record.fileId,

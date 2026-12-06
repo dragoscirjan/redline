@@ -98,6 +98,93 @@ it('retains observed output overrun accounting and fails the operation rather th
   });
 });
 
+it('rejects unrepresentable aggregate output accounting without rounding or admitting further work', async () => {
+  const budget = new RunBudget({ ...limits, maxOutputTokens: Number.MAX_SAFE_INTEGER, maxModelCalls: 3 });
+  const first = await Effect.runPromise(
+    budget.reserve({ kind: 'model', outputTokens: Number.MAX_SAFE_INTEGER - 1, requestBytes: 0, conversationBytes: 0 }),
+  );
+  const second = await Effect.runPromise(
+    budget.reserve({ kind: 'model', outputTokens: 1, requestBytes: 0, conversationBytes: 0 }),
+  );
+  await Effect.runPromise(budget.record({ reservation: second, responseBytes: 0 }));
+  await expect(
+    Effect.runPromise(
+      budget.record({
+        reservation: first,
+        responseBytes: 0,
+        usage: {
+          inputTokens: 0,
+          outputTokens: Number.MAX_SAFE_INTEGER,
+          totalTokens: Number.MAX_SAFE_INTEGER,
+          cachedInputTokens: 0,
+          reasoningTokens: 0,
+        },
+      }),
+    ),
+  ).rejects.toThrow('Budget invalid-usage');
+  const snapshot = await Effect.runPromise(budget.snapshot());
+  expect(snapshot.reservedOutputTokens).toBe(Number.MAX_SAFE_INTEGER);
+  expect(Number.isSafeInteger(snapshot.reservedOutputTokens)).toBe(true);
+  await expect(Effect.runPromise(budget.check())).rejects.toThrow('Budget invalid-usage');
+});
+
+it('refunds large reservations exactly and retains unknown usage at the safe integer boundary', async () => {
+  const budget = new RunBudget({ ...limits, maxOutputTokens: Number.MAX_SAFE_INTEGER, maxModelCalls: 3 });
+  const first = await Effect.runPromise(
+    budget.reserve({ kind: 'model', outputTokens: Number.MAX_SAFE_INTEGER, requestBytes: 0, conversationBytes: 0 }),
+  );
+  await Effect.runPromise(
+    budget.record({
+      reservation: first,
+      responseBytes: 0,
+      usage: {
+        inputTokens: 0,
+        outputTokens: Number.MAX_SAFE_INTEGER - 1,
+        totalTokens: Number.MAX_SAFE_INTEGER - 1,
+        cachedInputTokens: 0,
+        reasoningTokens: 0,
+      },
+    }),
+  );
+  const second = await Effect.runPromise(
+    budget.reserve({ kind: 'model', outputTokens: 1, requestBytes: 0, conversationBytes: 0 }),
+  );
+  await Effect.runPromise(budget.record({ reservation: second, responseBytes: 0 }));
+  await expect(
+    Effect.runPromise(budget.reserve({ kind: 'model', outputTokens: 1, requestBytes: 0, conversationBytes: 0 })),
+  ).rejects.toThrow('Budget output-tokens');
+  expect(await Effect.runPromise(budget.snapshot())).toMatchObject({
+    reservedOutputTokens: Number.MAX_SAFE_INTEGER,
+    unknownModelCalls: 1,
+    modelCalls: 2,
+    pendingModelCalls: 0,
+  });
+});
+
+it('atomically enforces an owner-selected large run allowance across concurrent callers', async () => {
+  const budget = new RunBudget({ ...limits, maxOutputTokens: 1000000001 });
+  const admitted = await Effect.runPromise(
+    Effect.forEach(
+      [1, 2],
+      () =>
+        budget.reserve({ kind: 'model', outputTokens: 600000000, requestBytes: 0, conversationBytes: 0 }).pipe(
+          Effect.map(() => true),
+          Effect.catch(() => Effect.succeed(false)),
+        ),
+      { concurrency: 'unbounded' },
+    ),
+  );
+  expect(admitted.filter(Boolean)).toHaveLength(1);
+  expect(await Effect.runPromise(budget.snapshot())).toMatchObject({ reservedOutputTokens: 600000000, modelCalls: 1 });
+});
+
+it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1])(
+  'rejects invalid owner token counts without rounding: %s',
+  (maxOutputTokens) => {
+    expect(() => new RunBudget({ ...limits, maxOutputTokens })).toThrow('Budget invalid-limits');
+  },
+);
+
 it('bounds accumulated conversation state between calls, not only the next request', async () => {
   const budget = new RunBudget(limits);
   await Effect.runPromise(budget.check(1_000));

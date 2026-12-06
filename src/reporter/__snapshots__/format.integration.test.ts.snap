@@ -122,6 +122,8 @@ return retry(request);
 
 Synthetic fixture does not attest semantic analysis\\.
 
+- Attempt 1: findings. Timeout 2000 ms; elapsed <elapsed> ms; output tokens 20; finish stop.
+
 </details>
 
 "

@@ -8,6 +8,8 @@ export type CaptureRequest = Pick<ReviewRequest, 'repository' | 'base' | 'target
 export interface CaptureCoverage {
   readonly excludedUntrackedFiles: number;
   readonly omittedSourceFiles: number;
+  readonly omittedRequiredSourceFiles: number;
+  readonly omittedContextSourceFiles: number;
   readonly inertSymlinks: number;
   readonly inertSubmodules: number;
 }

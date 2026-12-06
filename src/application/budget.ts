@@ -62,6 +62,7 @@ export class RunBudget {
   private requestBytes = 0;
   private responseBytes = 0;
   private cancelled = false;
+  private accountingInvalid = false;
   private peakConversationBytes = 0;
   private readonly pending = new Set<BudgetReservation>();
   private unknownModelCalls = 0;
@@ -123,7 +124,7 @@ export class RunBudget {
         if (input.kind === 'model' && this.modelCalls >= this.limits.maxModelCalls)
           throw new BudgetFailure('model-calls');
         if (input.kind === 'tool' && this.toolCalls >= this.limits.maxToolCalls) throw new BudgetFailure('tool-calls');
-        if (this.reservedOutputTokens + input.outputTokens > this.limits.maxOutputTokens)
+        if (input.outputTokens > this.limits.maxOutputTokens - this.reservedOutputTokens)
           throw new BudgetFailure('output-tokens');
         if (this.requestBytes + input.requestBytes > this.limits.maxRequestBytes)
           throw new BudgetFailure('request-bytes');
@@ -159,6 +160,12 @@ export class RunBudget {
               throw new BudgetFailure('invalid-usage');
           }
         }
+        const outputTokens = input.reservation.kind === 'model' ? input.usage?.outputTokens : undefined;
+        const nextReserved =
+          outputTokens == null
+            ? this.reservedOutputTokens
+            : this.reservedOutputTokens - input.reservation.outputTokens + outputTokens;
+        if (!Number.isSafeInteger(nextReserved)) throw new BudgetFailure('invalid-usage');
         this.pending.delete(input.reservation);
         this.responseBytes += input.responseBytes;
         if (input.reservation.kind === 'model') {
@@ -168,8 +175,7 @@ export class RunBudget {
             const previous = this.usage[key];
             this.usage[key] = previous === null || value === null ? null : previous + value;
           }
-          if (input.usage?.outputTokens !== undefined && input.usage.outputTokens !== null)
-            this.reservedOutputTokens += input.usage.outputTokens - input.reservation.outputTokens;
+          this.reservedOutputTokens = nextReserved;
         }
         if (this.responseBytes > this.limits.maxResponseBytes) throw new BudgetFailure('response-bytes');
         if (
@@ -181,7 +187,11 @@ export class RunBudget {
         )
           throw new BudgetFailure('output-tokens');
       },
-      catch: budgetFailure,
+      catch: (error) => {
+        const failure = budgetFailure(error);
+        if (failure.code === 'invalid-usage') this.accountingInvalid = true;
+        return failure;
+      },
     });
   }
 
@@ -218,6 +228,7 @@ export class RunBudget {
   }
 
   private checkNow(): void {
+    if (this.accountingInvalid) throw new BudgetFailure('invalid-usage');
     if (this.cancelled) throw new BudgetFailure('cancelled');
     if (performance.now() - this.started >= this.limits.timeoutMs) throw new BudgetFailure('deadline');
     if (this.responseBytes > this.limits.maxResponseBytes) throw new BudgetFailure('response-bytes');

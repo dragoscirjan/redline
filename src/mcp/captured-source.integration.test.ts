@@ -130,7 +130,14 @@ describe('captured-source review tools', () => {
     ).toMatchObject({ content: { omittedFiles: 1, capped: true, complete: false } });
     const incomplete = {
       ...captured,
-      coverage: { excludedUntrackedFiles: 0, omittedSourceFiles: 1, inertSymlinks: 0, inertSubmodules: 0 },
+      coverage: {
+        excludedUntrackedFiles: 0,
+        omittedSourceFiles: 1,
+        omittedRequiredSourceFiles: 0,
+        omittedContextSourceFiles: 1,
+        inertSymlinks: 0,
+        inertSubmodules: 0,
+      },
     };
     expect(
       await dispatch(incomplete, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 100 } }),
@@ -291,7 +298,14 @@ describe('captured-source review tools', () => {
     const captured = await capture();
     const incomplete = {
       ...captured,
-      coverage: { excludedUntrackedFiles: 0, omittedSourceFiles: 0, inertSymlinks: 1, inertSubmodules: 1 },
+      coverage: {
+        excludedUntrackedFiles: 0,
+        omittedSourceFiles: 0,
+        omittedRequiredSourceFiles: 0,
+        omittedContextSourceFiles: 0,
+        inertSymlinks: 1,
+        inertSubmodules: 1,
+      },
     };
     expect(
       await dispatch(incomplete, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 10 } }),

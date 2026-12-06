@@ -150,7 +150,14 @@ describe('captured-source module, unit with in-memory filesystem boundary', () =
       await callCapturedTool(
         {
           ...capture,
-          coverage: { excludedUntrackedFiles: 0, omittedSourceFiles: 0, inertSymlinks: 1, inertSubmodules: 1 },
+          coverage: {
+            excludedUntrackedFiles: 0,
+            omittedSourceFiles: 0,
+            omittedRequiredSourceFiles: 0,
+            omittedContextSourceFiles: 0,
+            inertSymlinks: 1,
+            inertSubmodules: 1,
+          },
         },
         { name: 'list_files', arguments: { prefix: '', limit: 10 } },
         new ToolAllowance(),

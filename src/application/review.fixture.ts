@@ -15,11 +15,15 @@ export async function reviewFixture(
     mcpMode?: string;
     delayReviewMs?: number;
     onReview?: (root: string, repository: string) => Promise<void>;
+    onReviewRequest?: () => void;
     omitImpact?: boolean;
     reviewToolValue?: string;
     chatFields?: Readonly<Record<string, unknown>>;
     fenceWithoutJsonObject?: boolean;
     baseFiles?: Readonly<Record<string, string | Uint8Array>>;
+    candidateForRequest?: (request: Readonly<Record<string, unknown>>) => unknown;
+    reviewResponse?: Readonly<Record<string, unknown>>;
+    reviewFailure?: { readonly status: number; readonly message: string };
   } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), 'redline-review-'));
@@ -80,6 +84,7 @@ export async function reviewFixture(
     const body = JSON.parse(Buffer.concat(chunks).toString());
     modelRequests.push(body);
     const review = JSON.stringify(body.messages ?? body.input).includes('redline-file-review/v13');
+    if (review) options.onReviewRequest?.();
     if (review && !notified) {
       notified = true;
       await options.onReview?.(root, repository);
@@ -94,6 +99,11 @@ export async function reviewFixture(
       });
       if (response.destroyed) return;
     }
+    if (review && options.reviewFailure !== undefined) {
+      response.writeHead(options.reviewFailure.status, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: { message: options.reviewFailure.message, type: 'fixture' } }));
+      return;
+    }
     const userText = (body.messages ?? body.input ?? [])
       .filter((entry: { role?: string }) => entry.role === 'user')
       .map((entry: { content: unknown }) =>
@@ -105,7 +115,12 @@ export async function reviewFixture(
       )
       .join('\n');
     const fileId = /"fileId":"(\d{6})"/u.exec(userText)?.[1] ?? '000001';
-    const candidateAnswer = candidate === cleanCandidate ? { ...cleanCandidate, fileId } : candidate;
+    const candidateAnswer =
+      options.candidateForRequest === undefined
+        ? candidate === cleanCandidate
+          ? { ...cleanCandidate, fileId }
+          : candidate
+        : options.candidateForRequest(body);
     const answer =
       !options.omitImpact && candidateAnswer !== null && typeof candidateAnswer === 'object'
         ? {
@@ -181,6 +196,7 @@ export async function reviewFixture(
                 },
               ],
               usage: { prompt_tokens: 5, completion_tokens: 10, total_tokens: 15 },
+              ...(review ? options.reviewResponse : {}),
             },
       ),
     );

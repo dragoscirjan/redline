@@ -1,3 +1,4 @@
+import type { CaptureCoverage } from '../revision-source/types.ts';
 import type { ReviewBundle } from './bundle.ts';
 import type { RelatedSpan } from './head-context.ts';
 import type {
@@ -19,6 +20,7 @@ export function reviewCoverage(
   records: readonly FileReviewRecord[],
   related: ReadonlyMap<string, readonly RelatedSpan[]>,
   complete: boolean,
+  capture?: CaptureCoverage,
 ): PullRequestReviewCoverage {
   const omitted = records.filter((record) => record.outcome === 'omitted').map((record) => record.path);
   const excluded = bundle.manifest.files
@@ -30,6 +32,10 @@ export function reviewCoverage(
     }));
   const rejectedCandidates = records.reduce((sum, record) => sum + record.rejectedCandidates.length, 0);
   const spans = [...related.values()].flat();
+  const requiredSourceMissing =
+    (capture?.omittedRequiredSourceFiles ?? 0) > 0 ||
+    records.some((record) => record.outcome === 'omitted' && record.attempts.at(-1)?.failure?.stage === 'source');
+  const contextSourceMissing = (capture?.omittedContextSourceFiles ?? 0) > 0;
   return {
     files: {
       ...facet(omitted.length === 0 ? 'completed' : 'incomplete', true, 'Required reviewable file coverage.'),
@@ -51,7 +57,15 @@ export function reviewCoverage(
       },
       {
         source: 'head-source',
-        ...facet('completed', false, 'Captured head source is authoritative; missing required source omits the file.'),
+        ...facet(
+          requiredSourceMissing ? 'unavailable' : contextSourceMissing ? 'incomplete' : 'completed',
+          requiredSourceMissing,
+          requiredSourceMissing
+            ? 'Required changed-file source is unavailable; required reviews remain incomplete.'
+            : contextSourceMissing
+              ? 'Unrelated context source was omitted by capture limits; required file reviews can complete.'
+              : 'Captured head source is authoritative; missing required source omits the file.',
+        ),
       },
       {
         source: 'indexed-context',

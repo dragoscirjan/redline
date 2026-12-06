@@ -950,7 +950,7 @@ describe('package distribution', () => {
       expect(result.stderr).toContain('UNSANDBOXED');
       expect(result.stdout).toContain('REDLINE  COMPLETED');
       expect(document).toMatchObject({
-        version: 3,
+        version: 4,
         status: 'completed',
         coverage: { complete: true },
         verdict: { status: 'blocked' },

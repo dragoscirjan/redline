@@ -10,6 +10,7 @@ import {
   type ConversationResult,
   type ModelDriver,
   type ModelMessage,
+  type ModelResponse,
   type ResolvedModelBinding,
 } from './types.ts';
 
@@ -18,6 +19,10 @@ export interface ConversationContext {
   readonly tools: Pick<ToolDispatcher, 'call'>;
   readonly toolContext: ToolExecutionContext;
   readonly budget: RunBudget;
+  readonly onModelObservation?: (observation: {
+    readonly usage: ModelResponse['usage'] | null;
+    readonly nativeFinish: string | null;
+  }) => void;
 }
 
 /** Execute one binding-local model/tool conversation with the caller's trusted tools and budget. */
@@ -58,6 +63,19 @@ export class ModelConversation implements ConversationRunner {
         });
         const response = yield* context.driver.generate(selected, modelRequest).pipe(
           Effect.onExit((exit) => {
+            const failure = Option.getOrUndefined(Exit.findErrorOption(exit));
+            context.onModelObservation?.({
+              usage: Exit.isSuccess(exit)
+                ? exit.value.usage
+                : failure instanceof ModelFailure
+                  ? (failure.usage ?? null)
+                  : null,
+              nativeFinish: Exit.isSuccess(exit)
+                ? exit.value.nativeFinish
+                : failure instanceof ModelFailure
+                  ? (failure.nativeFinish ?? null)
+                  : null,
+            });
             if (Exit.isSuccess(exit))
               return context.budget.record({
                 reservation,

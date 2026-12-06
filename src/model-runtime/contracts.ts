@@ -280,7 +280,7 @@ export function parseModelRequest(value: unknown): ModelRequest {
     messages,
     tools,
     output: policy,
-    maxOutputTokens: integer(input.maxOutputTokens, code, 131_072),
+    maxOutputTokens: integer(input.maxOutputTokens, code, Number.MAX_SAFE_INTEGER),
     limits: {
       timeoutMs: integer(limits.timeoutMs, code, 120_000),
       maxRequestBytes: integer(limits.maxRequestBytes, code, 4_194_304),

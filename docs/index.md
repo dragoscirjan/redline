@@ -140,7 +140,7 @@ Capture preserves the source index and working tree. Concurrent changes during c
 
 The default terminal view focuses on validated findings, evidence and supplied fix diffs, followed by recorded limitation reasons. It keeps the status header, coverage/omission/finding totals, verdict and `Reports` footer. It does not list every clean, omitted or excluded file. Omissions and rejected candidates are grouped by their recorded reasons, with counts and at most eight reason groups per category. Further groups remain in the reports. Known budget codes get readable labels; a generic failure stays explicit when no more specific diagnostic was recorded. Missing changed-symbol attestation and disabled verification include their recorded explanations. Incomplete results remain explicit; zero findings does not mean a clean review.
 
-Add `--verbose` when starting a review to include omitted/excluded path inventories, per-file omission reasons, full model-impact notes and selected-query observations in the terminal. The flag changes presentation only, not model calls, review settings, findings, omissions or exit-code mapping. Invoking `review` still performs a new review and can incur charges. Do not start another paid review merely to expand old notes; open its saved Markdown or JSON instead.
+Add `--verbose` when starting a review to include omitted/excluded path inventories, per-file omission reasons, attempt diagnostics, full model-impact notes and selected-query observations in the terminal. The flag changes presentation only, not model calls, review settings, findings, omissions or exit-code mapping. Invoking `review` still performs a new review and can incur charges. Do not start another paid review merely to expand old notes; open its saved Markdown or JSON instead.
 
 TTY output uses Chalk status badges, cyan headings and totals, verdict colors and highlighted warning notices. Supplied fix diffs color additions green and removals red; they remain explicitly unapplied and unverified. Redirected output contains no color or progress animation. `NO_COLOR` or `TERM=dumb` disables color. Wrapping preserves grapheme clusters, measures terminal cells and maintains indentation for wrapped paths and notes. A glyph wider than the available line becomes `?` in terminal output; saved artifacts keep the full text.
 
@@ -162,9 +162,9 @@ Open `<output>/reviews/review.md` for the saved Markdown report. It starts with 
 | `capture.json`, `source/`, `bundle/` | Immutable Git identity, captured source, authoritative manifest, patches and base files. |
 | `bundle/warmup.json`                 | Validated warmup diagnostics when that stage can persist them.                           |
 | `warmup.json`                        | The run-root copy of completed warmup diagnostics.                                       |
-| `reviews/<fileId>.json` and `.md`    | Version-5 file records, attempts, rejected candidates and remediation guidance.          |
+| `reviews/<fileId>.json` and `.md`    | Version-6 file records, attempts, rejected candidates and remediation guidance.          |
 | `reviews/summary.json` and `.md`     | Version-4 execution summary and Markdown projection.                                     |
-| `reviews/review.json` and `.md`      | Version-3 aggregate review, coverage, verdict and synthesis.                             |
+| `reviews/review.json` and `.md`      | Version-4 aggregate review, coverage, verdict and synthesis.                             |
 | `reviews/provenance.json`            | Version-1 inventory of authoritative capture, bundle, source and aggregate review bytes. |
 
 After report writing succeeds, the `Reports` footer shows the Markdown and authoritative JSON paths plus `Provenance SHA-256: <digest>`. The full digest remains visible, with wrapping when a narrow terminal cannot fit it. The writer hashes regular capture files, including binary source, under byte/file limits and writes the manifest last. Retain the printed digest outside the artifact through a trusted channel. Its presence does not authorize publication, and calculating a new digest from untrusted input does not establish provenance. Replay/publication commands remain unavailable. The [approved replay/publication contract](./replay-publication-contract.md) separates the implemented manifest foundation from that remaining work.
@@ -182,11 +182,43 @@ The finding criteria are unchanged in prompt version 13. Source validation is no
 | `2`       | Invalid arguments or trusted configuration.                        |
 | `130`     | Cancelled.                                                         |
 
+New runs write the versions listed above. Existing saved artifacts are not rewritten. Older generic failure records cannot establish a provider failure, truncation or timeout after the fact.
+
+Each file record includes bounded per-attempt diagnostics. Read `failure.stage` and `failure.code` for the responsible boundary, plus `failure.httpStatus` when a provider supplied one. `timeoutMs` is the effective configured request timeout, including the existing retry increment and remaining-run clamp. It is `null` if the attempt stopped before configuring a model request. `elapsedMs` measures the attempt, including source loading and local validation. Token usage totals the attempt's model turns. An unavailable value is `null`, not zero. `nativeFinish` records an allowlisted native finish reason when available. Chat `length` identifies truncation; `model-timeout` identifies a request timeout; `model-output-schema` identifies malformed JSON or a schema failure. `candidate-schema-invalid` identifies malformed candidate fields. `candidate-rejected` identifies unresolved source validation or mixed candidate rejections. Raw provider errors and unrestricted model payloads are not diagnostic artifacts.
+
+The saved Markdown reports and verbose CLI view explain attempts, timing, output tokens and native finish reasons. Retries use fixed, bounded correction feedback for malformed documents, invalid fields or citations. A corrected citation must still match authoritative source. The model can withdraw an unsupported candidate. An optional `suggestedChange` without a replacement must be omitted, not filled with invented text. Permanent failures such as unchanged unavailable required source do not trigger another request. Transient transport failures, request timeouts, eligible provider errors and correctable output can retry only within the configured maximum attempts and shared budgets. `retryable: true` identifies an eligible failure; it does not grant another attempt or increase output allowances, reasoning settings or other limits.
+
+Oversized unrelated context remains a visible limitation but does not prevent completion of required file reviews. Missing required changed-file source or evidence, unfinished required reviews and unresolved candidate validation still block completion. Capture source-size limits remain in force. See [capture omission accounting](./capture.md#inspect-artifacts).
+
 Retries, warmup and file conversations share one allowance. Concurrency never creates a fresh per-file budget. The application reserves up to 10% of the original timeout, capped at one second, for finalization. It does not extend the deadline. The writer uses bounded, create-only files and saves authoritative JSON before Markdown. A write or later presentation failure fails execution and does not erase completed artifacts. A partial set of artifacts is not a completed review; choose a new output directory after correcting the failure. Cancellation or an early capture failure can prevent final review artifacts; retained capture/diagnostics are not a completed review.
 
 If warmup rejects a response before file review, the CLI now names the safe rejection code. `invalid-response` means a rejected provider envelope/native message shape; `output-schema` means malformed JSON or a schema mismatch. Read `<output>/warmup.json`. An older `invalid-output` report does not distinguish those causes. See [warmup recovery](./warmup.md#read-and-display-the-report) for diagnostic limits.
 
 If required tools, source, candidate validation or warmup fail, do not interpret an empty findings array as clean. Read omissions, rejected candidates and required limitations. Fix configuration/source availability and choose a new output directory for another run.
+
+### Diagnose a preflight rejection
+
+Preflight failures exit with code `2` before the unsandboxed warning, capture, tool connections or model calls. The CLI reports a safe error code, stage and field. Numeric validation failures also show the allowed integer range and the configured value when it is a finite number. For example, a request cap of `409600` conflicts with an owner-selected whole-run cap of `100000`:
+
+```text
+redline: config-token-budget-conflict
+  stage: configuration
+  field: bindings[0].controls.maxOutputTokens
+  related field: run.maxOutputTokens
+  allowed: 1..100000
+  expected: integer
+  configured: 409600
+```
+
+You choose both `bindings[].controls.maxOutputTokens` and `run.maxOutputTokens`. Example/default values are recommendations, not validation ceilings. Redline has no fixed per-request or whole-run token-policy ceiling. Counts must be positive safe integers, no larger than `Number.MAX_SAFE_INTEGER`, so accounting remains exact. A selected request cap greater than your whole-run cap fails preflight. Unused bindings do not impose that cross-budget restriction.
+
+Redline sends each selected request cap unchanged and preserves your reasoning controls. It does not silently clamp the cap, guess a model-specific maximum or add provider-discovery calls. The provider may reject an unsupported value. Raising a token cap does not raise byte limits, request/run timeouts, call limits or concurrency.
+
+Warmup, reviews, retries and concurrent calls share the run allowance. A request reserves its full selected cap before dispatch; only known unused output tokens are refunded. Unknown usage keeps the reservation. There is no requirement to fund every possible future request at its maximum before starting a run. A request that cannot reserve its cap does not start. Unsafe or unrepresentable accounting fails rather than rounding totals or granting further work.
+
+`config-json-invalid` identifies malformed configuration JSON. `config-invalid-value` names the containing field for an unsupported value, unknown key or invalid structure without echoing the input. `config-credential-unavailable` names the credential-reference field, not the environment variable or its value. `config-location-denied` means the configuration resolves inside the reviewed repository. Missing files retain the instructions to create the private default or pass `--config`. Argument errors use `argument-*` codes and identify the flag without echoing its value.
+
+These diagnostics are always available. They do not require `--verbose` or `--progress`. They do not print arbitrary configuration values, credential values, filesystem error text, stack traces or raw payloads. Correct the named field in your trusted configuration. Limits and security checks remain enforced.
 
 ## Verify without paid calls
 

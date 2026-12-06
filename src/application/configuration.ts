@@ -36,6 +36,34 @@ function fixedArtifactLiterals(): readonly string[] {
 }
 const ARTIFACT_LITERALS = fixedArtifactLiterals();
 
+export interface ConfigurationRange {
+  readonly minimum: number;
+  readonly maximum: number;
+  readonly configured?: number;
+}
+export class ConfigurationFailure extends Error {
+  readonly code: string;
+  readonly field: string;
+  readonly range: ConfigurationRange | undefined;
+  constructor(code: string, field: string, range?: ConfigurationRange, scope: 'local' | 'trusted' = 'local') {
+    super(scope === 'local' ? 'Invalid local review configuration' : 'Invalid trusted review configuration');
+    this.code = code;
+    this.field = field;
+    this.range = range;
+  }
+}
+function configurationInteger(value: unknown, field: string, maximum: number, minimum = 1): number {
+  try {
+    return integer(value, 'invalid-request', maximum, minimum);
+  } catch {
+    throw new ConfigurationFailure('config-value-out-of-range', field, {
+      minimum,
+      maximum,
+      ...(typeof value === 'number' && Number.isFinite(value) ? { configured: value } : {}),
+    });
+  }
+}
+
 export class MissingConfigurationFile extends Error {
   constructor() {
     super('Trusted review configuration file not found');
@@ -88,6 +116,7 @@ export function credentialReference(value: unknown): ModelBinding['credential'] 
   return { kind: 'api-key', reference: input.reference };
 }
 export function parseConfiguration(value: unknown): ReviewConfiguration {
+  let field = 'configuration';
   try {
     const input = object(json(value, code), code);
     keys(input, ['version', 'profile', 'outputMode', 'bindings', 'roles', 'run', 'review', 'mcp', 'warmup'], code, [
@@ -100,17 +129,16 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
       'mcp',
       'warmup',
     ]);
+    field = 'outputMode';
     const outputMode = input.outputMode === undefined ? 'portable-json' : input.outputMode;
     if (outputMode !== 'portable-json' && outputMode !== 'json-object') throw new Error('Unsupported output mode');
-    if (
-      input.version !== 1 ||
-      input.profile !== 'local' ||
-      !Array.isArray(input.bindings) ||
-      input.bindings.length < 1 ||
-      input.bindings.length > 8
-    )
+    if (input.version !== 1) throw new ConfigurationFailure('config-invalid-value', 'version');
+    if (input.profile !== 'local') throw new ConfigurationFailure('config-invalid-value', 'profile');
+    field = 'bindings';
+    if (!Array.isArray(input.bindings) || input.bindings.length < 1 || input.bindings.length > 8)
       throw new Error('Invalid local configuration');
-    const bindings = input.bindings.map((value): ConfiguredBinding => {
+    const bindings = input.bindings.map((value, index): ConfiguredBinding => {
+      field = `bindings[${index}]`;
       const entry = object(value, code);
       keys(
         entry,
@@ -118,20 +146,38 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
         code,
       );
       const { controls: rawControls, credential: rawCredential, ...binding } = entry;
+      field = `bindings[${index}].credential`;
       const credential = credentialReference(rawCredential);
+      field = `bindings[${index}]`;
       const parsed = parseModelBinding({ ...binding, credential: { kind: 'none' } });
       if (parsed.driver !== 'openai' || !['openai-chat-completions', 'openai-responses'].includes(parsed.protocol))
-        throw new Error('Unavailable model driver');
+        throw new ConfigurationFailure('config-driver-unavailable', `bindings[${index}].driver`);
+      field = `bindings[${index}].controls`;
       const controls = object(rawControls, code);
       keys(controls, ['maxOutputTokens', 'limits', 'reasoning', 'temperature'], code, ['maxOutputTokens', 'limits']);
+      field = `bindings[${index}].controls.limits`;
       const limits = object(controls.limits, code);
       keys(limits, ['timeoutMs', 'maxRequestBytes', 'maxResponseBytes', 'toolTimeoutMs', 'maxToolResultBytes'], code);
+      field = `bindings[${index}].controls`;
       const request = parseModelRequest({
         ...controls,
+        maxOutputTokens: configurationInteger(
+          controls.maxOutputTokens,
+          `bindings[${index}].controls.maxOutputTokens`,
+          Number.MAX_SAFE_INTEGER,
+        ),
         limits: {
-          timeoutMs: limits.timeoutMs,
-          maxRequestBytes: limits.maxRequestBytes,
-          maxResponseBytes: limits.maxResponseBytes,
+          timeoutMs: configurationInteger(limits.timeoutMs, `bindings[${index}].controls.limits.timeoutMs`, 120000),
+          maxRequestBytes: configurationInteger(
+            limits.maxRequestBytes,
+            `bindings[${index}].controls.limits.maxRequestBytes`,
+            4194304,
+          ),
+          maxResponseBytes: configurationInteger(
+            limits.maxResponseBytes,
+            `bindings[${index}].controls.limits.maxResponseBytes`,
+            4194304,
+          ),
         },
         messages: [{ role: 'user', content: 'Validate trusted controls.' }],
         tools: [],
@@ -145,7 +191,7 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
           (parsed.protocol !== 'openai-responses' ||
             !parsed.capabilities.reasoningSummaries.includes(request.reasoning.summary)))
       )
-        throw new Error('Unsupported binding control');
+        throw new ConfigurationFailure('config-unsupported-control', `bindings[${index}].controls`);
       return {
         ...parsed,
         credential,
@@ -153,15 +199,25 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
           maxOutputTokens: request.maxOutputTokens,
           limits: {
             ...request.limits,
-            toolTimeoutMs: integer(limits.toolTimeoutMs, code, 120000),
-            maxToolResultBytes: integer(limits.maxToolResultBytes, code, 1048576),
+            toolTimeoutMs: configurationInteger(
+              limits.toolTimeoutMs,
+              `bindings[${index}].controls.limits.toolTimeoutMs`,
+              120000,
+            ),
+            maxToolResultBytes: configurationInteger(
+              limits.maxToolResultBytes,
+              `bindings[${index}].controls.limits.maxToolResultBytes`,
+              1048576,
+            ),
           },
           ...(request.reasoning === undefined ? {} : { reasoning: request.reasoning }),
           ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
         },
       };
     });
+    field = 'bindings';
     if (new Set(bindings.map((binding) => binding.id)).size !== bindings.length) throw new Error('Duplicate binding');
+    field = 'roles';
     const roles = object(input.roles, code);
     keys(roles, ['warmup', 'review'], code);
     const selectedRoles = { warmup: text(roles.warmup, code), review: text(roles.review, code) };
@@ -175,7 +231,8 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
           (binding.protocol !== 'openai-chat-completions' || binding.capabilities.jsonObject !== true),
       )
     )
-      throw new Error('Unsupported selected JSON-object binding');
+      throw new ConfigurationFailure('config-unsupported-control', 'outputMode');
+    field = 'run';
     const run = object(input.run, code);
     keys(
       run,
@@ -191,25 +248,43 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
       code,
     );
     const limits: RunLimits = {
-      timeoutMs: integer(run.timeoutMs, code, 2147483647),
-      maxModelCalls: integer(run.maxModelCalls, code, 10000),
-      maxToolCalls: integer(run.maxToolCalls, code, 10000, 0),
-      maxOutputTokens: integer(run.maxOutputTokens, code, 100000000),
-      maxRequestBytes: integer(run.maxRequestBytes, code, 1073741824),
-      maxResponseBytes: integer(run.maxResponseBytes, code, 1073741824),
-      maxConversationBytes: integer(run.maxConversationBytes, code, 16777216),
+      timeoutMs: configurationInteger(run.timeoutMs, 'run.timeoutMs', 2147483647),
+      maxModelCalls: configurationInteger(run.maxModelCalls, 'run.maxModelCalls', 10000),
+      maxToolCalls: configurationInteger(run.maxToolCalls, 'run.maxToolCalls', 10000, 0),
+      maxOutputTokens: configurationInteger(run.maxOutputTokens, 'run.maxOutputTokens', Number.MAX_SAFE_INTEGER),
+      maxRequestBytes: configurationInteger(run.maxRequestBytes, 'run.maxRequestBytes', 1073741824),
+      maxResponseBytes: configurationInteger(run.maxResponseBytes, 'run.maxResponseBytes', 1073741824),
+      maxConversationBytes: configurationInteger(run.maxConversationBytes, 'run.maxConversationBytes', 16777216),
     };
     new RunBudget(limits);
+    for (const [index, binding] of bindings.entries()) {
+      if (
+        Object.values(selectedRoles).includes(binding.id) &&
+        binding.controls.maxOutputTokens > limits.maxOutputTokens
+      )
+        throw new ConfigurationFailure('config-token-budget-conflict', `bindings[${index}].controls.maxOutputTokens`, {
+          minimum: 1,
+          maximum: limits.maxOutputTokens,
+          configured: binding.controls.maxOutputTokens,
+        });
+    }
+    field = 'review';
     const review = object(input.review, code);
     keys(review, ['findingScope', 'concurrency', 'maxAttempts', 'timeoutIncrementMs'], code);
     if (review.findingScope !== 'defects' && review.findingScope !== 'defects-and-risks')
       throw new Error('Unknown finding scope');
+    field = 'mcp';
     if (!Array.isArray(input.mcp) || input.mcp.length > 8) throw new Error('Invalid MCP configuration');
-    const mcp = input.mcp.map((value) => parseMcpServer(value, 'local'));
+    const mcp = input.mcp.map((value, index) => {
+      field = `mcp[${index}]`;
+      return parseMcpServer(value, 'local');
+    });
+    field = 'mcp';
     if (new Set(mcp.map((server) => server.id)).size !== mcp.length) throw new Error('Duplicate MCP connection');
     for (const server of mcp)
       for (const reference of Object.values(server.transport.credentials))
         if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(reference)) throw new Error('Invalid tool credential reference');
+    field = 'warmup';
     const warmup = object(input.warmup, code);
     keys(warmup, ['components', 'indexing'], code);
     const selected = bindings.find((binding) => binding.id === selectedRoles.warmup);
@@ -231,16 +306,17 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
       run: limits,
       review: {
         findingScope: review.findingScope,
-        concurrency: integer(review.concurrency, code, 8),
-        maxAttempts: integer(review.maxAttempts, code, 5),
-        timeoutIncrementMs: integer(review.timeoutIncrementMs, code, 120000, 0),
+        concurrency: configurationInteger(review.concurrency, 'review.concurrency', 8),
+        maxAttempts: configurationInteger(review.maxAttempts, 'review.maxAttempts', 5),
+        timeoutIncrementMs: configurationInteger(review.timeoutIncrementMs, 'review.timeoutIncrementMs', 120000, 0),
       },
       mcp,
       warmup: { components: request.components, indexing: request.indexing },
       selectedCredentials: {},
     };
-  } catch {
-    throw new Error('Invalid local review configuration');
+  } catch (error) {
+    if (error instanceof ConfigurationFailure) throw error;
+    throw new ConfigurationFailure('config-invalid-value', field);
   }
 }
 
@@ -250,38 +326,60 @@ export function loadConfiguration(inputs: ConfigurationInputs): Effect.Effect<Re
       let selectedPath = inputs.path;
       if (selectedPath === undefined) {
         const home = process.platform === 'win32' ? inputs.environment.USERPROFILE : inputs.environment.HOME;
-        if (typeof home !== 'string' || !isAbsolute(home)) throw new Error('Invalid home directory');
+        if (typeof home !== 'string' || !isAbsolute(home))
+          throw new ConfigurationFailure('config-home-unavailable', 'configuration.path');
         selectedPath = join(home, '.config', 'redline', 'redline.json');
       }
-      if (!isAbsolute(selectedPath) || !isAbsolute(inputs.repository)) throw new Error('Invalid paths');
-      const repository = await repositoryRoot(inputs.repository, inputs.environment, signal);
+      if (!isAbsolute(selectedPath))
+        throw new ConfigurationFailure('config-absolute-path-required', 'configuration.path');
+      if (!isAbsolute(inputs.repository)) throw new ConfigurationFailure('config-absolute-path-required', 'repository');
+      const repository = await repositoryRoot(inputs.repository, inputs.environment, signal).catch(() => {
+        throw new ConfigurationFailure('config-repository-unavailable', 'repository');
+      });
       const within = (path: string): boolean => {
         const rel = relative(repository, path);
         return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
       };
       const path = await realpath(selectedPath).catch((error: unknown) => {
         if (error instanceof Error && 'code' in error && error.code === 'ENOENT') throw new MissingConfigurationFile();
-        throw error;
+        throw new ConfigurationFailure('config-file-unreadable', 'configuration.path');
       });
-      if (within(path)) throw new Error('Repository configuration denied');
-      const raw = await readCapturedText(dirname(path), basename(path), 1048576, signal);
-      const parsed = parseConfiguration(JSON.parse(raw));
-      const references = new Set<string>();
-      for (const binding of parsed.bindings)
+      if (within(path)) throw new ConfigurationFailure('config-location-denied', 'configuration.path');
+      const raw = await readCapturedText(dirname(path), basename(path), 1048576, signal).catch(() => {
+        throw new ConfigurationFailure('config-file-unreadable', 'configuration.path');
+      });
+      let value: unknown;
+      try {
+        value = JSON.parse(raw);
+      } catch {
+        throw new ConfigurationFailure('config-json-invalid', 'configuration');
+      }
+      const parsed = parseConfiguration(value);
+      const references = new Map<string, string>();
+      for (const [index, binding] of parsed.bindings.entries())
         if (Object.values(parsed.roles).includes(binding.id) && binding.credential.kind === 'api-key')
-          references.add(binding.credential.reference);
-      for (const server of parsed.mcp) {
-        for (const reference of Object.values(server.transport.credentials)) references.add(reference);
+          references.set(binding.credential.reference, `bindings[${index}].credential.reference`);
+      for (const [index, server] of parsed.mcp.entries()) {
+        for (const reference of Object.values(server.transport.credentials))
+          if (!references.has(reference)) references.set(reference, `mcp[${index}].transport.credentials`);
         if (server.transport.kind === 'stdio') {
-          if (within(await realpath(server.transport.executable)) || within(await realpath(server.transport.cwd)))
-            throw new Error('Reviewed tool execution denied');
+          for (const [field, path] of [
+            ['executable', server.transport.executable],
+            ['cwd', server.transport.cwd],
+          ] as const) {
+            const resolved = await realpath(path).catch(() => {
+              throw new ConfigurationFailure('config-path-unavailable', `mcp[${index}].transport.${field}`);
+            });
+            if (within(resolved))
+              throw new ConfigurationFailure('config-tool-execution-denied', `mcp[${index}].transport.${field}`);
+          }
         }
       }
       const selectedCredentials = Object.fromEntries(
-        [...references].map((reference) => {
+        [...references].map(([reference, field]) => {
           const value = inputs.environment[reference];
           if (typeof value !== 'string' || value === '' || value.length > 16384 || /[\r\n\0]/u.test(value))
-            throw new Error('Selected credential unavailable');
+            throw new ConfigurationFailure('config-credential-unavailable', field);
           return [reference, value];
         }),
       );
@@ -290,11 +388,15 @@ export function loadConfiguration(inputs: ConfigurationInputs): Effect.Effect<Re
           ARTIFACT_LITERALS.some((literal) => literal.includes(secret)),
         )
       )
-        throw new Error('Selected credentials are incompatible with artifact metadata');
+        throw new ConfigurationFailure('config-credential-metadata-conflict', 'credentials');
       return { ...parsed, selectedCredentials: Object.freeze(selectedCredentials) };
     },
     catch: (error) =>
-      error instanceof MissingConfigurationFile ? error : new Error('Invalid trusted review configuration'),
+      error instanceof MissingConfigurationFile
+        ? error
+        : error instanceof ConfigurationFailure
+          ? new ConfigurationFailure(error.code, error.field, error.range, 'trusted')
+          : new ConfigurationFailure('config-invalid', 'configuration', undefined, 'trusted'),
   });
 }
 export function validateOfflineProfile(_configuration: ReviewConfiguration): Effect.Effect<OfflineReadiness, Error> {

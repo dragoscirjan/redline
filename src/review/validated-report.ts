@@ -33,7 +33,7 @@ export interface ReviewPresentation {
   readonly limitations: ReviewDocument['limitations'];
   readonly records: readonly Pick<
     FileReviewRecord,
-    'fileId' | 'path' | 'outcome' | 'reason' | 'rejectedCandidates' | 'findings' | 'impactAnalysis'
+    'fileId' | 'path' | 'outcome' | 'reason' | 'rejectedCandidates' | 'findings' | 'impactAnalysis' | 'attempts'
   >[];
 }
 const projections = new WeakMap<ValidatedReviewProjection, ReviewPresentation>();
@@ -169,7 +169,7 @@ export async function validateReviewForPresentation(
     synthesis: document.synthesis,
     limitations: document.limitations,
     records: document.records.map(
-      ({ fileId, path, outcome, reason, rejectedCandidates, findings, impactAnalysis }) => ({
+      ({ fileId, path, outcome, reason, rejectedCandidates, findings, impactAnalysis, attempts }) => ({
         fileId,
         path,
         outcome,
@@ -177,6 +177,7 @@ export async function validateReviewForPresentation(
         rejectedCandidates,
         findings,
         impactAnalysis,
+        attempts,
       }),
     ),
   };

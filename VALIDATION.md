@@ -24,7 +24,7 @@ It stops on the first failure and runs, in order:
 1. `mise run format:check`: Tempel-based formatting for supported active first-party files.
 2. `mise run typecheck`: TypeScript without emission.
 3. `mise run lint`: Tempel-based ESLint checks with zero warnings allowed.
-4. `mise run test`: active Vitest/Bats tests for Git capture, bounded MCP/tools,
+4. `mise run test`: active Vitest/Bats tests for Git capture, shared MCP/tools,
    native model modules, explicit local configuration, review validation and
    orchestration, CLI-to-artifact behavior, unavailable RPC, installed Node/Bun
    packages, quality configuration, and delivery boundaries.

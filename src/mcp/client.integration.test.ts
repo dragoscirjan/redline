@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { Effect } from 'effect';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { McpClient, type McpServerConfiguration, type McpSession } from './client.ts';
-import { MCP_LIMITS, ToolAllowance, configuration } from './contracts.ts';
+import { ToolAllowance, configuration } from './contracts.ts';
 import { fixtureHandshake } from './handshake.fixture.ts';
 import { fixtureHttp } from './http.fixture.ts';
 import { compileSchema, jsonBytes } from './schema.ts';
@@ -152,14 +152,14 @@ describe('trusted MCP input boundaries', () => {
     ).toThrow('credential-placement');
   });
   it('redacts literal credentials once without rewriting its replacement marker', () => {
-    const allowance = new ToolAllowance();
+    const allowance = new ToolAllowance({ messageBytes: 1024 });
     allowance.register({ first: 'x', second: 'R', third: 'a.*b' });
     expect(allowance.redact('x and a.*b')).toBe('[REDACTED] and [REDACTED]');
     expect(allowance.redact('aZZb')).toBe('aZZb');
-    expect(() => allowance.redact('x'.repeat(MCP_LIMITS.messageBytes / 2))).toThrow('byte-limit');
+    expect(() => allowance.redact('x'.repeat(512))).toThrow('byte-limit');
   });
   it('rejects unsafe limits, non-JSON values, nesting and executable schema features', () => {
-    expect(() => new ToolAllowance({ attempts: 101 })).toThrow('invalid-limits');
+    expect(() => new ToolAllowance({ attempts: 0 })).toThrow('invalid-limits');
     expect(() => new ToolAllowance({ callMs: NaN })).toThrow('invalid-limits');
     const cyclic: { next?: unknown } = {};
     cyclic.next = cyclic;
@@ -170,7 +170,7 @@ describe('trusted MCP input boundaries', () => {
       'unsupported-schema',
     );
     expect(() => compileSchema({ type: 'object', required: 'invalid' }, 1000)).toThrow('invalid-schema');
-    expect(() => new ToolAllowance({ messageBytes: MCP_LIMITS.messageBytes + 1 })).toThrow('invalid-limits');
+    expect(() => new ToolAllowance({ messageBytes: Infinity })).toThrow('invalid-limits');
   });
 });
 
@@ -274,7 +274,7 @@ describe('McpClient public input and session contracts', () => {
     { profile: 'local', limits: { callMs: 0.5 } },
     { profile: 'local', limits: { unknown: 1 } },
     { profile: 'local', limits: null },
-    { profile: 'local', limits: { connections: 9 } },
+    { profile: 'local', limits: { connections: 0 } },
   ])('rejects malformed runtime options without connecting: %j', (options) => {
     expect(() => Reflect.construct(McpClient, [options])).toThrow('MCP');
   });
@@ -298,8 +298,8 @@ describe('McpClient public input and session contracts', () => {
       expect(client.usage().bytes).toBe(before);
     });
   });
-  it('counts every shared acyclic argument occurrence toward its byte limit', async () => {
-    const client = new McpClient({ profile: 'local' });
+  it('counts every shared acyclic argument occurrence toward a caller-selected byte limit', async () => {
+    const client = new McpClient({ profile: 'local', limits: { argumentBytes: 65536 } });
     await connected(client, stdio(), async (session) => {
       await Effect.runPromise(client.listTools(session));
       const shared = { payload: 'z'.repeat(20_000) };
@@ -489,11 +489,24 @@ describe('real stdio MCP children', () => {
     ['invalid-name', 'invalid-name'],
     ['wrong-dialect', 'unsupported-schema'],
   ])('rejects %s discovery without a usable partial catalog', async (mode, error) => {
-    const client = new McpClient({ profile: 'local', limits: { pages: 3 } });
+    const client = new McpClient({ profile: 'local', limits: { pages: 3, schemaBytes: 65536 } });
     await expect(
       connected(client, stdio({ TEST_MODE: mode }), (session) => Effect.runPromise(client.listTools(session))),
     ).rejects.toThrow(error);
     expect(client.readiness().requiredCapabilityFailure).toBe(true);
+  });
+  it('reuses one stdio session for results beyond the former message and aggregate byte caps', async () => {
+    const client = new McpClient({ profile: 'local' });
+    await connected(client, stdio(), async (session) => {
+      await Effect.runPromise(client.listTools(session));
+      for (let index = 0; index < 9; index++) {
+        const result = await Effect.runPromise(client.callTool(session, { name: 'large', arguments: {} }));
+        expect(result.status).toBe('success');
+        expect(JSON.stringify(result.content).length).toBeGreaterThan(2_000_000);
+      }
+      expect(client.usage().bytes).toBeGreaterThan(16_777_216);
+    });
+    expect(client.usage().active).toBe(0);
   });
   it('accepts qualified connection and tool names', async () => {
     const client = new McpClient({ profile: 'local' });

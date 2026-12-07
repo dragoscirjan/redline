@@ -110,8 +110,8 @@ it.each(['chat', 'responses'] as const)(
           ++turn === 1
             ? toolReply(api, 1, ['capture_read_file', 'capture_read_file', 'capture_read_file'], {
                 path: 'example.ts',
-                startLine: 1,
-                endLine: 1001,
+                startLine: 3,
+                endLine: 1,
               })
             : api === 'chat'
               ? chatReply('{"answer":"corrected"}')
@@ -364,7 +364,50 @@ it('propagates caller cancellation to the SDK and prevents reuse of the cancelle
   });
 });
 
-it('bounds a dispatched MCP operation, cancels owned server work, and releases its session on failure', async () => {
+it('uses run-wide budgets instead of legacy per-tool timeout and result-size caps', async () => {
+  const tool = await fixtureHttp({ mode: 'delayed-echo' });
+  cleanup.push(async () => {
+    tool.server.closeAllConnections();
+    await new Promise<void>((resolve) => tool.server.close(() => resolve()));
+  });
+  let turn = 0;
+  const model = await wireFixture('chat', (_request, response) =>
+    response.end(JSON.stringify(++turn === 1 ? toolReply('chat', 1) : chatReply('{"answer":"shared"}'))),
+  );
+  cleanup.push(model.close);
+  const fixture = await conversationContext();
+  cleanup.push(fixture.close);
+  const result = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const mcp = fixture.context.toolContext.mcp;
+        const session = yield* mcp.connect({
+          id: 'fixture',
+          required: true,
+          tools: [{ name: 'echo', readOnly: true }],
+          transport: { kind: 'http', url: tool.url, headers: {}, credentials: {} },
+        });
+        yield* mcp.listTools(session);
+        const request = conversationRequest();
+        return yield* new ModelConversation().run(
+          fixtureBinding(model.baseURL),
+          {
+            ...request,
+            tools: [lookup],
+            limits: { ...request.limits, toolTimeoutMs: 5, maxToolResultBytes: 1 },
+          },
+          {
+            ...fixture.context,
+            toolContext: { ...fixture.context.toolContext, sessions: new Map([['fixture', session]]) },
+          },
+        );
+      }),
+    ),
+  );
+  expect(result).toMatchObject({ candidate: { answer: 'shared' }, turns: 2, toolCalls: 1 });
+});
+
+it('cancels a dispatched MCP operation at the run deadline and releases its session', async () => {
   let cancelled = false;
   const tool = await fixtureHttp({
     cancelled: () => {
@@ -403,12 +446,13 @@ it('bounds a dispatched MCP operation, cancels owned server work, and releases i
         },
         {
           ...fixture.context,
+          budget: new RunBudget({ ...conversationLimits, timeoutMs: 100 }),
           toolContext: { ...fixture.context.toolContext, sessions: new Map([['fixture', session]]) },
         },
       );
     }),
   );
-  await expect(Effect.runPromise(operation)).rejects.toThrow('Conversation tool-timeout');
+  await expect(Effect.runPromise(operation)).rejects.toThrow('Budget deadline');
   await expect.poll(() => cancelled).toBe(true);
   expect(mcp.usage().active).toBe(0);
   await expect(Effect.runPromise(mcp.listTools(session))).rejects.toThrow('MCP invalid-session');
@@ -590,52 +634,52 @@ it('preserves unknown provider usage instead of refunding an unobserved model tu
 
 it.each([
   ['rpc_error', 'Conversation tool'],
-  ['echo', 'Conversation tool-result-bytes'],
-] as const)(
-  'fails closed on %s dispatch failure or an oversized result without another model turn',
-  async (toolName, error) => {
-    const tool = await fixtureHttp();
-    cleanup.push(async () => {
-      tool.server.closeAllConnections();
-      await new Promise<void>((resolve) => tool.server.close(() => resolve()));
-    });
-    const model = await wireFixture('chat', (_request, response) => response.end(JSON.stringify(toolReply('chat', 1))));
-    cleanup.push(model.close);
-    const fixture = await conversationContext();
-    cleanup.push(fixture.close);
-    await expect(
-      Effect.runPromise(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const mcp = fixture.context.toolContext.mcp;
-            const session = yield* mcp.connect({
-              id: 'fixture',
-              required: true,
-              tools: [{ name: toolName, readOnly: true }],
-              transport: { kind: 'http', url: tool.url, headers: {}, credentials: {} },
-            });
-            yield* mcp.listTools(session);
-            const request = conversationRequest();
-            return yield* new ModelConversation().run(
-              fixtureBinding(model.baseURL),
-              {
-                ...request,
-                tools: [{ ...lookup, route: { ...lookup.route, name: toolName } }],
-                limits: { ...request.limits, maxToolResultBytes: 1 },
-              },
-              {
-                ...fixture.context,
-                toolContext: { ...fixture.context.toolContext, sessions: new Map([['fixture', session]]) },
-              },
-            );
-          }),
-        ),
+  ['large', 'Budget response-bytes'],
+] as const)('fails closed on %s dispatch failure or run-wide response budget exhaustion', async (toolName, error) => {
+  const tool = await fixtureHttp();
+  cleanup.push(async () => {
+    tool.server.closeAllConnections();
+    await new Promise<void>((resolve) => tool.server.close(() => resolve()));
+  });
+  const model = await wireFixture('chat', (_request, response) => response.end(JSON.stringify(toolReply('chat', 1))));
+  cleanup.push(model.close);
+  const fixture = await conversationContext();
+  cleanup.push(fixture.close);
+  await expect(
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const mcp = fixture.context.toolContext.mcp;
+          const session = yield* mcp.connect({
+            id: 'fixture',
+            required: true,
+            tools: [{ name: toolName, readOnly: true }],
+            transport: { kind: 'http', url: tool.url, headers: {}, credentials: {} },
+          });
+          yield* mcp.listTools(session);
+          const request = conversationRequest();
+          return yield* new ModelConversation().run(
+            fixtureBinding(model.baseURL),
+            {
+              ...request,
+              tools: [{ ...lookup, route: { ...lookup.route, name: toolName } }],
+              limits: { ...request.limits, maxToolResultBytes: 1 },
+            },
+            {
+              ...fixture.context,
+              ...(toolName === 'large'
+                ? { budget: new RunBudget({ ...conversationLimits, maxResponseBytes: 5000 }) }
+                : {}),
+              toolContext: { ...fixture.context.toolContext, sessions: new Map([['fixture', session]]) },
+            },
+          );
+        }),
       ),
-    ).rejects.toThrow(error);
-    expect(model.requests).toHaveLength(1);
-    expect(fixture.context.toolContext.mcp.usage().active).toBe(0);
-  },
-);
+    ),
+  ).rejects.toThrow(error);
+  expect(model.requests).toHaveLength(1);
+  expect(fixture.context.toolContext.mcp.usage().active).toBe(0);
+});
 
 it('rejects terminal state that exceeds the conversation-growth allowance', async () => {
   const model = await wireFixture('chat', (_request, response) =>

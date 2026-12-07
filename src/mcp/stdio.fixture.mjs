@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { fixtureServer } from './server.fixture.ts';
 
 if (process.env.TEST_PID_FILE) writeFileSync(process.env.TEST_PID_FILE, String(process.pid));
+if (process.env.TEST_START_LOG) appendFileSync(process.env.TEST_START_LOG, `${process.pid}\n`);
 if (process.env.TEST_MODE === 'ignore-term')
   process.on('SIGTERM', () => {
     if (process.env.TEST_TERM_FILE) writeFileSync(process.env.TEST_TERM_FILE, 'ignored');

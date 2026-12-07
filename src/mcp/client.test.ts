@@ -58,6 +58,55 @@ async function session(
 }
 
 describe('McpClient, unit at the external SDK boundary', () => {
+  it('shares in-flight discovery instead of rediscovering the same connection concurrently', async () => {
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    sdkBoundary.request.mockImplementation(async () => {
+      await ready;
+      return { tools: [definition()] };
+    });
+    const client = new McpClient({ profile: 'local' });
+    await session(client, async (value) => {
+      const catalogs = Promise.all([
+        Effect.runPromise(client.listTools(value)),
+        Effect.runPromise(client.listTools(value)),
+      ]);
+      release();
+      expect(await catalogs).toHaveLength(2);
+      expect(sdkBoundary.request).toHaveBeenCalledOnce();
+      expect(await Effect.runPromise(client.listTools(value))).toHaveLength(1);
+    });
+  });
+  it('shares one connection across overlapping calls without a default concurrency cap', async () => {
+    sdkBoundary.request.mockResolvedValueOnce({ tools: [definition()] });
+    const client = new McpClient({ profile: 'local' });
+    await session(client, async (value) => {
+      await Effect.runPromise(client.listTools(value));
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let started = 0;
+      sdkBoundary.request.mockImplementation(async () => {
+        started++;
+        await pending;
+        return { content: [], structuredContent: { value: 'shared' } };
+      });
+      const results = Promise.allSettled(
+        Array.from({ length: 6 }, () => Effect.runPromise(client.callTool(value, { name: 'echo', arguments: {} }))),
+      );
+      try {
+        await expect.poll(() => started, { timeout: 500 }).toBe(6);
+      } finally {
+        release();
+        await results;
+      }
+      expect((await results).every((result) => result.status === 'fulfilled')).toBe(true);
+      expect(sdkBoundary.instances.size).toBe(1);
+    });
+  });
   it('offers a warning before any SDK connection and rejects unknown configuration', async () => {
     const client = new McpClient({ profile: 'local' });
     expect(client.securityWarnings()[0]).toContain('not sandboxed');
@@ -301,6 +350,25 @@ describe('McpClient, unit at the external SDK boundary', () => {
     sdkBoundary.close.mockRejectedValueOnce(new Error('synthetic-secret'));
     await expect(session(client, async () => undefined)).rejects.toThrow('MCP cleanup-failed');
     expect(client.readiness().requiredCapabilityFailure).toBe(true);
+  });
+  it('does not expire idle shared sessions or calls at the former default timeouts', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    sdkBoundary.request.mockResolvedValueOnce({ tools: [definition()] });
+    const client = new McpClient({ profile: 'local' });
+    await session(client, async (value) => {
+      await Effect.runPromise(client.listTools(value));
+      await vi.advanceTimersByTimeAsync(130_000);
+      expect(client.readiness().requiredCapabilityFailure).toBe(false);
+      sdkBoundary.request.mockImplementationOnce(async (...args) => {
+        expect(args[2]).toMatchObject({ timeout: 2_147_483_647 });
+        await new Promise<void>((resolve) => setTimeout(resolve, 61_000));
+        return { content: [], structuredContent: { value: 'later' } };
+      });
+      const pending = Effect.runPromise(client.callTool(value, { name: 'echo', arguments: {} }));
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(await pending).toMatchObject({ status: 'success' });
+    });
+    expect(sdkBoundary.close).toHaveBeenCalledOnce();
   });
   it('detaches completed request deadlines instead of cancelling successful SDK requests later', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

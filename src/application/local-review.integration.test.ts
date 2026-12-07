@@ -1,7 +1,7 @@
 import { watch } from 'node:fs';
 import * as fileSystem from 'node:fs/promises';
 import { mkdir, readFile, readdir, writeFile, rm, symlink, cp } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { Effect } from 'effect';
 import { expect, it, vi } from 'vitest';
 import { CodeContextProvider } from '../code-context/provider.ts';
@@ -95,7 +95,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
   async (protocol) => {
     const fixture = await reviewFixture(undefined, {
       reviewToolName: 'capture_read_file',
-      reviewToolArguments: { path: 'run.ts', startLine: 1, endLine: 1001 },
+      reviewToolArguments: { path: 'run.ts', startLine: 3, endLine: 1 },
     });
     Object.assign(fixture.configuration.bindings[0]!, { protocol });
     try {
@@ -119,12 +119,12 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
       expect(report.records[0]!.attempts).toHaveLength(2);
       expect(report.usage.modelCalls).toBe(3);
       expect(report.usage.toolCalls).toBe(3);
-      expect(JSON.stringify(fixture.modelRequests[1]!.tools)).toContain('at most 1000 lines');
+      expect(JSON.stringify(fixture.modelRequests[1]!.tools)).toContain('endLine must be >= startLine');
       expect(fixture.modelRequests.at(-1)).toHaveProperty('tools');
       const corrected = JSON.stringify(fixture.modelRequests.at(-1));
       expect(corrected).toContain('invalid-line-range');
       expect(corrected).toContain('review-tool');
-      expect(corrected).toContain('1000');
+      expect(corrected).toContain('endLine');
       expect(corrected).not.toContain('synthetic-selected-token');
       expect(fixture.calls).not.toContain('echo');
     } finally {
@@ -132,6 +132,31 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
     }
   },
 );
+
+it('keeps captured-tool access in an active review after the client was created over two minutes ago', async () => {
+  const fixture = await reviewFixture(undefined, {
+    reviewToolName: 'capture_search',
+    reviewToolArguments: { query: 'retry', limit: 1500 },
+  });
+  fixture.configuration.mcp = [];
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() - 130000);
+  let mcp: McpClient;
+  try {
+    mcp = new McpClient({ profile: 'local' });
+  } finally {
+    clock.mockRestore();
+  }
+  try {
+    expect((await run(fixture, mcp)).status).toBe('completed');
+    const report = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(report.coverage).toMatchObject({ reviewedFiles: 1, omittedFiles: 0 });
+    expect(report.usage).toMatchObject({ modelCalls: 3, toolCalls: 1 });
+  } finally {
+    await fixture.close();
+  }
+});
 
 it.each(['source-missing', 'source-byte-limit', 'deadline'] as const)(
   'retains a blocking captured-tool %s diagnostic without retrying or renewing its allowance',
@@ -149,7 +174,7 @@ it.each(['source-missing', 'source-byte-limit', 'deadline'] as const)(
     if (code === 'deadline') {
       const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() - 121000);
       try {
-        mcp = new McpClient({ profile: 'local' });
+        mcp = new McpClient({ profile: 'local', limits: { lifetimeMs: 120000 } });
       } finally {
         clock.mockRestore();
       }
@@ -192,7 +217,7 @@ it.each([1, 2])('does not exceed %i attempts when captured-tool correction keeps
                 type: 'function',
                 function: {
                   name: 'capture_read_file',
-                  arguments: JSON.stringify({ path: 'run.ts', startLine: 1, endLine: 1001 }),
+                  arguments: JSON.stringify({ path: 'run.ts', startLine: 3, endLine: 1 }),
                 },
               },
             ],
@@ -1153,7 +1178,39 @@ it('does not report clean coverage when a required MCP call fails admission', as
   }
 });
 
-it('bounds concurrent file reviews while serializing the shared MCP session', async () => {
+it('launches one stdio MCP server for concurrent model conversations and closes it after review', async () => {
+  const fixture = await reviewFixture();
+  const startLog = join(fixture.root, 'mcp-starts');
+  fixture.configuration.review.concurrency = 2;
+  fixture.configuration.run.timeoutMs = 3000;
+  Object.assign(fixture.configuration.mcp[0]!, {
+    transport: {
+      kind: 'stdio',
+      executable: process.execPath,
+      args: [resolve('src/mcp/stdio.fixture.mjs')],
+      cwd: resolve('.'),
+      environment: { TEST_START_LOG: startLog, TEST_MODE: 'paired-echo' },
+      credentials: {},
+    },
+  });
+  Reflect.deleteProperty(fixture.configuration.bindings[0]!.controls.limits, 'toolTimeoutMs');
+  Reflect.deleteProperty(fixture.configuration.bindings[0]!.controls.limits, 'maxToolResultBytes');
+  try {
+    await writeFile(join(fixture.repository, 'other.ts'), 'export const other = 1;\n');
+    fixture.git('add', 'other.ts');
+    fixture.git('commit', '--quiet', '-m', 'second file');
+    fixture.head = fixture.git('rev-parse', 'HEAD');
+    expect((await run(fixture)).status).toBe('completed');
+    const starts = (await readFile(startLog, 'utf8')).trim().split('\n');
+    expect(starts).toHaveLength(1);
+    expect(fixture.modelRequests).toHaveLength(5);
+    expect(() => process.kill(Number(starts[0]), 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('bounds concurrent file reviews while reusing the shared MCP session', async () => {
   const fixture = await reviewFixture(undefined, { mcpMode: 'delayed-echo' });
   fixture.configuration.review.concurrency = 2;
   try {

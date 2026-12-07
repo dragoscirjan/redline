@@ -4,10 +4,11 @@ import type { ConversationToolDiagnostic, ModelRejection } from '../model-runtim
 export function toolFailureText(tool: ConversationToolDiagnostic): string {
   const explanations: Partial<Record<ConversationToolDiagnostic['code'], string>> = {
     'invalid-input': 'The tool arguments do not match the required fields or types.',
-    'invalid-line-range': 'Use positive ordered line numbers and request at most 1000 lines.',
+    'invalid-line-range':
+      'Use positive ordered line numbers that start within the file, except line 1 for an empty file.',
     'invalid-path': 'Use a capture-relative path without dot segments.',
     'invalid-file-id': 'Use a captured six-digit file ID.',
-    'invalid-query': 'Use a nonempty single-line literal query of at most 256 characters.',
+    'invalid-query': 'Use a nonempty single-line literal query.',
     'invalid-arguments': 'The arguments failed the selected tool schema.',
     'source-missing': 'The requested file is not present in the immutable capture.',
     'access-denied': 'The captured file could not be accessed.',

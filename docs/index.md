@@ -17,7 +17,7 @@ The status includes `phase: "local-review"`, `review: "local-git"`, and `publica
 
 Before running a review, approve sending captured source to the selected model. Model calls can incur charges. Configured MCP connections are a separate disclosure and permission decision. Bare local execution is unsandboxed. MCP tools can access files, networks or commands under their configured host permissions. Redline does not run reviewed builds or scripts itself.
 
-The minimal example below has no external MCP connections. It still gives the model bounded captured-source tools. Do not select publication credentials as model or tool credentials.
+The minimal example below has no external MCP connections. It still gives the model read-only captured-source tools within the configured review budget. Do not select publication credentials as model or tool credentials.
 
 ## Create private configuration
 
@@ -54,9 +54,7 @@ Create `$HOME/.config/redline/redline.json` with the following content. Replace 
         "limits": {
           "timeoutMs": 30000,
           "maxRequestBytes": 1048576,
-          "maxResponseBytes": 1048576,
-          "toolTimeoutMs": 10000,
-          "maxToolResultBytes": 65536
+          "maxResponseBytes": 1048576
         },
         "reasoning": { "effort": "high" }
       }
@@ -106,6 +104,8 @@ This mode sends Chat `response_format: { "type": "json_object" }` and still vali
 A `model-output-schema` failure can therefore contain valid JSON with missing required fields, such as `impactAnalysis` or the review document envelope. The saved attempt's `rejections` list identifies missing properties. One corrective continuation shares the configured per-file attempts; repeated missing fields remain an incomplete review. More output tokens do not enforce field presence, and local validation never inserts missing review content. A completed review may omit `reason` or supply an empty string; an omitted review still requires a nonempty reason, enforced by the authoritative document parser.
 
 ### Size the run budget for the target
+
+MCP connections are acquired once and shared across warmup and file-review model calls. Redline does not impose a separate MCP lifetime, call quota or transport-byte cap. Captured-source tools use that same client without launching a server. Configured overall run budgets and model-request limits still apply. The old binding fields `toolTimeoutMs` and `maxToolResultBytes` are optional compatibility inputs and no longer impose tool-specific limits. See [MCP lifecycle and resource use](./mcp.md#share-connections-for-the-review).
 
 Each file needs at least one model call, plus warmup. Tool continuations and retries spend more calls. A 25-file target cannot complete with `run.maxModelCalls: 20`; its minimum is 26 calls before any tool follow-up or retry.
 

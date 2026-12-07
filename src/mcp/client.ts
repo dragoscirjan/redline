@@ -44,11 +44,12 @@ interface SessionState {
   readonly abort: AbortController;
   readonly tools: Map<string, DiscoveredTool>;
   discovered: boolean;
+  discovery?: Promise<McpToolCatalog>;
   closed: boolean;
   closing?: Promise<void>;
   failure?: McpFailure;
-  busy: boolean;
-  readonly timer: ReturnType<typeof setTimeout>;
+  active: number;
+  readonly timer: ReturnType<typeof setTimeout> | undefined;
 }
 export interface McpRuntimeOptions {
   readonly profile: ExecutionProfile;
@@ -89,7 +90,10 @@ export class McpClient {
               this.allowance.limits.connectMs,
               signal,
               async (state, signal) => {
-                await state.sdk.connect(state.transport, { signal, timeout: this.allowance.limits.connectMs });
+                await state.sdk.connect(state.transport, {
+                  signal,
+                  timeout: this.sdkTimeout(this.allowance.limits.connectMs),
+                });
                 return session;
               },
               release,
@@ -104,51 +108,59 @@ export class McpClient {
       try: async (signal) => {
         const state = this.state(session);
         if (state.discovered) return this.catalog(state);
-        return this.operation(state, 'discover', this.allowance.limits.callMs, signal, async (_state, signal) => {
-          const cursors = new Set<string>();
-          let cursor: string | undefined;
-          for (let page = 0; page < this.allowance.limits.pages; page++) {
-            if (page > 0) this.allowance.attempt();
-            // Use the SDK request API so pagination cannot replace its last-page output-validator cache.
-            const result = await state.sdk.request(
-              { method: 'tools/list', params: cursor === undefined ? {} : { cursor } },
-              ListToolsResultSchema,
-              { signal, timeout: this.allowance.limits.callMs },
-            );
-            for (const tool of result.tools) {
-              // Yield between bounded schema compilations so cancellation is not delayed until a whole page completes.
-              await yieldImmediate(undefined, { signal });
-              if (state.closed) throw new McpFailure('invalid-session');
-              name(tool.name);
-              if (state.tools.has(tool.name)) throw new McpFailure('tool-collision');
-              this.allowance.chargeCatalog(jsonBytes(tool, this.allowance.limits.catalogBytes));
-              const input = compileSchema(tool.inputSchema, this.allowance.limits.schemaBytes);
-              const output =
-                tool.outputSchema === undefined
-                  ? undefined
-                  : compileSchema(tool.outputSchema, this.allowance.limits.schemaBytes);
-              if (tool.execution?.taskSupport === 'required') throw new McpFailure('unsupported-task-tool');
-              const definition: McpToolDefinition = {
-                connectionId: state.configuration.id,
-                name: tool.name,
-                inputSchema: tool.inputSchema,
-                ...(tool.description === undefined ? {} : { description: tool.description }),
-                ...(tool.outputSchema === undefined ? {} : { outputSchema: tool.outputSchema }),
-              };
-              state.tools.set(tool.name, { definition, input, ...(output === undefined ? {} : { output }) });
+        state.discovery ??= this.operation(
+          state,
+          'discover',
+          this.allowance.limits.callMs,
+          signal,
+          async (_state, signal) => {
+            const cursors = new Set<string>();
+            let cursor: string | undefined;
+            for (let page = 0; page < this.allowance.limits.pages; page++) {
+              if (page > 0) this.allowance.attempt();
+              // Use the SDK request API so pagination cannot replace its last-page output-validator cache.
+              const result = await state.sdk.request(
+                { method: 'tools/list', params: cursor === undefined ? {} : { cursor } },
+                ListToolsResultSchema,
+                { signal, timeout: this.sdkTimeout(this.allowance.limits.callMs) },
+              );
+              for (const tool of result.tools) {
+                // Yield between bounded schema compilations so cancellation is not delayed until a whole page completes.
+                await yieldImmediate(undefined, { signal });
+                if (state.closed) throw new McpFailure('invalid-session');
+                name(tool.name);
+                if (state.tools.has(tool.name)) throw new McpFailure('tool-collision');
+                this.allowance.chargeCatalog(jsonBytes(tool, this.allowance.limits.catalogBytes));
+                const input = compileSchema(tool.inputSchema, this.allowance.limits.schemaBytes);
+                const output =
+                  tool.outputSchema === undefined
+                    ? undefined
+                    : compileSchema(tool.outputSchema, this.allowance.limits.schemaBytes);
+                if (tool.execution?.taskSupport === 'required') throw new McpFailure('unsupported-task-tool');
+                const definition: McpToolDefinition = {
+                  connectionId: state.configuration.id,
+                  name: tool.name,
+                  inputSchema: tool.inputSchema,
+                  ...(tool.description === undefined ? {} : { description: tool.description }),
+                  ...(tool.outputSchema === undefined ? {} : { outputSchema: tool.outputSchema }),
+                };
+                state.tools.set(tool.name, { definition, input, ...(output === undefined ? {} : { output }) });
+              }
+              cursor = result.nextCursor;
+              if (cursor === undefined) {
+                if (state.configuration.tools.some((tool) => !state.tools.has(tool.name)))
+                  throw new McpFailure('missing-tool');
+                state.discovered = true;
+                return this.catalog(state);
+              }
+              if (cursors.has(cursor)) throw new McpFailure('discovery-cycle');
+              cursors.add(cursor);
             }
-            cursor = result.nextCursor;
-            if (cursor === undefined) {
-              if (state.configuration.tools.some((tool) => !state.tools.has(tool.name)))
-                throw new McpFailure('missing-tool');
-              state.discovered = true;
-              return this.catalog(state);
-            }
-            if (cursors.has(cursor)) throw new McpFailure('discovery-cycle');
-            cursors.add(cursor);
-          }
-          throw new McpFailure('page-limit');
-        });
+            throw new McpFailure('page-limit');
+          },
+        );
+        await state.discovery;
+        return this.catalog(this.state(session));
       },
       catch: failure,
     });
@@ -171,7 +183,7 @@ export class McpClient {
             const result = await state.sdk.request(
               { method: 'tools/call', params: { name: toolName, arguments: record(request.arguments) } },
               CallToolResultSchema,
-              { signal, timeout: this.allowance.limits.callMs },
+              { signal, timeout: this.sdkTimeout(this.allowance.limits.callMs) },
             );
             jsonBytes(result, this.allowance.limits.messageBytes);
             if (
@@ -223,10 +235,11 @@ export class McpClient {
       try: async (signal) => {
         const release = this.allowance.begin();
         try {
+          const remaining = this.remaining(this.allowance.limits.callMs);
           const combined = AbortSignal.any([
             signal,
             this.lifetime.signal,
-            AbortSignal.timeout(this.remaining(this.allowance.limits.callMs)),
+            ...(Number.isFinite(remaining) ? [AbortSignal.timeout(remaining)] : []),
           ]);
           combined.throwIfAborted();
           const raw = await callCapturedTool(capture, call, this.allowance, combined);
@@ -331,11 +344,13 @@ export class McpClient {
             },
           });
     const sdk = new Client({ name: 'redline', version: '1.2.2' }, { capabilities: {} });
-    const timer = setTimeout(() => {
-      this.events.push({ connectionId: config.id, stage: 'connect', status: 'failed', required: config.required });
-      this.lifetime.abort();
-    }, this.remaining(this.allowance.limits.lifetimeMs));
-    timer.unref();
+    const timer = Number.isFinite(this.allowance.limits.lifetimeMs)
+      ? setTimeout(() => {
+          this.events.push({ connectionId: config.id, stage: 'connect', status: 'failed', required: config.required });
+          this.lifetime.abort();
+        }, this.remaining(this.allowance.limits.lifetimeMs))
+      : undefined;
+    timer?.unref();
     const state: SessionState = {
       configuration: config,
       sdk,
@@ -344,7 +359,7 @@ export class McpClient {
       tools: new Map(),
       discovered: false,
       closed: false,
-      busy: false,
+      active: 0,
       timer,
     };
     const session = Object.freeze({ connectionId: config.id });
@@ -355,7 +370,7 @@ export class McpClient {
     lifetime.addEventListener('abort', close, { once: true });
     sdk.onerror = (error) => {
       state.failure = failure(error);
-      if (!state.closed && !state.busy)
+      if (!state.closed && state.active === 0)
         this.events.push({ connectionId: config.id, stage: 'connect', status: 'failed', required: config.required });
       abort.abort();
     };
@@ -408,9 +423,8 @@ export class McpClient {
     run: (state: SessionState, signal: AbortSignal) => Promise<T>,
     admission?: () => void,
   ): Promise<T> {
-    if (state.busy) throw new McpFailure('busy');
     const release = admission ?? this.allowance.begin();
-    state.busy = true;
+    state.active++;
     const event = (status: McpObservation['status']): void => {
       this.events.push({ connectionId: state.configuration.id, required: state.configuration.required, stage, status });
     };
@@ -423,7 +437,8 @@ export class McpClient {
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      timer = setTimeout(abort, this.remaining(timeout));
+      const remaining = this.remaining(timeout);
+      if (Number.isFinite(remaining)) timer = setTimeout(abort, remaining);
       for (const source of sources) {
         source.addEventListener('abort', abort, { once: true });
         if (source.aborted) abort();
@@ -446,9 +461,14 @@ export class McpClient {
     } finally {
       clearTimeout(timer);
       for (const source of sources) source.removeEventListener('abort', abort);
-      state.busy = false;
+      state.active--;
       release();
     }
+  }
+  private sdkTimeout(timeout: number): number {
+    // The SDK always creates a timer. Use the platform maximum, never its implicit 60s timeout.
+    // Application scope cancellation still ends SDK work at the configured run deadline.
+    return Math.min(2_147_483_647, this.remaining(timeout));
   }
   private remaining(timeout: number): number {
     const reserve = Math.min(2000, Math.floor(this.allowance.limits.lifetimeMs / 4));

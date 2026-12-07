@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Effect } from 'effect';
 import { execaSync } from 'execa';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadReviewBundle } from '../review/bundle.ts';
 import { GitRevisionSource } from '../revision-source/git.ts';
 import type { CapturedRevision } from '../revision-source/types.ts';
@@ -38,6 +38,69 @@ function dispatch(captured: CapturedRevision, request: ReviewToolCall, client = 
 }
 
 describe('captured-source review tools', () => {
+  it('keeps captured tools available after two minutes without refreshing the shared client', async () => {
+    const captured = await capture();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const client = new McpClient({ profile: 'local' });
+      clock.mockReturnValue(130_000);
+      expect(
+        await dispatch(
+          captured,
+          { kind: 'capture', name: 'search', arguments: { query: 'needle', limit: 100 } },
+          client,
+        ),
+      ).toMatchObject({ status: 'success', content: { complete: true } });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+  it('keeps the same captured-tool client usable beyond 100 calls', async () => {
+    const captured = await capture();
+    const client = new McpClient({ profile: 'local' });
+    for (let index = 0; index < 105; index++) {
+      expect(
+        await dispatch(
+          captured,
+          { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 100 } },
+          client,
+        ),
+      ).toMatchObject({ status: 'success', content: { complete: true } });
+    }
+    expect(client.usage()).toMatchObject({ attempts: 105, active: 0 });
+  });
+  it('accepts caller-selected line ranges, queries and result counts beyond the former tool caps', async () => {
+    const captured = await capture();
+    await writeFile(join(captured.sourceDirectory, 'long.ts'), 'needle\n'.repeat(1500));
+    expect(
+      await dispatch(captured, {
+        kind: 'capture',
+        name: 'read_file',
+        arguments: { path: 'long.ts', startLine: 1, endLine: 1500 },
+      }),
+    ).toMatchObject({ content: { endLine: 1500, text: 'needle\n'.repeat(1500) } });
+    expect(
+      await dispatch(captured, {
+        kind: 'capture',
+        name: 'search',
+        arguments: { query: 'needle', limit: 1500 },
+      }),
+    ).toMatchObject({ content: { matches: expect.any(Array), capped: true } });
+    expect(
+      await dispatch(captured, {
+        kind: 'capture',
+        name: 'search',
+        arguments: { query: 'x'.repeat(300), limit: 1500 },
+      }),
+    ).toMatchObject({ content: { matches: [], complete: true } });
+    expect(
+      await dispatch(captured, {
+        kind: 'capture',
+        name: 'list_files',
+        arguments: { prefix: '', limit: 1500 },
+      }),
+    ).toMatchObject({ content: { complete: true } });
+  });
   it('lists files, reads exact line endings and searches literal text with source line numbers', async () => {
     const captured = await capture();
     expect(
@@ -155,7 +218,7 @@ describe('captured-source review tools', () => {
     for (const range of [
       { startLine: 0, endLine: 1 },
       { startLine: 2, endLine: 1 },
-      { startLine: 1, endLine: 1001 },
+      { startLine: 1, endLine: Number.MAX_SAFE_INTEGER + 1 },
       { startLine: 500, endLine: 501 },
     ]) {
       await expect(
@@ -285,10 +348,10 @@ describe('captured-source review tools', () => {
   it.each([
     { name: 'list_files', arguments: { prefix: '', limit: 0 } },
     { name: 'list_files', arguments: { prefix: '../', limit: 1 } },
-    { name: 'list_files', arguments: { prefix: '', limit: 1001 } },
+    { name: 'list_files', arguments: { prefix: '', limit: Number.MAX_SAFE_INTEGER + 1 } },
     { name: 'search', arguments: { query: '', limit: 1 } },
     { name: 'search', arguments: { query: 'two\nlines', limit: 1 } },
-    { name: 'search', arguments: { query: 'x'.repeat(257), limit: 1 } },
+    { name: 'search', arguments: { query: 'bad\0query', limit: 1 } },
     { name: 'read_file', arguments: { path: 'nested', startLine: 1, endLine: 1 } },
     { name: 'read_file', arguments: null },
     { name: 'read_file', arguments: { path: 'example.ts', startLine: 1.5, endLine: 2 } },

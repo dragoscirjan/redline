@@ -167,10 +167,7 @@ export class ModelConversation implements ConversationRunner {
                 catch: () => new ConversationFailure('invalid-response'),
               }),
             ),
-            Effect.timeoutOrElse({
-              duration: prepared.toolTimeoutMs,
-              orElse: () => Effect.fail(new ConversationFailure('tool-timeout')),
-            }),
+
             Effect.onExit((exit) =>
               context.budget.record({
                 reservation,
@@ -180,8 +177,6 @@ export class ModelConversation implements ConversationRunner {
           );
           toolCalls++;
           yield* context.budget.check();
-          if (Buffer.byteLength(content) > prepared.maxToolResultBytes)
-            return yield* Effect.fail(new ConversationFailure('tool-result-bytes'));
           messages.push({ role: 'tool' as const, callId: call.id, content });
           if (correction !== undefined) {
             // Every pending native call needs a result, but do not execute the rest of a rejected batch.

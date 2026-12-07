@@ -227,8 +227,7 @@ export function parseModelRequest(value: unknown): ModelRequest {
     !Array.isArray(input.messages) ||
     input.messages.length < 1 ||
     input.messages.length > 256 ||
-    !Array.isArray(input.tools) ||
-    input.tools.length > 64
+    !Array.isArray(input.tools)
   )
     throw new ModelFailure(code);
   const messages: ModelMessage[] = input.messages.map((value) => {

@@ -26,7 +26,7 @@ Native JSON-object mode requests API-level JSON syntax, not native enforcement o
 
 Credential references name exact environment variables. Resolve only selected references and isolate their values per model binding or MCP connection. Reject unknown settings, unavailable required capabilities, and unsupported controls. Preserve owner-selected reasoning. Never substitute providers implicitly.
 
-Before execution, warn that bare local execution is unsandboxed and configured MCP tools can access files, networks, or commands. Configuration approval does not authorize reviewed scripts, repository-selected executables, inherited repository tool configuration, or broader CI permissions. The existing MCP module's local permissions and selected destinations still apply.
+Before execution, warn that bare local execution is unsandboxed and configured MCP tools can access files, networks, or commands. Configuration approval does not authorize reviewed scripts, repository-selected executables, inherited repository tool configuration, or broader CI permissions. The MCP module's local permissions and selected destinations still apply. One client and each configured session are shared across model calls. The CLI adds no independent MCP lifetime, call, byte or concurrency cap; explicit run-wide review/model budgets and immutable-capture limits remain enforced. Legacy binding fields `toolTimeoutMs` and `maxToolResultBytes` are optional compatibility inputs with no tool-limiting effect.
 
 ## Invoke the command
 

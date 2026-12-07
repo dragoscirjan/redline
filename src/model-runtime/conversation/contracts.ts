@@ -6,8 +6,6 @@ import { ConversationFailure, type ConversationToolRoute, type ModelRequest } fr
 export interface PreparedConversation {
   readonly modelRequest: ModelRequest;
   readonly routes: ReadonlyMap<string, ConversationToolRoute>;
-  readonly toolTimeoutMs: number;
-  readonly maxToolResultBytes: number;
 }
 
 /** Snapshot trusted controls once; model names can only select these already-authorized routes. */
@@ -31,12 +29,16 @@ export function prepareConversation(value: unknown, context: ToolExecutionContex
       code,
       ['version', 'messages', 'tools', 'output', 'maxOutputTokens', 'limits'],
     );
-    if (input.version !== 1 || !Array.isArray(input.tools) || input.tools.length > 64)
-      throw new ConversationFailure(code);
+    if (input.version !== 1 || !Array.isArray(input.tools)) throw new ConversationFailure(code);
     const limits = object(input.limits, code);
-    keys(limits, ['timeoutMs', 'maxRequestBytes', 'maxResponseBytes', 'toolTimeoutMs', 'maxToolResultBytes'], code);
-    const toolTimeoutMs = integer(limits.toolTimeoutMs, code, 120_000);
-    const maxToolResultBytes = integer(limits.maxToolResultBytes, code, 1_048_576);
+    keys(limits, ['timeoutMs', 'maxRequestBytes', 'maxResponseBytes', 'toolTimeoutMs', 'maxToolResultBytes'], code, [
+      'timeoutMs',
+      'maxRequestBytes',
+      'maxResponseBytes',
+    ]);
+    for (const key of ['toolTimeoutMs', 'maxToolResultBytes']) {
+      if (limits[key] !== undefined) integer(limits[key], code, Number.MAX_SAFE_INTEGER);
+    }
     const routes: Map<string, ConversationToolRoute> = new Map();
     const tools = input.tools.map((value) => {
       const tool = object(value, code);
@@ -80,7 +82,7 @@ export function prepareConversation(value: unknown, context: ToolExecutionContex
       (modelRequest.continuation === undefined && modelRequest.messages.some((message) => message.role === 'tool'))
     )
       throw new ConversationFailure(code);
-    return { modelRequest, routes, toolTimeoutMs, maxToolResultBytes };
+    return { modelRequest, routes };
   } catch {
     throw new ConversationFailure('invalid-request');
   }

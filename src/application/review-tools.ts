@@ -9,8 +9,8 @@ const object = (properties: Record<string, JsonObject>): JsonObject => ({
   required: Object.keys(properties),
   additionalProperties: false,
 });
-const string: JsonObject = { type: 'string', maxLength: 4096 };
-const integer: JsonObject = { type: 'integer', minimum: 1, maximum: 1000 };
+const string: JsonObject = { type: 'string' };
+const integer: JsonObject = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
 export function reviewTools(
   context: ToolExecutionContext,
   budget: RunBudget,
@@ -21,16 +21,16 @@ export function reviewTools(
     const schemas = [
       object({ prefix: string, limit: integer }),
       object({ path: string, startLine: { type: 'integer', minimum: 1 }, endLine: { type: 'integer', minimum: 1 } }),
-      object({ query: { type: 'string', maxLength: 256 }, limit: integer }),
+      object({ query: { type: 'string', minLength: 1 }, limit: integer }),
       object({ fileId: { type: 'string', minLength: 6, maxLength: 6 } }),
     ];
     const descriptions = {
       list_files:
-        'List bounded immutable capture-relative paths. prefix may be empty; limit is 1 through 1000. Capture omissions are reported.',
+        'List immutable capture-relative paths. prefix may be empty; limit is a positive safe integer selected by the caller. Capture omissions are reported.',
       read_file:
-        'Read immutable captured source, at most 1000 lines per call. Use a capture-relative path without dot segments. startLine and endLine are positive inclusive line numbers; endLine must be >= startLine. startLine must not exceed EOF except for an empty file at line 1.',
+        'Read immutable captured source. Use a capture-relative path without dot segments. startLine and endLine are positive inclusive line numbers; endLine must be >= startLine. startLine must not exceed EOF except for an empty file at line 1.',
       search:
-        'Search immutable captured source for a nonempty single-line literal query, at most 256 characters. limit is 1 through 1000. Source scans stay local and do not consume external MCP transport bytes. Results may be incomplete.',
+        'Search immutable captured source for a nonempty single-line literal query. limit is a positive safe integer selected by the caller. Source scans stay local. Results may be incomplete.',
       read_diff: 'Read the authoritative captured patch for a fileId of exactly six decimal digits, not a path.',
     };
     const tools: ConversationTool[] = names.map((name, index) => ({
@@ -60,8 +60,6 @@ export function reviewTools(
       );
       let index = 0;
       for (const tool of catalog) {
-        if (tools.length >= 64)
-          return yield* Effect.fail(new Error('Configured tool catalog exceeds conversation limit'));
         const parameters = yield* Effect.try({
           try: () => jsonObject(tool.inputSchema, 'invalid-request'),
           catch: () => new Error('Unsupported configured tool schema'),

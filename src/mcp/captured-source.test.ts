@@ -63,7 +63,7 @@ describe('captured-source module, unit with in-memory filesystem boundary', () =
   it.each([
     { startLine: 0, endLine: 1 },
     { startLine: 2, endLine: 1 },
-    { startLine: 1, endLine: 1001 },
+    { startLine: 1, endLine: Number.MAX_SAFE_INTEGER + 1 },
     { startLine: 9, endLine: 9 },
   ])('rejects invalid line ranges: %j', async (range) => {
     await expect(call({ name: 'read_file', arguments: { path: 'example.ts', ...range } })).rejects.toThrow('MCP');

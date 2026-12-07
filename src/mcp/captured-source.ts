@@ -85,7 +85,7 @@ export async function callCapturedTool(
     const sourcePath = path(args.path);
     const start = integer(args.startLine, Number.MAX_SAFE_INTEGER);
     const end = integer(args.endLine, Number.MAX_SAFE_INTEGER);
-    if (end < start || end - start >= 1000) throw new McpFailure('invalid-line-range');
+    if (end < start) throw new McpFailure('invalid-line-range');
     const source = await read(capture.sourceDirectory, sourcePath, allowance, signal);
     check([capture.contextSnapshot?.head, sourcePath], source);
     const lines = source.match(/[^\n]*\n|[^\n]+$/gu) ?? [];
@@ -121,7 +121,7 @@ export async function callCapturedTool(
     result = { fileId, text: diff, complete: true };
   } else if (call.name === 'list_files' || call.name === 'search') {
     keys(args, call.name === 'list_files' ? ['prefix', 'limit'] : ['query', 'limit']);
-    const limit = integer(args.limit, 1000);
+    const limit = integer(args.limit, Number.MAX_SAFE_INTEGER);
     const inventory = await files(capture.sourceDirectory, allowance, signal);
     const head = capture.contextSnapshot?.head;
     const checkInventory = (value: { paths: string[]; inert: number }): void => {
@@ -149,7 +149,7 @@ export async function callCapturedTool(
       };
     } else {
       const query = text(args.query);
-      if (query.length === 0 || query.length > 256 || /[\r\n]/u.test(query)) throw new McpFailure('invalid-query');
+      if (query.length === 0 || /[\r\n]/u.test(query)) throw new McpFailure('invalid-query');
       const matches: { path: string; line: number; text: string }[] = [];
       let omitted = inventory.inert;
       let capped = false;

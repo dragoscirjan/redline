@@ -79,7 +79,7 @@ it('explains captured-tool failures in the default CLI summary and Markdown', as
     undefined,
     {
       reviewToolName: 'capture_read_file',
-      reviewToolArguments: { path: 'run.ts', startLine: 1, endLine: 1001 },
+      reviewToolArguments: { path: 'run.ts', startLine: 3, endLine: 1 },
     },
     async (fixture) => {
       fixture.configuration.review.maxAttempts = 1;
@@ -90,7 +90,7 @@ it('explains captured-tool failures in the default CLI summary and Markdown', as
     const cli = formatCliReview(fixture.result.projection, { columns: 200 });
     expect(cli).toContain('Tool capture_read_file failed');
     expect(cli).toContain('invalid-line-range');
-    expect(cli).toContain('1000');
+    expect(cli).toContain('start within the file');
     const markdown = formatFileReview(fixture.result.projection);
     expect(markdown).toContain('capture\\_read\\_file');
     expect(markdown).toContain('invalid\\-line\\-range');

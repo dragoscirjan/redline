@@ -157,7 +157,11 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
       keys(controls, ['maxOutputTokens', 'limits', 'reasoning', 'temperature'], code, ['maxOutputTokens', 'limits']);
       field = `bindings[${index}].controls.limits`;
       const limits = object(controls.limits, code);
-      keys(limits, ['timeoutMs', 'maxRequestBytes', 'maxResponseBytes', 'toolTimeoutMs', 'maxToolResultBytes'], code);
+      keys(limits, ['timeoutMs', 'maxRequestBytes', 'maxResponseBytes', 'toolTimeoutMs', 'maxToolResultBytes'], code, [
+        'timeoutMs',
+        'maxRequestBytes',
+        'maxResponseBytes',
+      ]);
       field = `bindings[${index}].controls`;
       const request = parseModelRequest({
         ...controls,
@@ -199,16 +203,24 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
           maxOutputTokens: request.maxOutputTokens,
           limits: {
             ...request.limits,
-            toolTimeoutMs: configurationInteger(
-              limits.toolTimeoutMs,
-              `bindings[${index}].controls.limits.toolTimeoutMs`,
-              120000,
-            ),
-            maxToolResultBytes: configurationInteger(
-              limits.maxToolResultBytes,
-              `bindings[${index}].controls.limits.maxToolResultBytes`,
-              1048576,
-            ),
+            ...(limits.toolTimeoutMs === undefined
+              ? {}
+              : {
+                  toolTimeoutMs: configurationInteger(
+                    limits.toolTimeoutMs,
+                    `bindings[${index}].controls.limits.toolTimeoutMs`,
+                    Number.MAX_SAFE_INTEGER,
+                  ),
+                }),
+            ...(limits.maxToolResultBytes === undefined
+              ? {}
+              : {
+                  maxToolResultBytes: configurationInteger(
+                    limits.maxToolResultBytes,
+                    `bindings[${index}].controls.limits.maxToolResultBytes`,
+                    Number.MAX_SAFE_INTEGER,
+                  ),
+                }),
           },
           ...(request.reasoning === undefined ? {} : { reasoning: request.reasoning }),
           ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
@@ -274,7 +286,7 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
     if (review.findingScope !== 'defects' && review.findingScope !== 'defects-and-risks')
       throw new Error('Unknown finding scope');
     field = 'mcp';
-    if (!Array.isArray(input.mcp) || input.mcp.length > 8) throw new Error('Invalid MCP configuration');
+    if (!Array.isArray(input.mcp)) throw new Error('Invalid MCP configuration');
     const mcp = input.mcp.map((value, index) => {
       field = `mcp[${index}]`;
       return parseMcpServer(value, 'local');

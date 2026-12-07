@@ -160,7 +160,12 @@ export interface ConversationRequest {
   readonly tools: readonly ConversationTool[];
   readonly output: Exclude<OutputPolicy, { mode: 'text' }>;
   readonly maxOutputTokens: number;
-  readonly limits: ModelRequest['limits'] & { readonly toolTimeoutMs: number; readonly maxToolResultBytes: number };
+  readonly limits: ModelRequest['limits'] & {
+    /** @deprecated Accepted for configuration compatibility; run-wide budgets govern tools. */
+    readonly toolTimeoutMs?: number;
+    /** @deprecated Accepted for configuration compatibility; run-wide budgets govern tools. */
+    readonly maxToolResultBytes?: number;
+  };
   readonly reasoning?: ModelRequest['reasoning'];
   readonly temperature?: number;
 }

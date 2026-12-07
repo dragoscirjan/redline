@@ -171,16 +171,20 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
           Number.MAX_SAFE_INTEGER,
         ),
         limits: {
-          timeoutMs: configurationInteger(limits.timeoutMs, `bindings[${index}].controls.limits.timeoutMs`, 120000),
+          timeoutMs: configurationInteger(
+            limits.timeoutMs,
+            `bindings[${index}].controls.limits.timeoutMs`,
+            Number.MAX_SAFE_INTEGER,
+          ),
           maxRequestBytes: configurationInteger(
             limits.maxRequestBytes,
             `bindings[${index}].controls.limits.maxRequestBytes`,
-            4194304,
+            Number.MAX_SAFE_INTEGER,
           ),
           maxResponseBytes: configurationInteger(
             limits.maxResponseBytes,
             `bindings[${index}].controls.limits.maxResponseBytes`,
-            4194304,
+            Number.MAX_SAFE_INTEGER,
           ),
         },
         messages: [{ role: 'user', content: 'Validate trusted controls.' }],
@@ -260,13 +264,17 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
       code,
     );
     const limits: RunLimits = {
-      timeoutMs: configurationInteger(run.timeoutMs, 'run.timeoutMs', 2147483647),
-      maxModelCalls: configurationInteger(run.maxModelCalls, 'run.maxModelCalls', 10000),
-      maxToolCalls: configurationInteger(run.maxToolCalls, 'run.maxToolCalls', 10000, 0),
+      timeoutMs: configurationInteger(run.timeoutMs, 'run.timeoutMs', Number.MAX_SAFE_INTEGER),
+      maxModelCalls: configurationInteger(run.maxModelCalls, 'run.maxModelCalls', Number.MAX_SAFE_INTEGER),
+      maxToolCalls: configurationInteger(run.maxToolCalls, 'run.maxToolCalls', Number.MAX_SAFE_INTEGER, 0),
       maxOutputTokens: configurationInteger(run.maxOutputTokens, 'run.maxOutputTokens', Number.MAX_SAFE_INTEGER),
-      maxRequestBytes: configurationInteger(run.maxRequestBytes, 'run.maxRequestBytes', 1073741824),
-      maxResponseBytes: configurationInteger(run.maxResponseBytes, 'run.maxResponseBytes', 1073741824),
-      maxConversationBytes: configurationInteger(run.maxConversationBytes, 'run.maxConversationBytes', 16777216),
+      maxRequestBytes: configurationInteger(run.maxRequestBytes, 'run.maxRequestBytes', Number.MAX_SAFE_INTEGER),
+      maxResponseBytes: configurationInteger(run.maxResponseBytes, 'run.maxResponseBytes', Number.MAX_SAFE_INTEGER),
+      maxConversationBytes: configurationInteger(
+        run.maxConversationBytes,
+        'run.maxConversationBytes',
+        Number.MAX_SAFE_INTEGER,
+      ),
     };
     new RunBudget(limits);
     for (const [index, binding] of bindings.entries()) {
@@ -318,9 +326,14 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
       run: limits,
       review: {
         findingScope: review.findingScope,
-        concurrency: configurationInteger(review.concurrency, 'review.concurrency', 8),
-        maxAttempts: configurationInteger(review.maxAttempts, 'review.maxAttempts', 5),
-        timeoutIncrementMs: configurationInteger(review.timeoutIncrementMs, 'review.timeoutIncrementMs', 120000, 0),
+        concurrency: configurationInteger(review.concurrency, 'review.concurrency', Number.MAX_SAFE_INTEGER),
+        maxAttempts: configurationInteger(review.maxAttempts, 'review.maxAttempts', Number.MAX_SAFE_INTEGER),
+        timeoutIncrementMs: configurationInteger(
+          review.timeoutIncrementMs,
+          'review.timeoutIncrementMs',
+          Number.MAX_SAFE_INTEGER,
+          0,
+        ),
       },
       mcp,
       warmup: { components: request.components, indexing: request.indexing },

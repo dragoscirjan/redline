@@ -133,6 +133,64 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
   },
 );
 
+it('honors and persists a configured retry allowance beyond five attempts', async () => {
+  let requests = 0;
+  const options: NonNullable<Parameters<typeof reviewFixture>[1]> = {
+    reviewFailure: { status: 503, message: 'synthetic transient failure' },
+    onReviewRequest: () => {
+      if (++requests === 6) Reflect.deleteProperty(options, 'reviewFailure');
+    },
+  };
+  const fixture = await reviewFixture(undefined, options);
+  fixture.configuration.review.maxAttempts = 6;
+  fixture.configuration.review.timeoutIncrementMs = 3000000;
+  fixture.configuration.mcp = [];
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const report = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(report.records[0]!.attempts).toHaveLength(6);
+    expect(report.records[0]!.attempts.at(-1)).toMatchObject({ number: 6, kind: 'retry', outcome: 'clean' });
+    expect(report.usage.modelCalls).toBe(7);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('honors an owner-selected 50-minute request timeout beyond the former two-minute ceiling', async () => {
+  let signalEntered!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    signalEntered = resolve;
+  });
+  const fixture = await reviewFixture(undefined, { delayReviewMs: 180000, onReviewRequest: () => signalEntered() });
+  Object.assign(fixture.configuration.bindings[0]!.controls.limits, { timeoutMs: 3000000 });
+  fixture.configuration.run.timeoutMs = 6000000;
+  fixture.configuration.mcp = [];
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  let pending: ReturnType<typeof run> | undefined;
+  try {
+    pending = run(fixture);
+    void pending.catch(() => undefined);
+    await Promise.race([
+      entered,
+      pending.then(() => {
+        throw new Error('Review ended before model request');
+      }),
+    ]);
+    await vi.advanceTimersByTimeAsync(180000);
+    expect((await pending).status).toBe('completed');
+    const report = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(report.records[0]!.attempts[0]!.timeoutMs).toBe(3000000);
+  } finally {
+    vi.useRealTimers();
+    await pending?.catch(() => undefined);
+    await fixture.close();
+  }
+});
+
 it('keeps captured-tool access in an active review after the client was created over two minutes ago', async () => {
   const fixture = await reviewFixture(undefined, {
     reviewToolName: 'capture_search',

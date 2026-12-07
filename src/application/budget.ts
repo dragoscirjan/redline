@@ -86,7 +86,6 @@ export class RunBudget {
     ] as const;
     data(limits, fields, 'invalid-limits');
     for (const key of fields) count(limits[key], 'invalid-limits', key === 'maxToolCalls' ? 0 : 1);
-    if (limits.timeoutMs > 2_147_483_647) throw new BudgetFailure('invalid-limits');
     this.limits = Object.freeze({ ...limits });
   }
 
@@ -151,6 +150,7 @@ export class RunBudget {
         );
         if (!this.pending.has(input.reservation)) throw new BudgetFailure('invalid-reservation');
         count(input.responseBytes, 'invalid-usage');
+        if (!Number.isSafeInteger(this.responseBytes + input.responseBytes)) throw new BudgetFailure('invalid-usage');
         if (input.usage !== undefined) {
           data(input.usage, usageFields, 'invalid-usage');
           for (const key of usageFields) {

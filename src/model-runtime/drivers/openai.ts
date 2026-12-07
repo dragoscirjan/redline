@@ -62,8 +62,7 @@ function continuation(
 ): ModelContinuation {
   if (!Array.isArray(native) || native.length > 256) rejectNative('native-continuation');
   const state = JSON.stringify(json(native, 'invalid-response'));
-  if (Buffer.byteLength(state) > Math.min(1_048_576, request.limits.maxRequestBytes))
-    rejectNative('native-continuation');
+  if (Buffer.byteLength(state) > request.limits.maxRequestBytes) rejectNative('native-continuation');
   const value: ModelContinuation = { version: 1, binding: bindingKey(binding), state };
   const messages: ModelRequest['messages'] =
     calls.length === 0
@@ -164,6 +163,18 @@ function openAiBinding(value: unknown): ResolvedModelBinding {
 
 export class OpenAiDriver implements ModelDriver {
   generate(selected: ResolvedModelBinding, requested: ModelRequest): Effect.Effect<ModelResponse, Error> {
+    return Effect.try({ try: () => parseModelRequest(requested), catch: modelFailure }).pipe(
+      Effect.flatMap((request) =>
+        this.generateRequest(selected, request).pipe(
+          Effect.timeoutOrElse({
+            duration: request.limits.timeoutMs,
+            orElse: () => Effect.fail(new ModelFailure('timeout')),
+          }),
+        ),
+      ),
+    );
+  }
+  private generateRequest(selected: ResolvedModelBinding, request: ModelRequest): Effect.Effect<ModelResponse, Error> {
     return Effect.tryPromise({
       try: async (signal) => {
         const started = performance.now();
@@ -175,7 +186,6 @@ export class OpenAiDriver implements ModelDriver {
         try {
           const binding = openAiBinding(selected);
           credential = binding.credential.kind === 'api-key' ? binding.credential.value : undefined;
-          const request = parseModelRequest(requested);
           deadline = started + request.limits.timeoutMs;
           if (request.tools.length && !binding.capabilities.tools) throw new ModelFailure('unsupported-control');
           if (request.output.mode === 'strict-json' && !binding.capabilities.strictJson)
@@ -217,7 +227,7 @@ export class OpenAiDriver implements ModelDriver {
               : undefined;
           const remaining = Math.ceil(deadline - performance.now());
           if (remaining <= 0) throw new ModelFailure('timeout');
-          const runSignal = AbortSignal.any([signal, AbortSignal.timeout(remaining)]);
+          const runSignal = signal;
           const client = createClient(binding, request, deadline);
           let result: Record<string, unknown>;
           let output = '';
@@ -237,42 +247,45 @@ export class OpenAiDriver implements ModelDriver {
             ];
             if (input.length >= 256) throw new ModelFailure('invalid-request');
             result = object(
-              await client.responses.create(
-                {
-                  model: binding.model,
-                  input: instruction === undefined ? input : [instruction, ...input],
-                  max_output_tokens: request.maxOutputTokens,
-                  stream: false,
-                  store: false,
-                  include: ['reasoning.encrypted_content'],
-                  ...(request.tools.length === 0
-                    ? {}
-                    : {
-                        tools: request.tools.map((tool) => ({
-                          type: 'function' as const,
-                          name: tool.name,
-                          description: tool.description,
-                          parameters: tool.parameters,
-                          strict: false,
-                        })),
-                      }),
-                  ...(request.output.mode !== 'strict-json'
-                    ? {}
-                    : {
-                        text: {
-                          format: {
-                            type: 'json_schema',
-                            name: request.output.name,
-                            strict: true,
-                            schema: request.output.schema,
+              await client.responses
+                .create(
+                  {
+                    model: binding.model,
+                    input: instruction === undefined ? input : [instruction, ...input],
+                    max_output_tokens: request.maxOutputTokens,
+                    stream: false,
+                    store: false,
+                    include: ['reasoning.encrypted_content'],
+                    ...(request.tools.length === 0
+                      ? {}
+                      : {
+                          tools: request.tools.map((tool) => ({
+                            type: 'function' as const,
+                            name: tool.name,
+                            description: tool.description,
+                            parameters: tool.parameters,
+                            strict: false,
+                          })),
+                        }),
+                    ...(request.output.mode !== 'strict-json'
+                      ? {}
+                      : {
+                          text: {
+                            format: {
+                              type: 'json_schema',
+                              name: request.output.name,
+                              strict: true,
+                              schema: request.output.schema,
+                            },
                           },
-                        },
-                      }),
-                  ...(request.reasoning === undefined ? {} : { reasoning: request.reasoning }),
-                  ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
-                },
-                { signal: runSignal },
-              ),
+                        }),
+                    ...(request.reasoning === undefined ? {} : { reasoning: request.reasoning }),
+                    ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
+                  },
+                  { signal: runSignal },
+                )
+                .asResponse()
+                .then((response) => response.json()),
               'invalid-response',
             );
             if (result.object !== 'response' || !Array.isArray(result.output) || result.output.length > 256)
@@ -358,41 +371,44 @@ export class OpenAiDriver implements ModelDriver {
             ];
             if (messages.length >= 256) throw new ModelFailure('invalid-request');
             result = object(
-              await client.chat.completions.create(
-                {
-                  model: binding.model,
-                  messages: instruction === undefined ? messages : [instruction, ...messages],
-                  max_completion_tokens: request.maxOutputTokens,
-                  stream: false,
-                  store: false,
-                  ...(request.tools.length === 0
-                    ? {}
-                    : {
-                        tools: request.tools.map((tool) => ({
-                          type: 'function' as const,
-                          function: {
-                            name: tool.name,
-                            description: tool.description,
-                            parameters: tool.parameters,
-                            strict: false,
+              await client.chat.completions
+                .create(
+                  {
+                    model: binding.model,
+                    messages: instruction === undefined ? messages : [instruction, ...messages],
+                    max_completion_tokens: request.maxOutputTokens,
+                    stream: false,
+                    store: false,
+                    ...(request.tools.length === 0
+                      ? {}
+                      : {
+                          tools: request.tools.map((tool) => ({
+                            type: 'function' as const,
+                            function: {
+                              name: tool.name,
+                              description: tool.description,
+                              parameters: tool.parameters,
+                              strict: false,
+                            },
+                          })),
+                        }),
+                    ...(request.output.mode === 'strict-json'
+                      ? {
+                          response_format: {
+                            type: 'json_schema',
+                            json_schema: { name: request.output.name, strict: true, schema: request.output.schema },
                           },
-                        })),
-                      }),
-                  ...(request.output.mode === 'strict-json'
-                    ? {
-                        response_format: {
-                          type: 'json_schema',
-                          json_schema: { name: request.output.name, strict: true, schema: request.output.schema },
-                        },
-                      }
-                    : request.output.mode === 'json-object'
-                      ? { response_format: { type: 'json_object' } }
-                      : {}),
-                  ...(request.reasoning?.effort === undefined ? {} : { reasoning_effort: request.reasoning.effort }),
-                  ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
-                },
-                { signal: runSignal },
-              ),
+                        }
+                      : request.output.mode === 'json-object'
+                        ? { response_format: { type: 'json_object' } }
+                        : {}),
+                    ...(request.reasoning?.effort === undefined ? {} : { reasoning_effort: request.reasoning.effort }),
+                    ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
+                  },
+                  { signal: runSignal },
+                )
+                .asResponse()
+                .then((response) => response.json()),
               'invalid-response',
             );
             if (result.object !== 'chat.completion' || !Array.isArray(result.choices) || result.choices.length !== 1)

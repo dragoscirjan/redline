@@ -67,9 +67,9 @@ const record = object(
     attempts: array(
       object(
         {
-          number: count(5),
+          number: count(Number.MAX_SAFE_INTEGER),
           kind: { enum: ['initial', 'correction', 'retry'] },
-          timeoutMs: { ...count(120000), type: ['integer', 'null'] },
+          timeoutMs: { ...count(Number.MAX_SAFE_INTEGER), type: ['integer', 'null'] },
           elapsedMs: { type: ['number', 'null'], minimum: 0 },
           usage: { ...tokenUsage, type: ['object', 'null'] },
           nativeFinish: { ...text(64), type: ['string', 'null'] },
@@ -108,25 +108,25 @@ const record = object(
         },
         ['error', 'failure', 'kind'],
       ),
-      5,
+      Number.MAX_SAFE_INTEGER,
     ),
     context: object({ status: { const: 'partial' }, provider: { const: 'static-head' }, relatedSpans: count(4) }),
   },
   ['reason', 'sourceDigest', 'impactAnalysis'],
 );
 const usage = object({
-  modelCalls: count(),
-  toolCalls: count(),
+  modelCalls: count(Number.MAX_SAFE_INTEGER),
+  toolCalls: count(Number.MAX_SAFE_INTEGER),
   reservedOutputTokens: count(Number.MAX_SAFE_INTEGER),
-  requestBytes: count(1073741824),
-  responseBytes: count(1073741824),
+  requestBytes: count(Number.MAX_SAFE_INTEGER),
+  responseBytes: count(Number.MAX_SAFE_INTEGER),
   remainingMs: { type: 'number', minimum: 0 },
   usage: tokenUsage,
-  unknownModelCalls: count(),
+  unknownModelCalls: count(Number.MAX_SAFE_INTEGER),
   cost: { type: 'null' },
   cancelled: boolean,
-  pendingModelCalls: count(),
-  peakConversationBytes: count(16777216),
+  pendingModelCalls: count(Number.MAX_SAFE_INTEGER),
+  peakConversationBytes: count(Number.MAX_SAFE_INTEGER),
 });
 const publishedProperties = PUBLISHED_FINDING_SCHEMA.properties;
 const synthesis = object({

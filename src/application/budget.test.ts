@@ -161,6 +161,22 @@ it('refunds large reservations exactly and retains unknown usage at the safe int
   });
 });
 
+it('rejects unrepresentable byte accounting without corrupting the last exact total', async () => {
+  const budget = new RunBudget({ ...limits, maxResponseBytes: Number.MAX_SAFE_INTEGER });
+  const first = await Effect.runPromise(
+    budget.reserve({ kind: 'tool', outputTokens: 0, requestBytes: 0, conversationBytes: 0 }),
+  );
+  await Effect.runPromise(budget.record({ reservation: first, responseBytes: Number.MAX_SAFE_INTEGER }));
+  const second = await Effect.runPromise(
+    budget.reserve({ kind: 'tool', outputTokens: 0, requestBytes: 0, conversationBytes: 0 }),
+  );
+  await expect(Effect.runPromise(budget.record({ reservation: second, responseBytes: 1 }))).rejects.toThrow(
+    'Budget invalid-usage',
+  );
+  expect(await Effect.runPromise(budget.snapshot())).toMatchObject({ responseBytes: Number.MAX_SAFE_INTEGER });
+  await expect(Effect.runPromise(budget.check())).rejects.toThrow('Budget invalid-usage');
+});
+
 it('atomically enforces an owner-selected large run allowance across concurrent callers', async () => {
   const budget = new RunBudget({ ...limits, maxOutputTokens: 1000000001 });
   const admitted = await Effect.runPromise(

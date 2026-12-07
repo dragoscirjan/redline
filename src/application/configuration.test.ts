@@ -10,6 +10,29 @@ import { localConfiguration } from './configuration.fixture.ts';
 import { parseConfiguration, loadConfiguration } from './configuration.ts';
 
 describe('trusted local configuration', () => {
+  it('preserves owner-selected execution limits above the former software ceilings', () => {
+    const config = localConfiguration();
+    Object.assign(config.bindings[0]!.controls.limits, {
+      timeoutMs: 3000000,
+      maxRequestBytes: 2 ** 34,
+      maxResponseBytes: 2 ** 34,
+    });
+    Object.assign(config.run, {
+      timeoutMs: 3_000_000_000,
+      maxModelCalls: 1_000_000,
+      maxToolCalls: 1_000_000,
+      maxOutputTokens: 10_000_000,
+      maxRequestBytes: 2 ** 40,
+      maxResponseBytes: 2 ** 40,
+      maxConversationBytes: 2 ** 34,
+    });
+    Object.assign(config.review, { concurrency: 32, maxAttempts: 32, timeoutIncrementMs: 3000000 });
+    const parsed = parseConfiguration(config);
+    expect(parsed.run).toEqual(config.run);
+    expect(parsed.review).toEqual(config.review);
+    expect(parsed.bindings[0]!.controls.limits).toEqual(config.bindings[0]!.controls.limits);
+  });
+
   it('accepts the documented configuration example without credentials or network calls', async () => {
     const page = await readFile(new URL('../../docs/index.md', import.meta.url), 'utf8');
     const example = /```json\n([\s\S]*?)\n```/u.exec(page)?.[1];

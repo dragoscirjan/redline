@@ -17,7 +17,6 @@ function array(value: unknown, code: ModelFailureCode): unknown[] {
 }
 function body(value: unknown, code: ModelFailureCode): string {
   if (typeof value !== 'string') invalid(code, 'native-type');
-  if (Buffer.byteLength(value) > 1_048_576) invalid(code, 'native-limit');
   return value;
 }
 function id(value: unknown, code: ModelFailureCode): string {

@@ -1,4 +1,4 @@
-import OpenAI from 'openai';
+import OpenAI, { type ClientOptions } from 'openai';
 import { rejectNative } from '../../rejection.ts';
 import { ModelFailure, type ModelRequest, type ResolvedModelBinding } from '../../types.ts';
 
@@ -33,12 +33,30 @@ export function guardJsonCredential(value: string, secret: string | undefined): 
   if (exposesCredential(decoded, secret)) throw new ModelFailure('credential-exposure');
 }
 
+/** Effect owns deadlines, including durations that overflow native SDK timers. */
+class ScopedOpenAI extends OpenAI {
+  private readonly dispatchFetch: NonNullable<ClientOptions['fetch']>;
+  constructor(options: ClientOptions & { fetch: NonNullable<ClientOptions['fetch']> }) {
+    super(options);
+    this.dispatchFetch = options.fetch;
+  }
+  override fetchWithTimeout(
+    ...[input, init, _milliseconds, controller]: Parameters<OpenAI['fetchWithTimeout']>
+  ): Promise<Response> {
+    return this.dispatchFetch(input, {
+      ...init,
+      ...(init?.method === undefined ? {} : { method: init.method.toUpperCase() }),
+      signal: AbortSignal.any([controller.signal, ...(init?.signal ? [init.signal] : [])]),
+    });
+  }
+}
+
 /** Keep SDK serialization/protocols, but authorize the destination, headers and byte bounds at dispatch. */
 export function createClient(binding: ResolvedModelBinding, request: ModelRequest, deadline: number): OpenAI {
   const route = binding.protocol === 'openai-chat-completions' ? 'chat/completions' : 'responses';
   const expected = new URL(`${binding.baseURL.replace(/\/+$/u, '')}/${route}`).href;
   const secret = binding.credential.kind === 'api-key' ? binding.credential.value : undefined;
-  return new OpenAI({
+  return new ScopedOpenAI({
     baseURL: binding.baseURL,
     apiKey: 'redline-explicit-auth',
     adminAPIKey: null,

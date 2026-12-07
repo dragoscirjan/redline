@@ -405,6 +405,22 @@ it('reports a guarded warmup request failure without persisting selected credent
   }
 });
 
+it('accepts a user-selected 3000000 ms model timeout through the actual Bun CLI', async () => {
+  const fixture = await reviewFixture();
+  Object.assign(fixture.configuration.bindings[0]!.controls.limits, { timeoutMs: 3000000 });
+  fixture.configuration.run.timeoutMs = 6000000;
+  try {
+    const request = await command(fixture);
+    const result = await execa('bun', request.args, request.options);
+    expect(result.exitCode).toBe(0);
+    const report = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
+    expect(report.records[0].attempts[0].timeoutMs).toBe(3000000);
+    expect(report.status).toBe('completed');
+  } finally {
+    await fixture.close();
+  }
+});
+
 it('explains an out-of-range binding token limit before disclosure or model calls', async () => {
   const fixture = await reviewFixture();
   Object.assign(fixture.configuration.bindings[0]!.controls, { maxOutputTokens: Number.MAX_SAFE_INTEGER + 1 });
@@ -437,11 +453,11 @@ it.each([
   {
     group: 'limits',
     key: 'timeoutMs',
-    value: 120001,
-    allowed: '1..120000',
+    value: 0.5,
+    allowed: '1..9007199254740991',
     field: 'bindings[0].controls.limits.timeoutMs',
   },
-  { group: 'review', key: 'concurrency', value: 0, allowed: '1..8', field: 'review.concurrency' },
+  { group: 'review', key: 'concurrency', value: 0, allowed: '1..9007199254740991', field: 'review.concurrency' },
 ])('reports the exact numeric configuration field $field', async ({ group, key, value, allowed, field }) => {
   const fixture = await reviewFixture();
   Object.assign(

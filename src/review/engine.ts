@@ -170,7 +170,6 @@ export class ReviewEngine {
         const timeoutMs = Math.max(
           1,
           Math.min(
-            120000,
             Math.floor(remaining),
             selected.controls.limits.timeoutMs + (attempt - 1) * context.configuration.review.timeoutIncrementMs,
           ),

@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { fixtureBinding, fixtureRequest } from '../../model.fixture.ts';
 import { OpenAiDriver } from '../openai.ts';
 import { chatReply, responsesReply, wireFixture } from './wire.fixture.ts';
@@ -13,6 +13,127 @@ async function wire(...args: Parameters<typeof wireFixture>) {
   releases.push(fixture.close);
   return fixture;
 }
+
+it.each(['chat', 'responses'] as const)(
+  'honors a configured %s timeout beyond the native timer range without wrapping',
+  async (api) => {
+    let signalEntered!: () => void;
+    let respond!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      signalEntered = resolve;
+    });
+    // Network boundary double: native HTTP idle timeouts are not the Redline deadline under test.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_input: unknown, init?: RequestInit) =>
+          new Promise<Response>((resolve, reject) => {
+            respond = () =>
+              resolve(
+                new Response(
+                  JSON.stringify(api === 'chat' ? chatReply('{"ok":true}') : responsesReply('{"ok":true}')),
+                  {
+                    headers: { 'content-type': 'application/json' },
+                  },
+                ),
+              );
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), {
+              once: true,
+            });
+            signalEntered();
+          }),
+      ),
+    );
+    const request = fixtureRequest();
+    const controller = new AbortController();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const pending = Effect.runPromise(
+      new OpenAiDriver().generate(
+        fixtureBinding(undefined, api === 'chat' ? 'openai-chat-completions' : 'openai-responses'),
+        {
+          ...request,
+          output: {
+            mode: 'portable-json',
+            name: 'long',
+            schema: {
+              type: 'object',
+              properties: { ok: { type: 'boolean' } },
+              required: ['ok'],
+              additionalProperties: false,
+            },
+          },
+          limits: { ...request.limits, timeoutMs: 2_147_543_648 },
+        },
+      ),
+      { signal: controller.signal },
+    );
+    let settled = false;
+    void pending.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    try {
+      await Promise.race([
+        entered,
+        pending.then(() => {
+          throw new Error('Request ended before dispatch');
+        }),
+      ]);
+      await vi.advanceTimersByTimeAsync(2_147_483_647);
+      expect(settled).toBe(false);
+      respond();
+      expect(await pending).toMatchObject({ finish: 'stop', json: { ok: true } });
+    } finally {
+      controller.abort();
+      await pending.catch(() => undefined);
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it.each(['chat', 'responses'] as const)(
+  'honors larger configured %s byte budgets through native history and replay',
+  async (api) => {
+    const large = 'x'.repeat(4_194_305);
+    const fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify(api === 'chat' ? chatReply(large) : responsesReply(large)), {
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const request = fixtureRequest();
+      const selected = fixtureBinding(undefined, api === 'chat' ? 'openai-chat-completions' : 'openai-responses');
+      const first = await Effect.runPromise(
+        new OpenAiDriver().generate(selected, {
+          ...request,
+          messages: [{ role: 'user', content: large }],
+          limits: { ...request.limits, maxRequestBytes: 16_777_216, maxResponseBytes: 8_388_608 },
+        }),
+      );
+      expect(first.text).toHaveLength(4_194_305);
+      expect(first.continuation.state.length).toBeGreaterThan(4_194_304);
+      const second = await Effect.runPromise(
+        new OpenAiDriver().generate(selected, {
+          ...request,
+          messages: [{ role: 'user', content: 'Continue.' }],
+          continuation: first.continuation,
+          limits: { ...request.limits, maxRequestBytes: 16_777_216, maxResponseBytes: 8_388_608 },
+        }),
+      );
+      expect(second.text).toHaveLength(4_194_305);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 it('accepts bounded OpenRouter tool-call index metadata without replaying it or changing call routing', async () => {
   const server = await wire('chat', (_request, response) =>

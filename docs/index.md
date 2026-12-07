@@ -105,6 +105,10 @@ A `model-output-schema` failure can therefore contain valid JSON with missing re
 
 ### Size the run budget for the target
 
+You choose the execution budgets. Redline does not impose extra ceilings on configured timeouts, call counts, token or byte budgets, review concurrency, retry attempts or retry timeout increments. Values must be positive safe integers up to `Number.MAX_SAFE_INTEGER`; `run.maxToolCalls` and `review.timeoutIncrementMs` also permit zero. Schema/source validation and publication safeguards are separate and unchanged.
+
+`run.timeoutMs` covers the whole review. `bindings[].controls.limits.timeoutMs` covers each model request, including requests to slow local models. For example, set the review binding's request timeout to `3000000` for 50 minutes and the run timeout to `6000000` for 100 minutes. The request timeout is no longer capped at two minutes. The effective retry timeout adds your selected increment but cannot exceed the remaining run time. Provider, proxy or platform networking failures can still interrupt a request.
+
 MCP connections are acquired once and shared across warmup and file-review model calls. Redline does not impose a separate MCP lifetime, call quota or transport-byte cap. Captured-source tools use that same client without launching a server. Configured overall run budgets and model-request limits still apply. The old binding fields `toolTimeoutMs` and `maxToolResultBytes` are optional compatibility inputs and no longer impose tool-specific limits. See [MCP lifecycle and resource use](./mcp.md#share-connections-for-the-review).
 
 Each file needs at least one model call, plus warmup. Tool continuations and retries spend more calls. A 25-file target cannot complete with `run.maxModelCalls: 20`; its minimum is 26 calls before any tool follow-up or retry.

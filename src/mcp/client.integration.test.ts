@@ -93,6 +93,41 @@ async function pidFile(path: string): Promise<number> {
   return Number(await readFile(path, 'utf8'));
 }
 
+it('keeps an in-flight call and its shared session usable after invalid arguments', async () => {
+  let entered!: () => void;
+  let release!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fixture = await fixtureHttp({
+    beforeCall: async () => {
+      entered();
+      await gate;
+    },
+  });
+  servers.push(fixture.server);
+  const client = new McpClient({ profile: 'local' });
+  await connected(client, httpConfig(fixture.url), async (session) => {
+    await Effect.runPromise(client.listTools(session));
+    const pending = Effect.runPromise(client.callTool(session, { name: 'echo', arguments: { value: 'valid' } }));
+    void pending.catch(() => undefined);
+    try {
+      await started;
+      await expect(
+        Effect.runPromise(client.callTool(session, { name: 'echo', arguments: { value: 3 } })),
+      ).rejects.toThrow('invalid-arguments');
+    } finally {
+      release();
+    }
+    await expect(pending).resolves.toMatchObject({ status: 'success', structuredContent: { value: 'valid' } });
+    await expect(
+      Effect.runPromise(client.callTool(session, { name: 'echo', arguments: { value: 'after' } })),
+    ).resolves.toMatchObject({ status: 'success' });
+  });
+});
 describe('trusted MCP input boundaries', () => {
   it('provides an unsandboxed-access warning before any connection is opened', () => {
     const client = new McpClient({ profile: 'untrusted-ci' });

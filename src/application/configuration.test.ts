@@ -40,6 +40,22 @@ describe('trusted local configuration', () => {
     expect(parsed.bindings[0]!.credential).toEqual(binding.credential);
   });
 
+  it('retains the field and numeric range for overflowing JSON counts', () => {
+    const config = localConfiguration();
+    const input = { ...config, run: { ...config.run, ...JSON.parse('{"maxOutputTokens":1e400}') } };
+    let rejected: unknown;
+    try {
+      parseConfiguration(input);
+    } catch (error) {
+      rejected = error;
+    }
+    expect(rejected).toMatchObject({
+      code: 'config-value-out-of-range',
+      field: 'run.maxOutputTokens',
+      range: { minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+    });
+    expect(rejected).not.toHaveProperty('range.configured');
+  });
   it('merges nested overrides while preserving zero values and selected reasoning', () => {
     const config = localConfiguration();
     const input = {

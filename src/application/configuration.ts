@@ -159,6 +159,36 @@ export function credentialReference(value: unknown): ModelBinding['credential'] 
 export function parseConfiguration(value: unknown): ReviewConfiguration {
   let field = 'configuration';
   try {
+    // Preserve known numeric paths before the generic JSON guard rejects non-finite numbers.
+    const counts = (candidate: unknown, defaults: Readonly<Record<string, unknown>>, prefix: string) => {
+      if (candidate === null || typeof candidate !== 'object' || Array.isArray(candidate)) return;
+      for (const [key, fallback] of Object.entries(defaults)) {
+        if (typeof fallback !== 'number' || !Object.hasOwn(candidate, key)) continue;
+        const count: unknown = Reflect.get(candidate, key);
+        if (typeof count === 'number' && !Number.isFinite(count))
+          configurationInteger(
+            count,
+            `${prefix}.${key}`,
+            Number.MAX_SAFE_INTEGER,
+            key === 'maxToolCalls' || key === 'timeoutIncrementMs' ? 0 : 1,
+          );
+      }
+    };
+    const raw = object(value, code);
+    counts(raw.run, DEFAULT_CONFIGURATION.run, 'run');
+    counts(raw.review, DEFAULT_CONFIGURATION.review, 'review');
+    if (Array.isArray(raw.bindings) && raw.bindings.length <= 8)
+      for (const [index, binding] of raw.bindings.entries()) {
+        if (binding === null || typeof binding !== 'object' || Array.isArray(binding)) continue;
+        const controls: unknown = Reflect.get(binding, 'controls');
+        counts(controls, DEFAULT_BINDING_CONTROLS, `bindings[${index}].controls`);
+        if (controls !== null && typeof controls === 'object' && !Array.isArray(controls))
+          counts(
+            Reflect.get(controls, 'limits'),
+            { ...DEFAULT_BINDING_CONTROLS.limits, toolTimeoutMs: 1 },
+            `bindings[${index}].controls.limits`,
+          );
+      }
     const input = mergeDefaults(DEFAULT_CONFIGURATION, object(json(value, code), code));
     keys(input, ['version', 'profile', 'outputMode', 'bindings', 'roles', 'run', 'review', 'mcp', 'warmup'], code, [
       'version',

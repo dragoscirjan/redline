@@ -231,6 +231,7 @@ export class ModelFailure extends Error {
   readonly status: number | undefined;
   readonly usage: ModelResponse['usage'] | undefined;
   readonly nativeFinish: string | undefined;
+  readonly guardOrigin: 'request' | 'response' | undefined;
   readonly rejection: ModelRejection | undefined;
   readonly rejections: readonly ModelRejection[] | undefined;
   #recovery: (ConversationCheckpoint & { readonly responseBytes: number }) | undefined;
@@ -247,6 +248,7 @@ export class ModelFailure extends Error {
     observed?: {
       readonly usage?: ModelResponse['usage'];
       readonly nativeFinish?: string;
+      readonly guardOrigin?: 'request' | 'response';
       readonly rejection?: ModelRejection;
       readonly rejections?: readonly ModelRejection[];
     },
@@ -257,6 +259,7 @@ export class ModelFailure extends Error {
     this.status = status;
     this.usage = observed?.usage;
     this.nativeFinish = observed?.nativeFinish;
+    this.guardOrigin = observed?.guardOrigin;
     this.rejection = observed?.rejection;
     this.rejections = observed?.rejections;
   }

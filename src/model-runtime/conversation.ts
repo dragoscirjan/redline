@@ -80,18 +80,22 @@ export class ModelConversation implements ConversationRunner {
         const response = yield* context.driver.generate(selected, modelRequest).pipe(
           Effect.onExit((exit) => {
             const failure = Option.getOrUndefined(Exit.findErrorOption(exit));
-            context.onModelObservation?.({
-              usage: Exit.isSuccess(exit)
-                ? exit.value.usage
-                : failure instanceof ModelFailure
-                  ? (failure.usage ?? null)
-                  : null,
-              nativeFinish: Exit.isSuccess(exit)
-                ? exit.value.nativeFinish
-                : failure instanceof ModelFailure
-                  ? (failure.nativeFinish ?? null)
-                  : null,
-            });
+            try {
+              context.onModelObservation?.({
+                usage: Exit.isSuccess(exit)
+                  ? exit.value.usage
+                  : failure instanceof ModelFailure
+                    ? (failure.usage ?? null)
+                    : null,
+                nativeFinish: Exit.isSuccess(exit)
+                  ? exit.value.nativeFinish
+                  : failure instanceof ModelFailure
+                    ? (failure.nativeFinish ?? null)
+                    : null,
+              });
+            } catch {
+              // Observers have no authority to prevent settlement of owned reservations.
+            }
             if (Exit.isSuccess(exit))
               return context.budget.record({
                 reservation,
@@ -105,15 +109,22 @@ export class ModelConversation implements ConversationRunner {
               ...(error instanceof ModelFailure && error.usage !== undefined ? { usage: error.usage } : {}),
             });
           }),
-          Effect.mapError((error) => {
-            if (error instanceof ModelFailure) {
-              const recovery = error.recovery();
-              if (recovery !== undefined) context.onCheckpoint?.(recovery);
-            }
-            return error instanceof ModelFailure || error instanceof BudgetFailure
-              ? error
-              : new ConversationFailure('model');
-          }),
+          Effect.catch((error) =>
+            Effect.gen(function* () {
+              if (error instanceof ModelFailure) {
+                const recovery = error.recovery();
+                if (recovery !== undefined) {
+                  yield* context.budget.check(bytes + recovery.responseBytes);
+                  context.onCheckpoint?.(recovery);
+                }
+              }
+              return yield* Effect.fail(
+                error instanceof ModelFailure || error instanceof BudgetFailure
+                  ? error
+                  : new ConversationFailure('model'),
+              );
+            }),
+          ),
         );
         turns++;
         const responseBytes = Buffer.byteLength(JSON.stringify(response));

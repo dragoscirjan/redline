@@ -3,11 +3,12 @@ import { Effect, type Scope } from 'effect';
 import type { RunBudget } from '../application/budget.ts';
 import type { ReviewConfiguration } from '../application/configuration.ts';
 import type { CodeContextProvider } from '../code-context/provider.ts';
-import { ToolAllowance } from '../mcp/contracts.ts';
+import { credentialRedactionValues, ToolAllowance } from '../mcp/contracts.ts';
 import type { ToolDispatcher } from '../mcp/tools.ts';
 import type { ModelBindings } from '../model-runtime/bindings.ts';
 import { json } from '../model-runtime/contracts.ts';
 import type { ConversationRunner, ConversationContext } from '../model-runtime/conversation.ts';
+import { exposesCredential } from '../model-runtime/credential.ts';
 import { compileModelSchema } from '../model-runtime/output.ts';
 import type { ConversationCheckpoint, ConversationTool, ModelDriver } from '../model-runtime/types.ts';
 import type { CapturedRevision } from '../revision-source/types.ts';
@@ -48,42 +49,55 @@ import type {
 interface ReviewCheckpoint extends ConversationCheckpoint {
   readonly indexQueryObserved: boolean;
 }
+interface CapturedPath {
+  readonly path: string;
+  readonly directory: readonly string[];
+  readonly extension: string;
+  readonly changed: boolean;
+}
+const capturedPaths = new WeakMap<ReviewBundle, readonly CapturedPath[]>();
 function* capturedTextFiles(bundle: ReviewBundle, currentPath: string): IterableIterator<string> {
-  const paths: string[] = [];
-  for (const key of bundle.sourceHashes.keys()) {
-    const [revision, path]: unknown[] = JSON.parse(key);
-    if (revision === bundle.manifest.head && typeof path === 'string') paths.push(path);
+  let indexed = capturedPaths.get(bundle);
+  if (indexed === undefined) {
+    const paths: string[] = [];
+    for (const key of bundle.sourceHashes.keys()) {
+      const [revision, path]: unknown[] = JSON.parse(key);
+      if (revision === bundle.manifest.head && typeof path === 'string') paths.push(path);
+    }
+    const changed = new Set(bundle.manifest.files.map((file) => file.newPath));
+    indexed = paths.sort().map((path) => ({
+      path,
+      directory: posix.dirname(path).split('/'),
+      extension: posix.extname(path),
+      changed: changed.has(path),
+    }));
+    capturedPaths.set(bundle, indexed);
   }
-  const changed = new Set(bundle.manifest.files.map((file) => file.newPath));
   const directory = posix.dirname(currentPath).split('/');
   const extension = posix.extname(currentPath);
-  const ranked = paths.map((path) => {
-    const parts = posix.dirname(path).split('/');
-    let sharedDirectory = 0;
-    while (sharedDirectory < directory.length && parts[sharedDirectory] === directory[sharedDirectory])
-      sharedDirectory++;
-    return {
-      path,
-      priority: path === currentPath ? 2 : changed.has(path) ? 1 : 0,
-      sharedDirectory,
-      sameExtension: Number(posix.extname(path) === extension),
-    };
-  });
-  ranked.sort(
-    (a, b) =>
-      b.priority - a.priority ||
-      b.sharedDirectory - a.sharedDirectory ||
-      b.sameExtension - a.sameExtension ||
-      (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
-  );
-  // Discovery order only. This never attests a dependency relationship or changes the byte bound.
-  for (const { path } of ranked) yield path;
+  const ranks = new Map<number, string[]>();
+  for (const entry of indexed) {
+    let shared = 0;
+    while (shared < directory.length && entry.directory[shared] === directory[shared]) shared++;
+    const priority = entry.path === currentPath ? 2 : entry.changed ? 1 : 0;
+    const rank = priority * (directory.length + 1) * 2 + shared * 2 + Number(entry.extension === extension);
+    const group = ranks.get(rank);
+    if (group === undefined) ranks.set(rank, [entry.path]);
+    else group.push(entry.path);
+  }
+  // Each group keeps the cached lexical order; consumers stop at the existing prompt byte bound.
+  for (const rank of [...ranks.keys()].sort((a, b) => b - a)) yield* ranks.get(rank)!;
 }
 
 /** Recognize protocol misuse for correction only. Content is never dispatched as a tool call. */
 function hasCapturedToolPlan(value: unknown, tools: readonly ConversationTool[]): boolean {
   if (!isRecord(value)) return false;
-  if (['version', 'outcome', 'findings', 'impactAnalysis', 'contextRequests'].some((key) => key in value)) return false;
+  if (
+    ['version', 'fileId', 'reason', 'outcome', 'findings', 'impactAnalysis', 'contextRequests'].some(
+      (key) => key in value,
+    )
+  )
+    return false;
   const argumentsOnly =
     Object.keys(value).length === 3 && 'path' in value && 'startLine' in value && 'endLine' in value;
   return tools.some((tool) => {
@@ -132,34 +146,19 @@ function capturedCitationData(
   );
 }
 
-function credentialSafeCheckpoint(value: ConversationCheckpoint, redaction: ToolAllowance): boolean {
-  const native: unknown = JSON.parse(value.continuation.state);
-  if (JSON.stringify(redaction.redact(native)) !== JSON.stringify(native)) return false;
-  if (
-    value.rejectedCandidate !== undefined &&
-    JSON.stringify(redaction.redact(value.rejectedCandidate)) !== JSON.stringify(value.rejectedCandidate)
-  )
+function credentialSafeCheckpoint(
+  value: ConversationCheckpoint,
+  redaction: ToolAllowance,
+  credentials: Readonly<Record<string, string>>,
+): boolean {
+  try {
+    const native = json(JSON.parse(value.continuation.state), 'invalid-response');
+    const retained = [native, value.messages, value.rejectedCandidate];
+    if (credentialRedactionValues(credentials).some((secret) => exposesCredential(retained, secret))) return false;
+    return JSON.stringify(redaction.redact(retained)) === JSON.stringify(retained);
+  } catch {
     return false;
-  const pending: unknown[] = [native, value.messages, value.rejectedCandidate];
-  while (pending.length > 0) {
-    const item = pending.pop();
-    if (typeof item === 'string') {
-      let decoded: unknown;
-      try {
-        decoded = JSON.parse(item);
-      } catch {
-        continue;
-      }
-      try {
-        const bounded = json(decoded, 'invalid-response');
-        if (JSON.stringify(redaction.redact(bounded)) !== JSON.stringify(bounded)) return false;
-      } catch {
-        return false;
-      }
-    } else if (Array.isArray(item)) pending.push(...item);
-    else if (item !== null && typeof item === 'object') pending.push(...Object.values(item));
   }
-  return true;
 }
 export interface ReviewEngineContext {
   readonly configuration: ReviewConfiguration;
@@ -327,7 +326,7 @@ export class ReviewEngine {
               ? {}
               : { onCheckpoint: (value: ConversationCheckpoint) => onCheckpoint({ ...value, indexQueryObserved }) }),
             onModelObservation: (observation) => {
-              nativeFinish = safeNativeFinish(observation.nativeFinish) ?? nativeFinish;
+              nativeFinish = safeNativeFinish(observation.nativeFinish);
               if (
                 observation.nativeFinish !== null ||
                 Object.values(observation.usage ?? {}).some((value) => value !== null)
@@ -339,14 +338,15 @@ export class ReviewEngine {
                   const field = key as keyof NonNullable<ReviewAttempt['usage']>;
                   const before = observed ? previous?.[field] : 0;
                   const current = observation.usage?.[field];
-                  return [field, before == null || current == null ? null : before + current];
+                  const sum = before == null || current == null ? null : before + current;
+                  return [field, sum === null || !Number.isSafeInteger(sum) ? null : sum];
                 }),
               ) as NonNullable<ReviewAttempt['usage']>;
               observed = true;
             },
           },
         );
-        nativeFinish = safeNativeFinish(candidate.nativeFinish) ?? nativeFinish;
+        nativeFinish = safeNativeFinish(candidate.nativeFinish);
         if (candidate.requiredCapabilityFailure)
           return yield* Effect.fail(boundary('conversation', 'required-capability-unavailable'));
         const parsed = yield* Effect.try({
@@ -449,7 +449,9 @@ export class ReviewEngine {
                       ? result.rejectedCandidates.every((candidate) => candidate.stage === 'parse')
                         ? { stage: 'document' as const, code: 'candidate-schema-invalid', retryable: true }
                         : { stage: 'validation' as const, code: 'candidate-rejected', retryable: true }
-                      : { stage: 'evidence' as const, code: 'follow-up-unavailable', retryable: false },
+                      : document.outcome !== 'omitted' && document.contextRequests.length > 0
+                        ? { stage: 'document' as const, code: 'document-context-requests', retryable: true }
+                        : { stage: 'evidence' as const, code: 'follow-up-unavailable', retryable: false },
                 }
               : {}),
             context: {
@@ -591,7 +593,9 @@ export class ReviewEngine {
                 checkpoint,
                 (value) => {
                   // Never modify signed/native history or replay selected credentials in correction requests.
-                  checkpoint = credentialSafeCheckpoint(value, redaction) ? value : undefined;
+                  checkpoint = credentialSafeCheckpoint(value, redaction, context.configuration.selectedCredentials)
+                    ? value
+                    : undefined;
                 },
                 (value) => {
                   citationData = value;
@@ -619,7 +623,10 @@ export class ReviewEngine {
               } else {
                 const failed: ReviewAttempt = tried.error.attempt;
                 attempts.push(failed);
-                record = { ...record, reason: failed.error };
+                record =
+                  failed.failure?.code === 'capture-changed'
+                    ? omittedFile(file, record.bindingId, failed.error ?? 'capture-changed')
+                    : { ...record, reason: failed.error };
                 if (failed.failure?.retryable !== true) break;
                 if (
                   failed.failure.stage === 'impact' ||
@@ -633,27 +640,44 @@ export class ReviewEngine {
                 ) {
                   if (checkpoint === undefined) break;
                 } else checkpoint = undefined;
+                if (checkpoint === undefined) {
+                  feedback =
+                    failed.failure.code === 'model-incomplete' && failed.nativeFinish === 'length'
+                      ? 'The output was truncated. Return a shorter complete document within the same output allowance.'
+                      : undefined;
+                  continue;
+                }
                 if (citationData.length === 0 && checkpoint?.rejectedCandidate !== undefined) {
                   const rejectedCandidate = checkpoint.rejectedCandidate;
                   const citations = yield* Effect.try(() => reviewCitationCandidates(rejectedCandidate)).pipe(
                     Effect.orElseSucceed(() => ({ citations: [], triggers: [] })),
                   );
                   if (citations.citations.length > 0 || citations.triggers.length > 0) {
-                    yield* context.budget.check();
-                    citationData = yield* Effect.tryPromise({
-                      try: (signal) =>
-                        loadAuthoritativeContext(
-                          context.bundle,
-                          file.id,
-                          context.configuration.review.findingScope,
-                          [],
-                          signal,
-                          citations.citations.map((citation) => citation.evidence),
-                        ),
-                      catch: () => boundary('evidence', 'citation-context-unavailable'),
+                    citationData = yield* Effect.gen(function* () {
+                      yield* context.budget.check();
+                      return yield* Effect.tryPromise({
+                        try: (signal) =>
+                          loadAuthoritativeContext(
+                            context.bundle,
+                            file.id,
+                            context.configuration.review.findingScope,
+                            [],
+                            signal,
+                            citations.citations.map((citation) => citation.evidence),
+                          ),
+                        catch: () => boundary('evidence', 'citation-context-unavailable'),
+                      }).pipe(
+                        Effect.map((authority) => capturedCitationData(authority, citations)),
+                        Effect.orElseSucceed(() => []),
+                      );
                     }).pipe(
-                      Effect.map((authority) => capturedCitationData(authority, citations)),
-                      Effect.orElseSucceed(() => []),
+                      Effect.onInterrupt(() =>
+                        Effect.sync(() =>
+                          context.onFileDone?.(
+                            retain(file, { ...record, outcome: 'omitted', attempts: [...attempts] }),
+                          ),
+                        ),
+                      ),
                     );
                   }
                 }

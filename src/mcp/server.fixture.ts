@@ -6,6 +6,7 @@ export interface FixtureOptions {
   readonly environment?: Readonly<Record<string, string | undefined>>;
   readonly cancelled?: () => void;
   readonly onCall?: (name: string) => void;
+  readonly beforeCall?: (name: string) => Promise<void>;
   readonly spawnChild?: () => void;
 }
 export function fixtureServer(options: FixtureOptions = {}): Server {
@@ -109,6 +110,7 @@ export function fixtureServer(options: FixtureOptions = {}): Server {
       await pair;
     }
     options.onCall?.(request.params.name);
+    await options.beforeCall?.(request.params.name);
     const args = request.params.arguments ?? {};
     const value = typeof args.value === 'string' ? args.value : '';
     if (options.mode === 'delayed-echo') await new Promise<void>((resolve) => setTimeout(resolve, 100));

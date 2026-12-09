@@ -25,7 +25,8 @@ export function attemptDiagnostic(error: unknown, modelResponded = false): Revie
   if (error instanceof ModelFailure) {
     const retryable =
       ['transport', 'timeout', 'incomplete', 'output-schema', 'invalid-response'].includes(error.code) ||
-      (error.code === 'credential-exposure' && modelResponded) ||
+      (error.code === 'credential-exposure' &&
+        (error.guardOrigin === 'response' || (error.guardOrigin === undefined && modelResponded))) ||
       (error.code === 'provider' &&
         error.status !== undefined &&
         ([408, 409, 429].includes(error.status) || (error.status >= 500 && error.status <= 599)));

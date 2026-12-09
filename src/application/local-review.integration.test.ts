@@ -1,4 +1,4 @@
-import { watch } from 'node:fs';
+import { watch, writeFileSync } from 'node:fs';
 import * as fileSystem from 'node:fs/promises';
 import { mkdir, readFile, readdir, writeFile, rm, symlink, cp } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -16,7 +16,7 @@ import { ReviewApplication, type ReviewProgressObserver } from './review.ts';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs/promises')>();
-  return { ...original, link: vi.fn(original.link) };
+  return { ...original, link: vi.fn(original.link), open: vi.fn(original.open) };
 });
 
 it('executes an indexed native tool call and completes the original conversation without correction', async () => {
@@ -244,6 +244,10 @@ it.each([1, 2])('does not exceed %i attempts when captured-tool correction keeps
     expect(report.usage.modelCalls).toBe(1 + maxAttempts);
     expect(report.usage.toolCalls).toBe(maxAttempts);
     expect(report.coverage.complete).toBe(false);
+    const correction = JSON.stringify(fixture.modelRequests.at(-1));
+    expect(correction.includes('Correct the captured-tool arguments')).toBe(maxAttempts > 1);
+    expect(correction.includes('at most 1000 lines')).toBe(false);
+    expect(correction.includes('at most 256 characters')).toBe(false);
   } finally {
     await fixture.close();
   }
@@ -1800,6 +1804,88 @@ it('reviews the immutable capture when the original checkout changes during mode
   }
 });
 
+it('preserves a recorded schema rejection when citation preparation is interrupted', async () => {
+  const originalOpen = (await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')).open;
+  let armed = false;
+  let entered!: () => void;
+  let unblock!: () => void;
+  const sourceEntered = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const openBoundary = vi.mocked(fileSystem.open).mockImplementation(async (...args) => {
+    if (armed && String(args[0]).includes('/review/')) {
+      armed = false;
+      await new Promise<void>((_resolve, reject) => {
+        unblock = () => reject(new Error('interrupted fixture read'));
+        entered();
+      });
+    }
+    return originalOpen(...args);
+  });
+  const fixture = await reviewFixture(
+    { version: 4, fileId: '000001', outcome: 'findings', contextRequests: [], findings: [finding()] },
+    {
+      omitImpact: true,
+      onReviewRequest: () => {
+        armed = true;
+      },
+    },
+  );
+  fixture.configuration.run.timeoutMs = 1000;
+  try {
+    const pending = run(fixture);
+    await Promise.race([
+      sourceEntered,
+      pending.then(() => {
+        throw new Error('Review ended before citation lookup');
+      }),
+    ]);
+    expect((await pending).status).toBe('deadline-exhausted');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([{ failure: { code: 'model-output-schema' } }]);
+  } finally {
+    unblock?.();
+    openBoundary.mockImplementation(originalOpen).mockClear();
+    await fixture.close();
+  }
+});
+it('persists both attempts when captured source changes after candidate rejection', async () => {
+  let root = '';
+  const fixture = await reviewFixture(
+    {
+      version: 4,
+      fileId: '000001',
+      outcome: 'findings',
+      contextRequests: [],
+      findings: [finding({ evidence: 'wrong source line' })],
+    },
+    {
+      onReview: async (captureRoot) => {
+        root = captureRoot;
+      },
+      onReviewRequest: (request) => {
+        if (JSON.stringify(request).includes('Review correction feedback'))
+          writeFileSync(join(root, 'review/source/run.ts'), 'modified captured bytes\n');
+      },
+    },
+  );
+  try {
+    expect((await run(fixture)).status).toBe('incomplete');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([
+      { failure: { code: 'candidate-rejected' } },
+      { failure: { code: 'capture-changed' } },
+    ]);
+    expect(review.records[0]).not.toHaveProperty('sourceDigest');
+    expect(review.findings).toEqual([]);
+  } finally {
+    await fixture.close();
+  }
+});
 it('does not recover a modified captured source by retrying against the wrong bytes', async () => {
   const fixture = await reviewFixture(undefined, {
     onReview: async (root) => {
@@ -1946,27 +2032,166 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
   },
 );
 
-it('does not replay a selected tool credential decoded from a rejected answer', async () => {
-  const secret = 'synthetic-tool-token';
-  const encoded = Array.from(secret, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`).join(
-    '',
-  );
-  const fixture = await reviewFixture(undefined, {
-    reviewResponse: {
-      choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: `{"private":"${encoded}"}` } }],
+it.each(['plain', 'nested', 'malformed', 'colliding-keys', 'header-variant'] as const)(
+  'does not replay a selected tool credential from a %s rejected answer',
+  async (shape) => {
+    const secret = 'synthetic-tool-token';
+    const encoded = Array.from(
+      secret,
+      (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
+    ).join('');
+    const fixture = await reviewFixture(undefined, {
+      reviewResponse: {
+        choices: [
+          {
+            finish_reason: 'stop',
+            message: {
+              role: 'assistant',
+              content:
+                shape === 'nested' || shape === 'header-variant'
+                  ? JSON.stringify({ nested: JSON.stringify({ private: `{"private":"${encoded}"}` }) })
+                  : shape === 'malformed'
+                    ? `{"private":"${encoded}"`
+                    : shape === 'colliding-keys'
+                      ? `{"${encoded}":1,"[REDACTED]":2}`
+                      : `{"private":"${encoded}"}`,
+            },
+          },
+        ],
+      },
+    });
+    if (shape === 'header-variant') fixture.environment.TOOL_KEY = `Bearer ${secret}`;
+    try {
+      expect((await run(fixture)).status).toBe('incomplete');
+      expect(JSON.stringify(fixture.modelRequests.at(-1)).includes(encoded.replaceAll('\\', '\\\\'))).toBe(false);
+      const report = await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8');
+      expect(report).not.toContain(secret);
+      expect(report).not.toContain(encoded);
+      expect(JSON.parse(report).records[0].attempts).toMatchObject([{ failure: { code: 'model-output-schema' } }]);
+      expect(JSON.parse(report).records[0].attempts).toHaveLength(1);
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it('persists unknown attempt totals when known turn counts overflow after earlier unknown usage', async () => {
+  const options: NonNullable<Parameters<typeof reviewFixture>[1]> = {
+    onReviewRequest: (request) => {
+      options.reviewResponse = {
+        usage: {
+          completion_tokens: 10,
+          ...(JSON.stringify(request).includes('\\"fileId\\":\\"000002\\"') ? { prompt_tokens: 4503599627370496 } : {}),
+        },
+      };
     },
-  });
+  };
+  const fixture = await reviewFixture(undefined, options);
   try {
-    expect((await run(fixture)).status).toBe('incomplete');
-    expect(JSON.stringify(fixture.modelRequests.at(-1)).includes(encoded.replaceAll('\\', '\\\\'))).toBe(false);
-    const report = await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8');
-    expect(report).not.toContain(secret);
-    expect(report).not.toContain(encoded);
+    await writeFile(join(fixture.repository, 'other.ts'), 'export const other = 1;\n');
+    fixture.git('add', 'other.ts');
+    fixture.git('commit', '--quiet', '-m', 'second file');
+    fixture.head = fixture.git('rev-parse', 'HEAD');
+    expect((await run(fixture)).status).toBe('completed');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[1]!.attempts[0]!.usage?.inputTokens).toBeNull();
   } finally {
     await fixture.close();
   }
 });
-
+it('does not attribute the previous tool finish to a timed-out continuation', async () => {
+  const fixture = await reviewFixture(undefined, {
+    delayReviewForRequest: (request) =>
+      (request.messages as { role: string }[] | undefined)?.some((message) => message.role === 'tool') ? 2000 : 0,
+  });
+  Object.assign(fixture.configuration.bindings[0]!.controls.limits, { timeoutMs: 200 });
+  fixture.configuration.review.maxAttempts = 1;
+  try {
+    expect((await run(fixture)).status).toBe('incomplete');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([{ nativeFinish: null, failure: { code: 'model-timeout' } }]);
+  } finally {
+    await fixture.close();
+  }
+});
+it('corrects spurious context requests without discarding a source-valid finding', async () => {
+  const fixture = await reviewFixture(undefined, {
+    candidateForRequest: (request) => ({
+      version: 4,
+      fileId: '000001',
+      outcome: 'findings',
+      findings: [finding()],
+      contextRequests: JSON.stringify(request).includes('Review correction feedback')
+        ? []
+        : [{ candidateIndex: 0, direction: 'incoming' }],
+    }),
+  });
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([
+      { failure: { code: 'document-context-requests', retryable: true } },
+      { kind: 'correction', outcome: 'findings' },
+    ]);
+    expect(review.findings).toHaveLength(1);
+  } finally {
+    await fixture.close();
+  }
+});
+it('retries transient provider failure without adding document-correction bytes', async () => {
+  let turns = 0;
+  const options: NonNullable<Parameters<typeof reviewFixture>[1]> = {
+    reviewToolNameForRequest: () => null,
+    onReviewRequest: () => {
+      if (++turns === 1) options.reviewFailure = { status: 503, message: 'synthetic transient' };
+      else delete options.reviewFailure;
+    },
+  };
+  const fixture = await reviewFixture(undefined, options);
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const requests = fixture.modelRequests.filter((request) =>
+      JSON.stringify(request).includes('redline-file-review/v14'),
+    );
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual(requests[0]);
+  } finally {
+    await fixture.close();
+  }
+});
+it('retries a credential-rejected first response without replaying it', async () => {
+  let turns = 0;
+  const options: NonNullable<Parameters<typeof reviewFixture>[1]> = {
+    reviewToolNameForRequest: () => null,
+    onReviewRequest: () => {
+      if (++turns === 1)
+        options.reviewResponse = {
+          choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'synthetic-selected-token' } }],
+        };
+      else delete options.reviewResponse;
+    },
+  };
+  const fixture = await reviewFixture(undefined, options);
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([
+      { failure: { code: 'model-credential-exposure', retryable: true } },
+      { outcome: 'clean' },
+    ]);
+    expect(JSON.stringify(fixture.modelRequests)).not.toContain('synthetic-selected-token');
+  } finally {
+    await fixture.close();
+  }
+});
 it('does not start another review after its single corrective continuation is exhausted', async () => {
   const fixture = await reviewFixture(undefined, { omitImpact: true });
   fixture.configuration.review.maxAttempts = 5;

@@ -20,6 +20,47 @@ const schema = {
   additionalProperties: false,
 };
 
+it.each(['chat', 'responses'] as const)(
+  'preserves %s tool schema diagnostics when recovery is too large',
+  async (api) => {
+    const args = JSON.stringify({ ok: 'x'.repeat(8192) });
+    const reply =
+      api === 'chat'
+        ? {
+            ...chatReply(),
+            choices: [
+              {
+                finish_reason: 'tool_calls',
+                message: {
+                  role: 'assistant',
+                  content: null,
+                  tool_calls: [{ type: 'function', id: 'call-fixture', function: { name: 'lookup', arguments: args } }],
+                },
+              },
+            ],
+          }
+        : {
+            ...responsesReply(),
+            output: [{ type: 'function_call', call_id: 'call-fixture', name: 'lookup', arguments: args }],
+          };
+    const server = await wire(api, (_request, response) => response.end(JSON.stringify(reply)));
+    const request = fixtureRequest();
+    const error = await Effect.runPromise(
+      Effect.flip(
+        new OpenAiDriver().generate(
+          fixtureBinding(server.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses'),
+          {
+            ...request,
+            tools: [{ name: 'lookup', description: '', parameters: schema }],
+            limits: { ...request.limits, maxRequestBytes: 4096, maxResponseBytes: 65536 },
+          },
+        ),
+      ),
+    );
+    expect(error).toMatchObject({ code: 'output-schema', rejection: { keyword: 'type' } });
+    expect(error instanceof Error && 'recovery' in error ? (error.recovery as () => unknown)() : null).toBeUndefined();
+  },
+);
 it('identifies missing required fields without disclosing validation data', async () => {
   const server = await wire('chat', (_request, response) => response.end(JSON.stringify(chatReply('{}'))));
   const error = await Effect.runPromise(

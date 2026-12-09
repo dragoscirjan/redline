@@ -134,7 +134,7 @@ Each suite directly tests the named module's exported API. Only external SDK, fi
 Run the real-resource integration and installed-package fixtures separately:
 
 ```sh
-mise exec -- pnpm exec vitest run src/mcp/client.integration.test.ts src/mcp/captured-source.integration.test.ts package.integration.test.ts
+mise exec -- pnpm exec vitest run src/mcp/client.integration.test.ts src/mcp/captured-source.integration.test.ts src/application/local-review.integration.test.ts package.integration.test.ts
 ```
 
 These tests use synthetic real stdio children, loopback Streamable HTTP JSON/SSE servers, temporary captures, and offline-installed Node/Bun artifacts. Default-client regressions cover access after two minutes, more than 100 calls, overlapping requests and transport results beyond the former byte caps. Review-application tests require two model conversations to reach the same stdio process before either tool call can finish, then verify one startup and process cleanup. Tests of finite limits explicitly opt in through the module API; those limits are not CLI defaults. They check pagination, collisions, permissions, schemas, results/errors, bytes, timeouts, cancellation, credential isolation, owned descendants and preservation of an unrelated fixture process. Installed artifacts execute the actual stdio and Streamable HTTP JSON/SSE clients under both Node and Bun, not imports alone. The synthetic HTTP servers run in Vitest's Node process.

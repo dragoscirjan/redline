@@ -681,6 +681,48 @@ it.each([
   expect(fixture.context.toolContext.mcp.usage().active).toBe(0);
 });
 
+it('rejects oversized schema-recovery state before publishing a checkpoint', async () => {
+  const model = await wireFixture('chat', (_request, response) =>
+    response.end(JSON.stringify(chatReply(JSON.stringify({ invalid: 'x'.repeat(2_000) })))),
+  );
+  cleanup.push(model.close);
+  const fixture = await conversationContext();
+  cleanup.push(fixture.close);
+  const checkpoints: ConversationCheckpoint[] = [];
+  const budget = new RunBudget({ ...conversationLimits, maxConversationBytes: 1_000 });
+  await expect(
+    Effect.runPromise(
+      Effect.scoped(
+        new ModelConversation().run(fixtureBinding(model.baseURL), conversationRequest(), {
+          ...fixture.context,
+          budget,
+          onCheckpoint: (value) => checkpoints.push(value),
+        }),
+      ),
+    ),
+  ).rejects.toThrow('Budget conversation-bytes');
+  expect(checkpoints).toEqual([]);
+  expect(await Effect.runPromise(budget.snapshot())).toMatchObject({ pendingModelCalls: 0 });
+});
+it('settles model accounting even when the observation callback throws', async () => {
+  const model = await wireFixture('chat', (_request, response) =>
+    response.end(JSON.stringify(chatReply('{"answer":"safe"}'))),
+  );
+  cleanup.push(model.close);
+  const fixture = await conversationContext();
+  cleanup.push(fixture.close);
+  const result = await Effect.runPromise(
+    Effect.scoped(
+      new ModelConversation().run(fixtureBinding(model.baseURL), conversationRequest(), {
+        ...fixture.context,
+        onModelObservation: () => {
+          throw new Error('observer');
+        },
+      }),
+    ),
+  );
+  expect(result.budget).toMatchObject({ modelCalls: 1, pendingModelCalls: 0, unknownModelCalls: 0 });
+});
 it('rejects terminal state that exceeds the conversation-growth allowance', async () => {
   const model = await wireFixture('chat', (_request, response) =>
     response.end(JSON.stringify(chatReply(JSON.stringify({ answer: 'x'.repeat(2_000) })))),

@@ -171,15 +171,15 @@ export class McpClient {
         const state = this.state(session);
         const observed = this.events.length;
         try {
+          const request = record(call);
+          keys(request, ['name', 'arguments']);
+          const toolName = name(request.name);
+          if (!state.discovered) throw new McpFailure('discovery-required');
+          if (!state.configuration.tools.some((tool) => tool.name === toolName)) throw new McpFailure('tool-denied');
+          const tool = state.tools.get(toolName);
+          jsonBytes(request.arguments, this.allowance.limits.argumentBytes);
+          if (tool === undefined || !tool.input(request.arguments)) throw new McpFailure('invalid-arguments');
           return await this.operation(state, 'call', this.allowance.limits.callMs, signal, async (_state, signal) => {
-            const request = record(call);
-            keys(request, ['name', 'arguments']);
-            const toolName = name(request.name);
-            if (!state.discovered) throw new McpFailure('discovery-required');
-            if (!state.configuration.tools.some((tool) => tool.name === toolName)) throw new McpFailure('tool-denied');
-            const tool = state.tools.get(toolName);
-            jsonBytes(request.arguments, this.allowance.limits.argumentBytes);
-            if (tool === undefined || !tool.input(request.arguments)) throw new McpFailure('invalid-arguments');
             const result = await state.sdk.request(
               { method: 'tools/call', params: { name: toolName, arguments: record(request.arguments) } },
               CallToolResultSchema,

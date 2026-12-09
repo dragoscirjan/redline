@@ -126,16 +126,21 @@ function toolRecovery(
     callId: call.id,
     content: '{"status":"tool-error","code":"tool-arguments-invalid"}',
   }));
-  const checkpoint = {
-    continuation: continuation(
-      binding,
-      native,
-      request,
-      pending.map((call) => ({ ...call, arguments: {} })),
-    ),
-    messages,
-  };
-  return { ...checkpoint, responseBytes: Buffer.byteLength(JSON.stringify(checkpoint)) };
+  try {
+    const checkpoint = {
+      continuation: continuation(
+        binding,
+        native,
+        request,
+        pending.map((call) => ({ ...call, arguments: {} })),
+      ),
+      messages,
+    };
+    return { ...checkpoint, responseBytes: Buffer.byteLength(JSON.stringify(checkpoint)) };
+  } catch (error) {
+    if (error instanceof ModelFailure && error.rejection?.subcode === 'native-continuation') return undefined;
+    throw error;
+  }
 }
 function checkToolResults(past: unknown[], request: ModelRequest): void {
   const pending = new Set<string>();
@@ -517,7 +522,7 @@ export class OpenAiDriver implements ModelDriver {
             binding.credential.kind === 'api-key' &&
             exposesCredential([normalized.json, normalized.toolCalls], binding.credential.value)
           ) {
-            throw new ModelFailure('credential-exposure');
+            throw new ModelFailure('credential-exposure', undefined, { guardOrigin: 'response' });
           }
           if (performance.now() >= deadline) throw new ModelFailure('timeout');
           return normalized;
@@ -537,6 +542,7 @@ export class OpenAiDriver implements ModelDriver {
               : [safe];
           });
           const result = new ModelFailure(failure.code, failure.status, {
+            ...(failure.guardOrigin === undefined ? {} : { guardOrigin: failure.guardOrigin }),
             ...(observedUsage === undefined ? {} : { usage: observedUsage }),
             ...(observedFinish === undefined ? {} : { nativeFinish: observedFinish }),
             ...(safeRejection === undefined ? {} : { rejection: safeRejection }),

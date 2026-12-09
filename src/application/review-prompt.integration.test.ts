@@ -41,69 +41,78 @@ it('corrects scalar verification metadata without claiming independent verificat
   }
 });
 
-it.each(['mcp-plan', 'unoffered-capture', 'invalid-capture-args', 'document-with-tool-fields'] as const)(
-  'keeps ordinary finalization tool-free for a %s',
-  async (kind) => {
-    const plan =
-      kind === 'document-with-tool-fields'
+it.each([
+  'mcp-plan',
+  'unoffered-capture',
+  'invalid-capture-args',
+  'document-with-tool-fields',
+  'file-id-only',
+  'reason-only',
+] as const)('keeps ordinary finalization tool-free for a %s', async (kind) => {
+  const plan =
+    kind === 'document-with-tool-fields'
+      ? {
+          version: 4,
+          fileId: '000001',
+          outcome: 'clean',
+          contextRequests: [],
+          findings: [],
+          name: 'capture_read_file',
+          input: { path: 'caller.ts', startLine: 1, endLine: 2 },
+        }
+      : kind === 'mcp-plan'
+        ? { name: 'mcp_0_0', input: { value: 'not executed' } }
+        : {
+            name: 'capture_read_file',
+            ...(kind === 'file-id-only'
+              ? { fileId: '000001' }
+              : kind === 'reason-only'
+                ? { reason: 'Incomplete review envelope' }
+                : {}),
+            input: { path: 'caller.ts', startLine: kind === 'invalid-capture-args' ? 0 : 1, endLine: 2 },
+          };
+  const fixture = await reviewFixture(undefined, {
+    omitImpact: true,
+    baseFiles: { 'caller.ts': 'one\ntwo\n' },
+    reviewToolNameForRequest: () => null,
+    candidateForRequest: (request) =>
+      JSON.stringify(request).includes('Review correction feedback')
         ? {
             version: 4,
             fileId: '000001',
             outcome: 'clean',
             contextRequests: [],
             findings: [],
-            name: 'capture_read_file',
-            input: { path: 'caller.ts', startLine: 1, endLine: 2 },
+            impactAnalysis: {
+              status: 'partial',
+              changedSymbols: ['retry'],
+              callers: [],
+              summary: 'Inspected supplied source.',
+              limitation: 'Caller coverage is bounded.',
+            },
           }
-        : kind === 'mcp-plan'
-          ? { name: 'mcp_0_0', input: { value: 'not executed' } }
-          : {
-              name: 'capture_read_file',
-              input: { path: 'caller.ts', startLine: kind === 'invalid-capture-args' ? 0 : 1, endLine: 2 },
-            };
-    const fixture = await reviewFixture(undefined, {
-      omitImpact: true,
-      baseFiles: { 'caller.ts': 'one\ntwo\n' },
-      reviewToolNameForRequest: () => null,
-      candidateForRequest: (request) =>
-        JSON.stringify(request).includes('Review correction feedback')
-          ? {
-              version: 4,
-              fileId: '000001',
-              outcome: 'clean',
-              contextRequests: [],
-              findings: [],
-              impactAnalysis: {
-                status: 'partial',
-                changedSymbols: ['retry'],
-                callers: [],
-                summary: 'Inspected supplied source.',
-                limitation: 'Caller coverage is bounded.',
-              },
-            }
-          : plan,
+        : plan,
+  });
+  if (kind !== 'mcp-plan') fixture.configuration.mcp = [];
+  if (kind === 'unoffered-capture')
+    Object.assign(fixture.configuration.bindings[0]!, {
+      capabilities: { ...fixture.configuration.bindings[0]!.capabilities, tools: false },
     });
-    if (kind !== 'mcp-plan') fixture.configuration.mcp = [];
-    if (kind === 'unoffered-capture')
-      Object.assign(fixture.configuration.bindings[0]!, {
-        capabilities: { ...fixture.configuration.bindings[0]!.capabilities, tools: false },
-      });
-    try {
-      expect((await run(fixture)).status).toBe('completed');
-      const repair = fixture.modelRequests.find((request) =>
-        JSON.stringify(request).includes('Review correction feedback'),
-      )!;
-      expect(repair).not.toHaveProperty('tools');
-      expect(JSON.stringify(repair)).not.toContain('Captured-tool protocol correction');
-      const report = parseReviewDocument(
-        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
-      );
-      expect(report.usage.toolCalls).toBe(kind === 'mcp-plan' ? 2 : 0);
-    } finally {
-      await fixture.close();
-    }
-  },
-);
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const repair = fixture.modelRequests.find((request) =>
+      JSON.stringify(request).includes('Review correction feedback'),
+    )!;
+    expect(repair).not.toHaveProperty('tools');
+    expect(JSON.stringify(repair)).not.toContain('Captured-tool protocol correction');
+    const report = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(report.usage.toolCalls).toBe(kind === 'mcp-plan' ? 2 : 0);
+  } finally {
+    await fixture.close();
+  }
+});
 
 it.each(['attempts', 'tool-calls', 'model-calls'] as const)(
   'does not renew the %s allowance for a serialized captured-tool plan',
@@ -373,7 +382,7 @@ it('does not require a fictitious limitation in the generation contract for comp
   }
 });
 
-it('uses complete v14 envelope examples while keeping saved v13 reports readable', async () => {
+it('uses complete v14 envelope examples and accepts the v13 policy ID in current v4 reports', async () => {
   let examples: Record<string, unknown>[] = [];
   const fixture = await reviewFixture(undefined, {
     omitImpact: true,
@@ -843,6 +852,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
         limitation: 'Caller coverage is bounded.',
       },
     };
+    const schemas: unknown[] = [];
     const fixture = await reviewFixture(undefined, {
       omitImpact: true,
       candidateForRequest: (request) => {
@@ -853,12 +863,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
           .flatMap((message) => String(message.content).split('\n'))
           .find((entry) => entry.startsWith(prefix));
         if (line === undefined) return { version: 4, fileId: '000001' };
-        const schema = JSON.parse(line.slice(prefix.length));
-        expect(schema.required).toEqual(
-          expect.arrayContaining(['version', 'fileId', 'outcome', 'contextRequests', 'findings', 'impactAnalysis']),
-        );
-        expect(schema.properties.findings.items.required).toContain('graphReferences');
-        expect(schema.properties.impactAnalysis.properties.changedSymbols.items.maxLength).toBe(160);
+        schemas.push(JSON.parse(line.slice(prefix.length)));
         return complete;
       },
     });
@@ -870,6 +875,20 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
       );
       expect(report.records[0]!.attempts).toMatchObject([{ kind: 'initial', outcome: 'clean' }]);
       expect(report.records[0]!.attempts).toHaveLength(1);
+      expect(schemas[0]).toMatchObject({
+        required: expect.arrayContaining([
+          'version',
+          'fileId',
+          'outcome',
+          'contextRequests',
+          'findings',
+          'impactAnalysis',
+        ]),
+        properties: {
+          findings: { items: { required: expect.arrayContaining(['graphReferences']) } },
+          impactAnalysis: { properties: { changedSymbols: { items: { maxLength: 160 } } } },
+        },
+      });
     } finally {
       await fixture.close();
     }

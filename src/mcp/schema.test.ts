@@ -105,6 +105,17 @@ describe('finite JSON Schema compiler, unit', () => {
     expect(validate({ value: 0 })).toBe(false);
     expect(validate({ value: 2 })).toBe(false);
   });
+  it('validates own __proto__ additional properties against their schema', () => {
+    const validate = compileSchema({ type: 'object', additionalProperties: { type: 'number' } }, 4096);
+    expect(validate(JSON.parse('{"__proto__":"bad"}'))).toBe(false);
+    expect(validate(JSON.parse('{"__proto__":1}'))).toBe(true);
+  });
+  it('treats an optional constructor as absent unless supplied as own data', () => {
+    const validate = compileSchema({ type: 'object', properties: { constructor: { type: 'string' } } }, 4096);
+    expect(validate({})).toBe(true);
+    expect(validate({ constructor: 'value' })).toBe(true);
+    expect(validate({ constructor: 1 })).toBe(false);
+  });
   it('does not accept inherited properties as required source data', () => {
     const validate = compileSchema(
       { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] },
@@ -147,6 +158,19 @@ describe('finite JSON Schema compiler, unit', () => {
     expect(required({ value: null })).toBe(true);
     expect(required({})).toBe(false);
   });
+  it('reports missing lone-surrogate property names without throwing', () => {
+    const validate = compileSchema(
+      { type: 'object', properties: { '\ud800': { type: 'string' } }, required: ['\ud800'] },
+      4096,
+    );
+    expect(validate({})).toBe(false);
+    expect(validate.errors).toMatchObject([{ keyword: 'required', missingProperty: '\ud800' }]);
+  });
+  it.each([{ const: {} }, { enum: [{}] }])('compares original own data for %j', (constraint) => {
+    const validate = compileSchema({ type: 'object', ...constraint }, 4096);
+    expect(validate(JSON.parse('{"__proto__":1}'))).toBe(false);
+    expect(validate({})).toBe(true);
+  });
   it('compares JSON zero values and object key order structurally', () => {
     const validate = compileSchema({ const: { a: 0, b: [0] } }, 4096);
     expect(validate({ b: [-0], a: -0 })).toBe(true);
@@ -155,6 +179,22 @@ describe('finite JSON Schema compiler, unit', () => {
   it('rejects duplicate enum members as invalid schemas', () => {
     expect(() => compileSchema({ enum: [{ ok: true }, { ok: true }] }, 4096)).toThrow('invalid-schema');
   });
+  it.each([undefined, true, { type: 'number' }])(
+    'accepts required undeclared fields with additionalProperties %j',
+    (additionalProperties) => {
+      const validate = compileSchema(
+        {
+          type: 'object',
+          required: ['value'],
+          ...(additionalProperties === undefined ? {} : { additionalProperties }),
+        },
+        4096,
+      );
+      expect(validate({ value: 1 })).toBe(true);
+      expect(validate({})).toBe(false);
+      expect(validate({ value: 'bad' })).toBe(typeof additionalProperties !== 'object');
+    },
+  );
   it('preserves reserved-name and required-undeclared-property rejection', () => {
     const schema = JSON.parse(
       '{"type":"object","properties":{"__proto__":{"type":"string"},"constructor":{"type":"string"}},"required":["__proto__","constructor"],"additionalProperties":false}',

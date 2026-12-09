@@ -72,6 +72,7 @@ export function compileZodSchema(schema: unknown): SchemaValidator {
       throw new Error('Duplicate required field');
     const declared = typeof raw === 'object' && raw !== null && 'properties' in raw ? raw.properties : undefined;
     if (
+      node.additionalProperties === false &&
       node.required?.some((key) => declared === null || typeof declared !== 'object' || !Object.hasOwn(declared, key))
     )
       throw new Error('Undeclared required field');
@@ -116,14 +117,25 @@ export function compileZodSchema(schema: unknown): SchemaValidator {
       );
       const required = new Set(node.required ?? []);
       for (const [key, child] of Object.entries(shape)) if (!required.has(key)) shape[key] = child.optional();
+      const additional =
+        node.additionalProperties !== undefined && typeof node.additionalProperties !== 'boolean'
+          ? compile(node.additionalProperties)
+          : undefined;
       let object: z.ZodType =
         node.additionalProperties === false
           ? z.strictObject(shape)
-          : node.additionalProperties !== undefined && typeof node.additionalProperties !== 'boolean'
-            ? z.object(shape).catchall(compile(node.additionalProperties))
+          : additional !== undefined
+            ? z.object(shape).catchall(additional)
             : z.looseObject(shape);
       const requiredProperties = z.unknown().superRefine((value, context) => {
         if (value === null || typeof value !== 'object' || Array.isArray(value)) return;
+        // Zod omits this own key before catchall validation. Validate it without changing the input.
+        if (additional !== undefined && Object.hasOwn(value, '__proto__') && !Object.hasOwn(shape, '__proto__')) {
+          const checked = additional.safeParse(Reflect.get(value, '__proto__'));
+          if (!checked.success)
+            for (const issue of checked.error.issues)
+              context.addIssue({ ...issue, path: ['__proto__', ...issue.path] });
+        }
         for (const key of required)
           if (!Object.hasOwn(value, key) || Reflect.get(value, key) === undefined)
             context.addIssue({ code: 'custom', path: [key], params: { keyword: 'required' }, message: 'required' });
@@ -133,7 +145,7 @@ export function compileZodSchema(schema: unknown): SchemaValidator {
       object = z.preprocess(
         (value) =>
           value !== null && typeof value === 'object' && !Array.isArray(value)
-            ? Object.fromEntries(Object.entries(value))
+            ? Object.assign(Object.create(null) as Record<string, unknown>, Object.fromEntries(Object.entries(value)))
             : value,
         object,
       );
@@ -141,7 +153,7 @@ export function compileZodSchema(schema: unknown): SchemaValidator {
     };
     const nonNull = types.find((name) => name !== 'null');
     const first = types[0];
-    let result: z.ZodType =
+    const result: z.ZodType =
       first === undefined
         ? z.unknown()
         : types.length === 1
@@ -151,7 +163,7 @@ export function compileZodSchema(schema: unknown): SchemaValidator {
             : typed(nonNull).nullable();
     // Zod's JSON Schema importer short-circuits enum/const siblings and literal object equality.
     // Keep every sibling constraint and JSON structural equality, including null-prototype data.
-    result = result.superRefine((value, context) => {
+    const equality = z.unknown().superRefine((value, context) => {
       if (enumeration === undefined && constant === undefined) return;
       const key = jsonKey(value);
       if (enumeration !== undefined && !enumeration.has(key))
@@ -159,7 +171,7 @@ export function compileZodSchema(schema: unknown): SchemaValidator {
       if (constant !== undefined && key !== constant)
         context.addIssue({ code: 'custom', params: { keyword: 'const' }, message: 'const' });
     });
-    return result;
+    return equality.pipe(result);
   };
   const compiled = compile(schema);
   const location = (issue: z.core.$ZodIssue, input: unknown): SchemaIssue => {
@@ -175,7 +187,7 @@ export function compileZodSchema(schema: unknown): SchemaValidator {
         schemaPath += '/items';
       } else if (node.properties !== undefined && Object.hasOwn(node.properties, key)) {
         current = node.properties[key];
-        schemaPath += `/properties/${encodeURIComponent(pointer(key))}`;
+        schemaPath += `/properties/${encodeURIComponent(pointer(key).replace(/[\uD800-\uDFFF]/gu, '\uFFFD'))}`;
       } else {
         current = node.additionalProperties;
         schemaPath += '/additionalProperties';

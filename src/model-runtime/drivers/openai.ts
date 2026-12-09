@@ -18,6 +18,7 @@ import { atResponsePath, rejectNative, safeModelRejection } from '../rejection.t
 import {
   ModelFailure,
   type ConversationCheckpoint,
+  type JsonValue,
   type ModelCapabilities,
   type ModelContinuation,
   type ModelDriver,
@@ -493,12 +494,22 @@ export class OpenAiDriver implements ModelDriver {
             try {
               normalized = { ...normalized, json: parseModelJson(output, validate) };
             } catch (error) {
-              if (error instanceof ModelFailure && error.code === 'output-schema')
+              if (error instanceof ModelFailure && error.code === 'output-schema') {
+                let rejectedCandidate: JsonValue | undefined;
+                try {
+                  rejectedCandidate = json(JSON.parse(output), 'output-schema');
+                } catch {
+                  // Invalid or excessive JSON retains native recovery without a second parsed copy.
+                }
                 recovery = {
                   continuation: normalized.continuation,
                   messages: [],
-                  responseBytes: Buffer.byteLength(JSON.stringify(normalized)),
+                  ...(rejectedCandidate === undefined ? {} : { rejectedCandidate }),
+                  responseBytes:
+                    Buffer.byteLength(JSON.stringify(normalized)) +
+                    (rejectedCandidate === undefined ? 0 : Buffer.byteLength(JSON.stringify(rejectedCandidate))),
                 };
+              }
               throw error;
             }
           }

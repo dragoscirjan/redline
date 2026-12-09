@@ -54,6 +54,33 @@ it('runs the actual local command to validated artifacts with an unsandboxed war
   }
 });
 
+it('reviews through the CLI with omitted defaultable sections and no external tools', async () => {
+  const fixture = await reviewFixture();
+  try {
+    const request = await command(fixture);
+    await writeFile(
+      join(fixture.root, 'configuration.json'),
+      JSON.stringify({
+        bindings: fixture.configuration.bindings.map((binding) => ({ ...binding, controls: {} })),
+        roles: fixture.configuration.roles,
+      }),
+    );
+    const result = await execa('bun', request.args, request.options);
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain('UNSANDBOXED');
+    expect(result.stdout).toContain('REDLINE  COMPLETED');
+    const report = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
+    expect(report.status).toBe('completed');
+    expect(report.records[0].outcome).toBe('clean');
+    expect(fixture.modelRequests).toHaveLength(2);
+    expect(fixture.modelRequests.every((body) => body.max_completion_tokens === 4096)).toBe(true);
+    expect(fixture.calls).toEqual([]);
+    expect(fixture.toolAuthorizations).toEqual([]);
+  } finally {
+    await fixture.close();
+  }
+});
+
 it.each(['openai-chat-completions', 'openai-responses'] as const)(
   'forwards owner-selected token caps above old software ceilings unchanged through %s',
   async (protocol) => {

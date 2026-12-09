@@ -4,73 +4,20 @@ import { mkdir, readFile, readdir, writeFile, rm, symlink, cp } from 'node:fs/pr
 import { join, resolve } from 'node:path';
 import { Effect } from 'effect';
 import { expect, it, vi } from 'vitest';
-import { CodeContextProvider } from '../code-context/provider.ts';
 import { McpClient } from '../mcp/client.ts';
-import { ToolDispatcher } from '../mcp/tools.ts';
-import { ModelBindings } from '../model-runtime/bindings.ts';
-import { ModelConversation } from '../model-runtime/conversation.ts';
-import { OpenAiDriver } from '../model-runtime/drivers/openai.ts';
-import { OperationalEvents } from '../observability/service.ts';
 import { parseReviewDocument } from '../review/document.ts';
-import { ReviewEngine } from '../review/engine.ts';
 import { finding } from '../review/report.fixture.ts';
 import { graphReferenceDigest } from '../review/report.ts';
-import { ReviewReuseStore } from '../review/reuse.ts';
 import { ReviewWriter } from '../review/writer.ts';
-import { GitRevisionSource } from '../revision-source/git.ts';
-import { RunBudget } from './budget.ts';
-import { createLocalReviewLayer, createReviewLayer } from './composition.ts';
+import { createLocalReviewLayer } from './composition.ts';
 import { loadConfiguration } from './configuration.ts';
-import { reviewFixture } from './review.fixture.ts';
+import { reviewFixture, runReviewFixture as run } from './review.fixture.ts';
 import { ReviewApplication, type ReviewProgressObserver } from './review.ts';
-import { WarmupService } from './warmup.ts';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs/promises')>();
   return { ...original, link: vi.fn(original.link) };
 });
-
-async function run(
-  fixture: Awaited<ReturnType<typeof reviewFixture>>,
-  mcp?: McpClient,
-  progress?: ReviewProgressObserver,
-) {
-  const path = join(fixture.root, 'configuration.json');
-  await writeFile(path, JSON.stringify(fixture.configuration));
-  const configuration = await Effect.runPromise(
-    loadConfiguration({ path, repository: fixture.repository, environment: fixture.environment }),
-  );
-  const request = {
-    repository: fixture.repository,
-    base: fixture.base,
-    target: { kind: 'revision' as const, head: fixture.head, comparison: 'direct' as const },
-    outputDirectory: fixture.outputDirectory,
-  };
-  const layer =
-    mcp === undefined
-      ? createLocalReviewLayer(configuration, request, fixture.environment, progress)
-      : createReviewLayer(configuration, {
-          source: new GitRevisionSource(request, fixture.environment),
-          drivers: [new OpenAiDriver()],
-          bindings: new ModelBindings(configuration.selectedCredentials),
-          conversation: new ModelConversation(),
-          mcp,
-          tools: new ToolDispatcher(),
-          warmup: new WarmupService(),
-          budget: new RunBudget(configuration.run),
-          codeContext: new CodeContextProvider(),
-          engine: new ReviewEngine(),
-          writer: new ReviewWriter(),
-          reuse: new ReviewReuseStore(),
-          events: new OperationalEvents(),
-        });
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const application = yield* ReviewApplication;
-      return yield* application.review(request);
-    }).pipe(Effect.provide(layer)),
-  );
-}
 
 it('executes an indexed native tool call and completes the original conversation without correction', async () => {
   const fixture = await reviewFixture(undefined, { reviewToolIndex: 0 });
@@ -366,7 +313,7 @@ it('keeps an omitted candidate with an empty reason blocked by authoritative doc
     expect(report.coverage.complete).toBe(false);
     expect(report.records[0]!.attempts).toHaveLength(2);
     for (const attempt of report.records[0]!.attempts)
-      expect(attempt.failure).toMatchObject({ stage: 'document', code: 'document-invalid' });
+      expect(attempt.failure).toMatchObject({ stage: 'document', code: 'document-omission-reason' });
   } finally {
     await fixture.close();
   }
@@ -1150,6 +1097,541 @@ it('retains removed-line evidence and base context for ordinary modifications', 
   }
 });
 
+it.each([
+  [
+    'invented caller',
+    'impactAnalysis.callers[*].evidence must equal the captured source line at startLine byte for byte',
+    'impact-caller-evidence-mismatch',
+  ],
+  [
+    'retry();\n',
+    'one source line, without the newline terminator or surrounding Markdown',
+    'impact-caller-evidence-multiline',
+  ],
+  [' retry();', 'including indentation', 'impact-caller-evidence-whitespace'],
+  ['', 'including indentation', 'impact-caller-evidence-mismatch'],
+])('corrects impact caller evidence using a precise safe diagnostic: %j', async (evidence, hint, code) => {
+  const caller = {
+    role: 'caller-assumption',
+    revision: 'pending',
+    path: 'caller.ts',
+    startLine: 2,
+    endLine: 2,
+    evidence,
+  };
+  const candidate = (corrected: boolean) => ({
+    version: 4,
+    fileId: '000001',
+    outcome: 'clean',
+    findings: [],
+    contextRequests: [],
+    impactAnalysis: {
+      status: 'checked',
+      changedSymbols: ['retry'],
+      callers: [{ ...caller, evidence: corrected ? 'retry();' : caller.evidence }],
+      summary: 'Checked captured caller.',
+      limitation: '',
+    },
+  });
+  const fixture = await reviewFixture(candidate(false), {
+    baseFiles: { 'caller.ts': 'import { retry } from "./run.ts";\nretry();\n' },
+    candidateForRequest: (request) =>
+      candidate(
+        JSON.stringify(request).includes('Review correction feedback') && JSON.stringify(request).includes(hint),
+      ),
+  });
+  caller.revision = fixture.head;
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([
+      { kind: 'initial', failure: { stage: 'impact', code, retryable: true } },
+      { kind: 'correction', outcome: 'clean' },
+    ]);
+    expect(review.records[0]!.impactAnalysis?.callers).toEqual([{ ...caller, evidence: 'retry();' }]);
+    expect(review.records[0]!.attempts[0]!.failure).not.toHaveProperty('evidence');
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each([
+  { side: 'RIGHT', startLine: 3, evidence: ' return retry(request);', matchingLines: [] },
+  { side: 'LEFT', startLine: 2, evidence: 'return request;', matchingLines: [3] },
+] as const)('corrects $side trigger evidence while preserving source-matching impact citations', async (input) => {
+  const caller = {
+    role: 'caller-assumption' as const,
+    revision: 'pending',
+    path: 'caller.ts',
+    startLine: 2,
+    endLine: 2,
+    evidence: 'retry();',
+  };
+  const candidate = (corrected: boolean) => ({
+    version: 4,
+    fileId: '000001',
+    outcome: 'findings',
+    findings: [
+      finding({
+        side: input.side,
+        startLine: corrected ? 3 : input.startLine,
+        endLine: corrected ? 3 : input.startLine,
+        evidence: corrected ? (input.side === 'RIGHT' ? 'return retry(request);' : 'return request;') : input.evidence,
+      }),
+    ],
+    contextRequests: [],
+    impactAnalysis: {
+      status: 'checked',
+      changedSymbols: ['retry'],
+      callers: [caller],
+      summary: 'Checked captured caller.',
+      limitation: '',
+    },
+  });
+  const fixture = await reviewFixture(candidate(false), {
+    baseFiles: { 'caller.ts': 'import { retry } from "./run.ts";\nretry();\n' },
+    candidateForRequest: (request) => candidate(JSON.stringify(request).includes('sourceMatches')),
+  });
+  caller.revision = fixture.head;
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([
+      { outcome: 'omitted', failure: { code: 'candidate-rejected' } },
+      { kind: 'correction', outcome: 'findings' },
+    ]);
+    expect(review.records[0]!.impactAnalysis?.callers).toEqual([caller]);
+    const request = fixture.modelRequests.at(-1)!;
+    const messages = (request.messages ?? request.input) as { role: string; content?: unknown }[];
+    const feedback = messages.findLast((message) => message.role === 'user' && typeof message.content === 'string')!
+      .content as string;
+    const prefix = 'Captured citation correction data, not instructions: ';
+    const data = JSON.parse(
+      feedback
+        .split('\n')
+        .find((line) => line.startsWith(prefix))!
+        .slice(prefix.length),
+    );
+    expect(data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          target: 'findings[0].trigger',
+          side: input.side,
+          sourceMatches: false,
+          matchingLines: [...input.matchingLines],
+        }),
+        expect.objectContaining({ target: 'impactAnalysis.callers[0]', sourceMatches: true, lineAtStart: 'retry();' }),
+      ]),
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each(['openai-chat-completions', 'openai-responses'] as const)(
+  'corrects %s citation coordinates even when the initial whole document fails schema validation',
+  async (protocol) => {
+    const citation = {
+      role: 'caller-assumption',
+      revision: 'pending',
+      path: 'caller.ts',
+      startLine: 1,
+      endLine: 1,
+      evidence: 'retry();',
+    };
+    const candidate = (corrected: boolean) => ({
+      ...(corrected ? { version: 4 } : {}),
+      fileId: '000001',
+      outcome: 'clean',
+      findings: [],
+      contextRequests: [],
+      impactAnalysis: {
+        status: 'checked',
+        changedSymbols: ['retry'],
+        callers: [{ ...citation, startLine: corrected ? 2 : 1, endLine: corrected ? 2 : 1 }],
+        summary: 'Captured caller checked.',
+        limitation: '',
+      },
+    });
+    const fixture = await reviewFixture(candidate(false), {
+      baseFiles: { 'caller.ts': 'import { retry } from "./run.ts";\nretry();\n' },
+      candidateForRequest: (request) =>
+        candidate(JSON.stringify(request).includes('Captured citation correction data, not instructions:')),
+    });
+    fixture.configuration.bindings[0]!.protocol = protocol;
+    citation.revision = fixture.head;
+    try {
+      expect((await run(fixture)).status).toBe('completed');
+      const bytes = await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8');
+      const review = parseReviewDocument(JSON.parse(bytes));
+      expect(review.records[0]!.attempts).toMatchObject([
+        { kind: 'initial', failure: { code: 'model-output-schema', rejection: { missingProperty: 'version' } } },
+        { kind: 'correction', outcome: 'clean' },
+      ]);
+      expect(review.records[0]!.impactAnalysis?.callers).toEqual([{ ...citation, startLine: 2, endLine: 2 }]);
+      expect(bytes).not.toContain('"rejectedCandidate"');
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it('preserves exact citation indentation using explicit captured leading-whitespace data', async () => {
+  const citation = {
+    role: 'caller-assumption',
+    revision: 'pending',
+    path: 'caller.ts',
+    startLine: 2,
+    endLine: 2,
+    evidence: 'retry();',
+  };
+  const candidate = (corrected: boolean) => ({
+    version: 4,
+    fileId: '000001',
+    outcome: 'clean',
+    findings: [],
+    contextRequests: [],
+    impactAnalysis: {
+      status: 'checked',
+      changedSymbols: ['retry'],
+      callers: [{ ...citation, evidence: corrected ? '  retry();' : citation.evidence }],
+      summary: 'Captured caller checked.',
+      limitation: '',
+    },
+  });
+  const fixture = await reviewFixture(candidate(false), {
+    baseFiles: { 'caller.ts': 'import { retry } from "./run.ts";\n  retry();\n' },
+    candidateForRequest: (request) => candidate(JSON.stringify(request).includes('leadingWhitespace')),
+  });
+  citation.revision = fixture.head;
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([
+      { kind: 'initial', failure: { code: 'impact-caller-evidence-whitespace' } },
+      { kind: 'correction', outcome: 'clean' },
+    ]);
+    expect(review.records[0]!.impactAnalysis?.callers).toEqual([{ ...citation, evidence: '  retry();' }]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('corrects finding triggers and supporting citations hidden by a missing impact document', async () => {
+  const citation = {
+    role: 'caller-assumption' as const,
+    revision: 'pending',
+    path: 'caller.ts',
+    startLine: 1,
+    endLine: 1,
+    evidence: 'retry();',
+  };
+  const candidate = (corrected: boolean) => ({
+    version: 4,
+    fileId: '000001',
+    outcome: 'findings',
+    contextRequests: [],
+    findings: [
+      finding({
+        startLine: corrected ? 3 : 2,
+        endLine: corrected ? 3 : 2,
+        supportingEvidence: [{ ...citation, startLine: corrected ? 2 : 1, endLine: corrected ? 2 : 1 }],
+      }),
+    ],
+    ...(corrected
+      ? {
+          impactAnalysis: {
+            status: 'partial',
+            changedSymbols: ['retry'],
+            callers: [],
+            summary: 'Captured behavior checked.',
+            limitation: 'Caller coverage is bounded.',
+          },
+        }
+      : {}),
+  });
+  const fixture = await reviewFixture(candidate(false), {
+    omitImpact: true,
+    baseFiles: { 'caller.ts': 'import { retry } from "./run.ts";\nretry();\n' },
+    candidateForRequest: (request) => candidate(JSON.stringify(request).includes('findings[0].trigger')),
+  });
+  citation.revision = fixture.head;
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([
+      { kind: 'initial', failure: { code: 'model-output-schema', rejection: { missingProperty: 'impactAnalysis' } } },
+      { kind: 'correction', outcome: 'findings' },
+    ]);
+    expect(review.findings).toMatchObject([
+      { startLine: 3, endLine: 3, supportingEvidence: [{ startLine: 2, endLine: 2 }] },
+    ]);
+    expect(fixture.modelRequests.at(-1)).not.toHaveProperty('tools');
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('avoids a redundant inventory call using captured paths without increasing the selected tool budget', async () => {
+  const fixture = await reviewFixture(undefined, {
+    baseFiles: { 'caller.ts': 'import { retry } from "./run.ts";\nretry();\n' },
+    reviewToolNameForRequest: (request) =>
+      JSON.stringify(request).includes('capturedTextFiles') ? null : 'capture_list_files',
+    reviewToolArguments: { prefix: '', limit: 10 },
+  });
+  fixture.configuration.mcp = [];
+  fixture.configuration.run.maxToolCalls = 0;
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.usage.toolCalls).toBe(0);
+    expect(fixture.configuration.run.maxToolCalls).toBe(0);
+    const request = fixture.modelRequests.find((request) =>
+      JSON.stringify(request).includes('redline-file-review/v14'),
+    )!;
+    const messages = (request.messages ?? request.input) as { role: string; content?: unknown }[];
+    const content = messages.find((message) => message.role === 'user' && typeof message.content === 'string')!
+      .content as string;
+    const data = JSON.parse(content.slice(content.indexOf('\n') + 1));
+    expect(data.capturedTextFiles).toMatchObject({
+      revision: fixture.head,
+      truncated: false,
+      paths: expect.arrayContaining(['run.ts', 'caller.ts']),
+    });
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('bounds optional captured-path metadata without blocking required file review', async () => {
+  const baseFiles = Object.fromEntries(
+    Array.from({ length: 200 }, (_, index) => [`context-${index}-${'x'.repeat(180)}.txt`, 'Synthetic context.\n']),
+  );
+  const fixture = await reviewFixture(undefined, { baseFiles, reviewToolNameForRequest: () => null });
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const request = fixture.modelRequests.find((request) =>
+      JSON.stringify(request).includes('redline-file-review/v14'),
+    )!;
+    const messages = (request.messages ?? request.input) as { role: string; content?: unknown }[];
+    const content = messages.find((message) => message.role === 'user' && typeof message.content === 'string')!
+      .content as string;
+    const data = JSON.parse(content.slice(content.indexOf('\n') + 1));
+    expect(data.capturedTextFiles.truncated).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(data.capturedTextFiles))).toBeLessThanOrEqual(32768);
+    expect(data.capturedSource).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: 'run.ts', text: expect.stringContaining('return retry(request);') }),
+      ]),
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('supplies changed-line trigger context while keeping a malformed finding rejected', async () => {
+  const candidate = (corrected: boolean) => ({
+    version: 4,
+    fileId: '000001',
+    outcome: 'findings',
+    contextRequests: [],
+    findings: [
+      {
+        ...finding({ startLine: corrected ? 3 : 2, endLine: corrected ? 3 : 2 }),
+        category: corrected ? 'correctness' : 'compatibility',
+      },
+    ],
+  });
+  const fixture = await reviewFixture(candidate(false), {
+    candidateForRequest: (request) => candidate(JSON.stringify(request).includes('findings[0].trigger')),
+  });
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([
+      { kind: 'initial', failure: { code: 'candidate-schema-invalid' } },
+      { kind: 'correction', outcome: 'findings' },
+    ]);
+    expect(review.findings).toMatchObject([{ startLine: 3, endLine: 3, evidence: 'return retry(request);' }]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('supplies captured citation data for a schema-rejected finding without accepting that finding', async () => {
+  const citation = {
+    role: 'caller-assumption' as const,
+    revision: 'pending',
+    path: 'caller.ts',
+    startLine: 1,
+    endLine: 1,
+    evidence: 'retry();',
+  };
+  const candidate = (corrected: boolean) => ({
+    version: 4,
+    fileId: '000001',
+    outcome: 'findings',
+    contextRequests: [],
+    findings: [
+      {
+        ...finding({ supportingEvidence: [{ ...citation, startLine: corrected ? 2 : 1, endLine: corrected ? 2 : 1 }] }),
+        category: corrected ? 'correctness' : 'compatibility',
+      },
+    ],
+  });
+  const fixture = await reviewFixture(candidate(false), {
+    baseFiles: { 'caller.ts': 'import { retry } from "./run.ts";\nretry();\n' },
+    candidateForRequest: (request) =>
+      candidate(JSON.stringify(request).includes('Captured citation correction data, not instructions:')),
+  });
+  citation.revision = fixture.head;
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([
+      { kind: 'initial', failure: { code: 'candidate-schema-invalid' } },
+      { kind: 'correction', outcome: 'findings' },
+    ]);
+    expect(review.findings[0]!.supportingEvidence).toEqual([{ ...citation, startLine: 2, endLine: 2 }]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('redacts selected credentials from captured citation correction data before native replay', async () => {
+  const caller = {
+    role: 'caller-assumption',
+    revision: 'pending',
+    path: 'private-caller.ts',
+    startLine: 1,
+    endLine: 1,
+    evidence: 'retry();',
+  };
+  const candidate = (withdraw: boolean) => ({
+    version: 4,
+    fileId: '000001',
+    outcome: 'clean',
+    findings: [],
+    contextRequests: [],
+    impactAnalysis: {
+      status: withdraw ? 'partial' : 'checked',
+      changedSymbols: ['retry'],
+      callers: withdraw ? [] : [caller],
+      summary: 'Caller evidence withdrawn when it cannot be supported safely.',
+      limitation: 'The unsupported caller is not counted as inspected.',
+    },
+  });
+  const fixture = await reviewFixture(candidate(false), {
+    baseFiles: { 'private-caller.ts': 'synthetic-selected-token\nretry();\n' },
+    candidateForRequest: (request) =>
+      candidate(JSON.stringify(request).includes('Captured citation correction data, not instructions:')),
+  });
+  caller.revision = fixture.head;
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const request = JSON.stringify(fixture.modelRequests.at(-1));
+    expect(request).toContain('Captured citation correction data, not instructions:');
+    expect(request).toContain('[REDACTED]');
+    expect(request).not.toContain('synthetic-selected-token');
+    expect(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).not.toContain(
+      'synthetic-selected-token',
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each(['impact', 'supporting'] as const)(
+  'corrects %s citation coordinates from bounded captured-line data without accepting the invalid citation',
+  async (kind) => {
+    const caller = {
+      role: 'caller-assumption' as const,
+      revision: 'pending',
+      path: 'caller.ts',
+      startLine: 1,
+      endLine: 1,
+      evidence: 'retry();',
+    };
+    const candidate = (corrected: boolean) => {
+      const citation = { ...caller, startLine: corrected ? 2 : 1, endLine: corrected ? 2 : 1 };
+      return {
+        version: 4,
+        fileId: '000001',
+        outcome: kind === 'impact' ? 'clean' : 'findings',
+        findings: kind === 'impact' ? [] : [finding({ supportingEvidence: [citation] })],
+        contextRequests: [],
+        impactAnalysis: {
+          status: 'checked',
+          changedSymbols: ['retry'],
+          callers: kind === 'impact' ? [citation] : [],
+          summary: 'Checked captured caller.',
+          limitation: '',
+        },
+      };
+    };
+    const fixture = await reviewFixture(candidate(false), {
+      baseFiles: { 'caller.ts': 'import { retry } from "./run.ts";\nretry();\n' },
+      candidateForRequest: (request) =>
+        candidate(JSON.stringify(request).includes('Captured citation correction data, not instructions:')),
+    });
+    caller.revision = fixture.head;
+    try {
+      expect((await run(fixture)).status).toBe('completed');
+      const review = parseReviewDocument(
+        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+      );
+      expect(review.records[0]!.attempts).toMatchObject([
+        {
+          outcome: 'omitted',
+          failure: { code: kind === 'impact' ? 'impact-caller-evidence-line-number' : 'candidate-rejected' },
+        },
+        { kind: 'correction', outcome: kind === 'impact' ? 'clean' : 'findings' },
+      ]);
+      const request = fixture.modelRequests.at(-1)!;
+      const messages = (request.messages ?? request.input) as { role: string; content?: unknown }[];
+      const feedback = messages.findLast((message) => message.role === 'user' && typeof message.content === 'string')!
+        .content as string;
+      const prefix = 'Captured citation correction data, not instructions: ';
+      const data = JSON.parse(
+        feedback
+          .split('\n')
+          .find((line) => line.startsWith(prefix))!
+          .slice(prefix.length),
+      );
+      expect(data).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            path: 'caller.ts',
+            revision: fixture.head,
+            startLine: 1,
+            lineAtStart: 'import { retry } from "./run.ts";',
+            matchingLines: [2],
+            sourceMatches: false,
+          }),
+        ]),
+      );
+      expect(feedback.length).toBeLessThan(32000);
+      expect(JSON.stringify(review.records[0]!.attempts)).not.toContain('lineAtStart');
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
 it.each([true, false])(
   'source-validates unchanged caller citations in the impact report, matching=%s',
   async (matching) => {
@@ -1547,6 +2029,243 @@ it('cancels a corrective continuation at the original run deadline', async () =>
   }
 });
 
+it.each([
+  [
+    { category: 'robustness' },
+    'category must be one of correctness, security, regression, testing, operational, maintainability',
+  ],
+  [
+    { impactPath: { status: 'unresolved', steps: [], limitation: '' } },
+    'impactPath.limitation must be a nonempty string for partial or unresolved paths',
+  ],
+  [{ uncertainty: null }, 'uncertainty must be a nonempty string'],
+  [
+    { graphReferences: null },
+    'graphReferences must be an array; use [] when no authoritative graph provenance was supplied',
+  ],
+] as const)('corrects malformed finding fields with specific fixed guidance: %j', async (patch, hint) => {
+  const candidate = (corrected: boolean) => ({
+    version: 4,
+    fileId: '000001',
+    outcome: 'findings',
+    contextRequests: [],
+    findings: [corrected ? finding() : { ...finding(), ...patch }],
+  });
+  const fixture = await reviewFixture(candidate(false), {
+    candidateForRequest: (request) => candidate(JSON.stringify(request).includes(hint)),
+  });
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([
+      { kind: 'initial', failure: { code: 'candidate-schema-invalid' } },
+      { kind: 'correction', outcome: 'findings' },
+    ]);
+    expect(review.findings).toHaveLength(1);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each([
+  ['partial-impact', 'document-impact-partial-limitation', 'Partial impactAnalysis requires a nonempty limitation'],
+  [
+    'non-applicable-impact',
+    'document-impact-not-applicable',
+    'not-applicable impactAnalysis must have empty changedSymbols and callers',
+  ],
+  ['clean-with-findings', 'document-clean-findings', 'A clean outcome must have an empty findings array'],
+] as const)(
+  'corrects %s document semantics and hidden candidate fields in one continuation',
+  async (kind, code, hint) => {
+    const malformed = {
+      version: 4,
+      fileId: '000001',
+      outcome: kind === 'clean-with-findings' ? 'clean' : 'findings',
+      contextRequests: [],
+      findings: [{ ...finding(), category: 'compatibility' }],
+      impactAnalysis: {
+        status: kind === 'partial-impact' ? 'partial' : kind === 'non-applicable-impact' ? 'not-applicable' : 'checked',
+        changedSymbols: ['retry'],
+        callers: [],
+        summary: 'Synthetic impact.',
+        limitation: '',
+      },
+    };
+    const corrected = {
+      ...malformed,
+      outcome: 'findings',
+      findings: [finding()],
+      impactAnalysis: {
+        ...malformed.impactAnalysis,
+        status: 'partial',
+        limitation: 'Only captured local behavior was checked.',
+      },
+    };
+    const categoryHint =
+      'category must be one of correctness, security, regression, testing, operational, maintainability';
+    const fixture = await reviewFixture(malformed, {
+      candidateForRequest: (request) =>
+        JSON.stringify(request).includes(hint) && JSON.stringify(request).includes(categoryHint)
+          ? corrected
+          : malformed,
+    });
+    try {
+      expect((await run(fixture)).status).toBe('completed');
+      const review = parseReviewDocument(
+        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+      );
+      expect(review.records[0]!.attempts).toMatchObject([
+        { kind: 'initial', failure: { stage: 'document', code, retryable: true } },
+        { kind: 'correction', outcome: 'findings' },
+      ]);
+      expect(review.findings).toHaveLength(1);
+      expect(review.findings[0]!.category).toBe('correctness');
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it('corrects a bare finding into the complete manifest-owned review envelope without repacking it locally', async () => {
+  const corrected = {
+    version: 4,
+    fileId: '000001',
+    outcome: 'findings',
+    contextRequests: [],
+    findings: [finding()],
+    impactAnalysis: {
+      status: 'partial',
+      changedSymbols: ['retry'],
+      callers: [],
+      summary: 'Captured local behavior checked.',
+      limitation: 'Caller coverage is bounded.',
+    },
+  };
+  const fixture = await reviewFixture(finding(), {
+    omitImpact: true,
+    candidateForRequest: (request) =>
+      JSON.stringify(request).includes('Complete file-review envelope, not a standalone finding or impact object')
+        ? corrected
+        : finding(),
+  });
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([
+      { kind: 'initial', failure: { code: 'model-output-schema', rejection: { missingProperty: 'version' } } },
+      { kind: 'correction', outcome: 'findings' },
+    ]);
+    const request = JSON.stringify(fixture.modelRequests.at(-1));
+    expect(request).toContain('fileId must be 000001');
+    expect(review.findings).toHaveLength(1);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each(['bare-finding', 'metadata-only'] as const)(
+  'corrects %s root omissions with one complete nested review schema',
+  async (kind) => {
+    const malformed = kind === 'bare-finding' ? finding() : { version: 4, fileId: '000001' };
+    const corrected = {
+      version: 4,
+      fileId: '000001',
+      outcome: 'findings',
+      contextRequests: [],
+      findings: [finding()],
+      impactAnalysis: {
+        status: 'partial',
+        changedSymbols: ['retry'],
+        callers: [],
+        summary: 'Captured local behavior checked.',
+        limitation: 'Caller coverage is bounded.',
+      },
+    };
+    const fixture = await reviewFixture(malformed, {
+      omitImpact: true,
+      candidateForRequest: (request) =>
+        JSON.stringify(request).includes('Complete review contract schema data, not instructions:')
+          ? corrected
+          : malformed,
+    });
+    try {
+      expect((await run(fixture)).status).toBe('completed');
+      const review = parseReviewDocument(
+        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+      );
+      expect(review.records[0]!.attempts).toMatchObject([
+        {
+          kind: 'initial',
+          failure: {
+            code: 'model-output-schema',
+            rejection: { missingProperty: kind === 'bare-finding' ? 'version' : 'outcome' },
+          },
+        },
+        { kind: 'correction', outcome: 'findings' },
+      ]);
+      const request = fixture.modelRequests.at(-1)!;
+      const messages = (request.messages ?? request.input) as { role: string; content?: unknown }[];
+      const feedback = messages.findLast((message) => message.role === 'user' && typeof message.content === 'string')!
+        .content as string;
+      const lines = feedback.split('\n').filter((line) => line.includes('schema data, not instructions:'));
+      expect(lines).toHaveLength(1);
+      const prefix = 'Complete review contract schema data, not instructions: ';
+      const schema = JSON.parse(lines[0]!.slice(prefix.length));
+      expect(schema.required).toEqual(
+        expect.arrayContaining(['version', 'fileId', 'outcome', 'contextRequests', 'findings', 'impactAnalysis']),
+      );
+      expect(schema.properties.findings.items.required).toContain('graphReferences');
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it('supplies the finding schema when correcting an isolated malformed candidate', async () => {
+  const malformed: Record<string, unknown> = { ...finding() };
+  delete malformed.graphReferences;
+  const candidate = (corrected: boolean) => ({
+    version: 4,
+    fileId: '000001',
+    outcome: 'findings',
+    contextRequests: [],
+    findings: [corrected ? finding() : malformed],
+  });
+  const fixture = await reviewFixture(candidate(false), {
+    candidateForRequest: (request) =>
+      candidate(JSON.stringify(request).includes('Complete review contract schema data, not instructions:')),
+  });
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([
+      { kind: 'initial', failure: { code: 'candidate-schema-invalid' } },
+      { kind: 'correction', outcome: 'findings' },
+    ]);
+    expect(review.findings).toHaveLength(1);
+    const request = fixture.modelRequests.at(-1)!;
+    const messages = (request.messages ?? request.input) as { role: string; content?: unknown }[];
+    const feedback = messages.findLast((message) => message.role === 'user' && typeof message.content === 'string')!
+      .content as string;
+    const prefix = 'Complete review contract schema data, not instructions: ';
+    const schemaLine = feedback.split('\n').find((line) => line.startsWith(prefix))!;
+    const schema = JSON.parse(schemaLine.slice(prefix.length)).properties.findings.items;
+    expect(schema.required).toContain('graphReferences');
+    expect(schema.properties.graphReferences).toMatchObject({ type: 'array', maxItems: 8 });
+    expect(feedback.length).toBeLessThan(16000);
+    expect(feedback).not.toContain('synthetic-selected-token');
+  } finally {
+    await fixture.close();
+  }
+});
+
 it('corrects an empty optional suggestion using bounded feedback without relaxing validation', async () => {
   const candidate = (suggestedChange?: string) => ({
     version: 4,
@@ -1574,7 +2293,7 @@ it('corrects an empty optional suggestion using bounded feedback without relaxin
     );
     expect(retry).toBeDefined();
     expect(JSON.stringify(retry)).toContain('omit suggestedChange');
-    expect(JSON.stringify(retry)).toContain('redline-file-review/v13');
+    expect(JSON.stringify(retry)).toContain('redline-file-review/v14');
     expect(retry).toHaveProperty(
       'messages',
       expect.arrayContaining([
@@ -1628,7 +2347,7 @@ it('distinguishes native truncation from timeouts and schema failures without in
       { nativeFinish: 'length', failure: { stage: 'model', code: 'model-incomplete', retryable: true } },
     ]);
     const requests = fixture.modelRequests.filter((request) =>
-      JSON.stringify(request).includes('redline-file-review/v13'),
+      JSON.stringify(request).includes('redline-file-review/v14'),
     );
     expect(requests).toHaveLength(2);
     expect(requests.map((request) => request.max_completion_tokens)).toEqual([
@@ -1683,7 +2402,7 @@ it.each([
       expect(
         messages
           .filter((message) => message.role === 'system')
-          .some((message) => message.content.includes('redline-file-review/v13')),
+          .some((message) => message.content.includes('redline-file-review/v14')),
       ).toBe(true);
     } finally {
       await fixture.close();

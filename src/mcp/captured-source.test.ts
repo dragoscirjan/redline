@@ -23,6 +23,11 @@ describe('captured-source module, unit with in-memory filesystem boundary', () =
       endLine: 2,
       text: 'first\r\nsecond needle\n',
       complete: true,
+      citationLines: [
+        { line: 1, evidence: 'first\r' },
+        { line: 2, evidence: 'second needle' },
+      ],
+      citationLinesTruncated: false,
     });
     expect(memoryFs.open).toHaveBeenCalledWith(
       join(unitSource, 'example.ts'),

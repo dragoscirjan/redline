@@ -10,6 +10,112 @@ import { localConfiguration } from './configuration.fixture.ts';
 import { parseConfiguration, loadConfiguration } from './configuration.ts';
 
 describe('trusted local configuration', () => {
+  it('fills omitted sections and binding controls with the documented defaults', () => {
+    const binding = { ...localConfiguration().bindings[0]! };
+    Reflect.deleteProperty(binding, 'controls');
+    const parsed = parseConfiguration({ bindings: [binding], roles: { warmup: binding.id, review: binding.id } });
+    expect(parsed).toMatchObject({
+      version: 1,
+      profile: 'local',
+      outputMode: 'portable-json',
+      run: {
+        timeoutMs: 120000,
+        maxModelCalls: 20,
+        maxToolCalls: 50,
+        maxOutputTokens: 20000,
+        maxRequestBytes: 16777216,
+        maxResponseBytes: 16777216,
+        maxConversationBytes: 2097152,
+      },
+      review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrementMs: 1000 },
+      mcp: [],
+      warmup: { components: {}, indexing: { mode: 'disabled' } },
+      selectedCredentials: {},
+    });
+    expect(parsed.bindings).toHaveLength(1);
+    expect(parsed.bindings[0]!.controls).toEqual({
+      maxOutputTokens: 4096,
+      limits: { timeoutMs: 30000, maxRequestBytes: 1048576, maxResponseBytes: 1048576 },
+    });
+    expect(parsed.bindings[0]!.credential).toEqual(binding.credential);
+  });
+
+  it('merges nested overrides while preserving zero values and selected reasoning', () => {
+    const config = localConfiguration();
+    const input = {
+      bindings: config.bindings.map((binding) => ({
+        ...binding,
+        controls: { limits: { timeoutMs: 3000000 }, reasoning: { effort: 'high' } },
+      })),
+      roles: config.roles,
+      run: { maxToolCalls: 0 },
+      review: { timeoutIncrementMs: 0 },
+      warmup: { indexing: {} },
+    };
+    const before = JSON.stringify(input);
+    const parsed = parseConfiguration(input);
+    expect(parsed.run).toMatchObject({ timeoutMs: 120000, maxToolCalls: 0, maxOutputTokens: 20000 });
+    expect(parsed.review).toEqual({ findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrementMs: 0 });
+    expect(parsed.bindings[0]!.controls).toEqual({
+      maxOutputTokens: 4096,
+      limits: { timeoutMs: 3000000, maxRequestBytes: 1048576, maxResponseBytes: 1048576 },
+      reasoning: { effort: 'high' },
+    });
+    expect(parsed.warmup).toEqual({ components: {}, indexing: { mode: 'disabled' } });
+    expect(JSON.stringify(input)).toBe(before);
+  });
+
+  it.each([
+    { version: null },
+    { profile: false },
+    { run: null },
+    { run: [] },
+    { run: { timeoutMs: 0 } },
+    { run: { timeoutMs: null } },
+    { run: { unknown: 1 } },
+    { review: false },
+    { review: { concurrency: '1' } },
+    { review: { maxAttempts: -1 } },
+    { warmup: null },
+    { warmup: { indexing: [] } },
+    { warmup: { indexing: { unknown: true } } },
+    { mcp: {} },
+    JSON.parse('{"run":{"__proto__":{"timeoutMs":1}}}'),
+    JSON.parse('{"warmup":{"constructor":{"prototype":{"polluted":true}}}}'),
+  ])('does not replace invalid values or unknown settings with defaults: %j', (override) => {
+    const { bindings, roles } = localConfiguration();
+    expect(() => parseConfiguration({ bindings, roles, ...override })).toThrow('Invalid local review configuration');
+  });
+
+  it.each([
+    {},
+    { bindings: localConfiguration().bindings },
+    { roles: localConfiguration().roles },
+    { ...localConfiguration(), bindings: [] },
+    { ...localConfiguration(), bindings: [{}] },
+    { ...localConfiguration(), bindings: [{ ...localConfiguration().bindings[0], credential: null }] },
+    { ...localConfiguration(), bindings: [{ ...localConfiguration().bindings[0], capabilities: null }] },
+    { ...localConfiguration(), bindings: [{ ...localConfiguration().bindings[0], controls: null }] },
+    { ...localConfiguration(), bindings: [{ ...localConfiguration().bindings[0], controls: { limits: null } }] },
+    { ...localConfiguration(), bindings: [{ ...localConfiguration().bindings[0], controls: { unknown: 1 } }] },
+    { ...localConfiguration(), bindings: [{ ...localConfiguration().bindings[0], controls: { maxOutputTokens: 0 } }] },
+  ])('does not supply missing model authority or repair invalid binding controls, case %#', (input) => {
+    expect(() => parseConfiguration(input)).toThrow('Invalid local review configuration');
+  });
+
+  it('does not share mutable defaults between parsed configurations', () => {
+    const { bindings, roles } = localConfiguration();
+    const minimal = { bindings: bindings.map((binding) => ({ ...binding, controls: {} })), roles };
+    const parsed = parseConfiguration(minimal);
+    Reflect.set(parsed.run, 'timeoutMs', 1);
+    Reflect.set(parsed.bindings[0]!.controls.limits, 'timeoutMs', 1);
+    Reflect.set(parsed.warmup.components, 'unknown', {});
+    const next = parseConfiguration(minimal);
+    expect(next.run.timeoutMs).toBe(120000);
+    expect(next.bindings[0]!.controls.limits.timeoutMs).toBe(30000);
+    expect(next.warmup.components).toEqual({});
+  });
+
   it('preserves owner-selected execution limits above the former software ceilings', () => {
     const config = localConfiguration();
     Object.assign(config.bindings[0]!.controls.limits, {
@@ -126,7 +232,7 @@ describe('trusted local configuration', () => {
     expect(() => parseConfiguration(change(localConfiguration()))).toThrow('Invalid local review configuration');
   });
 
-  it('loads only explicit external configuration and selected environment references', async () => {
+  it.each([false, true])('loads external configuration and selected references with minimal=%s', async (minimal) => {
     const root = await mkdtemp(join(tmpdir(), 'redline-config-'));
     try {
       const repository = join(root, 'repository');
@@ -135,7 +241,18 @@ describe('trusted local configuration', () => {
       const nested = join(repository, 'src');
       await mkdir(nested);
       const path = join(root, 'review.json');
-      await writeFile(path, JSON.stringify(localConfiguration()));
+      const configuration = localConfiguration();
+      await writeFile(
+        path,
+        JSON.stringify(
+          minimal
+            ? {
+                bindings: configuration.bindings.map((binding) => ({ ...binding, controls: {} })),
+                roles: configuration.roles,
+              }
+            : configuration,
+        ),
+      );
       const loaded = await Effect.runPromise(
         loadConfiguration({
           path,
@@ -148,6 +265,10 @@ describe('trusted local configuration', () => {
         }),
       );
       expect(loaded.selectedCredentials).toEqual({ SELECTED_MODEL_KEY: 'synthetic-selected-token' });
+      expect(loaded.run.timeoutMs).toBe(minimal ? 120000 : configuration.run.timeoutMs);
+      expect(loaded.bindings[0]!.controls.maxOutputTokens).toBe(
+        minimal ? 4096 : configuration.bindings[0]!.controls.maxOutputTokens,
+      );
       const inside = join(repository, 'review.json');
       await writeFile(inside, JSON.stringify(localConfiguration()));
       await expect(Effect.runPromise(loadConfiguration({ path: inside, repository, environment: {} }))).rejects.toThrow(

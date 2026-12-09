@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import { Effect, type Scope } from 'effect';
 import type { RunBudget } from '../application/budget.ts';
 import type { ReviewConfiguration } from '../application/configuration.ts';
@@ -7,28 +8,139 @@ import type { ToolDispatcher } from '../mcp/tools.ts';
 import type { ModelBindings } from '../model-runtime/bindings.ts';
 import { json } from '../model-runtime/contracts.ts';
 import type { ConversationRunner, ConversationContext } from '../model-runtime/conversation.ts';
+import { compileModelSchema } from '../model-runtime/output.ts';
 import type { ConversationCheckpoint, ConversationTool, ModelDriver } from '../model-runtime/types.ts';
 import type { CapturedRevision } from '../revision-source/types.ts';
-import { attemptDiagnostic, boundary, ReviewAttemptFailure, safeNativeFinish, sourceBoundary } from './attempt.ts';
-import { authorityDigest, loadAuthoritativeContext, type ReviewBundle } from './bundle.ts';
+import {
+  attemptDiagnostic,
+  boundary,
+  documentBoundary,
+  ReviewAttemptFailure,
+  safeNativeFinish,
+  sourceBoundary,
+} from './attempt.ts';
+import { authorityDigest, isRecord, loadAuthoritativeContext, type ReviewBundle } from './bundle.ts';
+import { parseChangedLines } from './changed-lines.ts';
 import { derivePullRequestVerdict, reviewCoverage, reviewLimitations } from './coverage.ts';
 import { DIRECT_REVIEW_GENERATION_SCHEMA } from './generation-schema.ts';
 import type { RelatedSpan } from './head-context.ts';
-import { parseImpactCandidate, validateImpact } from './impact.ts';
+import {
+  reviewCitationCandidates,
+  parseImpactCandidate,
+  validateImpact,
+  type CandidateCitationContext,
+} from './impact.ts';
 import { buildReviewPrompt, FILE_REVIEW_PROMPT_ID, type ReviewPolicy } from './policy.ts';
 import { buildRemediation } from './remediation.ts';
 import type { CandidateValidationResult, FileReviewValidator } from './report.ts';
 import { reviewCorrectionFeedback } from './retry-feedback.ts';
+import { citationCorrections, SourceEvidenceFailure, type CitationCorrection } from './source-evidence.ts';
 import { synthesizeReview } from './synthesis.ts';
-import type { FileReviewInput, FileReviewRecord, ReviewDocument, PublishedFinding, ReviewAttempt } from './types.ts';
+import type {
+  AuthoritativeReviewContext,
+  FileReviewInput,
+  FileReviewRecord,
+  ReviewDocument,
+  PublishedFinding,
+  ReviewAttempt,
+} from './types.ts';
 
 interface ReviewCheckpoint extends ConversationCheckpoint {
   readonly indexQueryObserved: boolean;
 }
+function* capturedTextFiles(bundle: ReviewBundle, currentPath: string): IterableIterator<string> {
+  const paths: string[] = [];
+  for (const key of bundle.sourceHashes.keys()) {
+    const [revision, path]: unknown[] = JSON.parse(key);
+    if (revision === bundle.manifest.head && typeof path === 'string') paths.push(path);
+  }
+  const changed = new Set(bundle.manifest.files.map((file) => file.newPath));
+  const directory = posix.dirname(currentPath).split('/');
+  const extension = posix.extname(currentPath);
+  const ranked = paths.map((path) => {
+    const parts = posix.dirname(path).split('/');
+    let sharedDirectory = 0;
+    while (sharedDirectory < directory.length && parts[sharedDirectory] === directory[sharedDirectory])
+      sharedDirectory++;
+    return {
+      path,
+      priority: path === currentPath ? 2 : changed.has(path) ? 1 : 0,
+      sharedDirectory,
+      sameExtension: Number(posix.extname(path) === extension),
+    };
+  });
+  ranked.sort(
+    (a, b) =>
+      b.priority - a.priority ||
+      b.sharedDirectory - a.sharedDirectory ||
+      b.sameExtension - a.sameExtension ||
+      (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
+  );
+  // Discovery order only. This never attests a dependency relationship or changes the byte bound.
+  for (const { path } of ranked) yield path;
+}
+
+/** Recognize protocol misuse for correction only. Content is never dispatched as a tool call. */
+function hasCapturedToolPlan(value: unknown, tools: readonly ConversationTool[]): boolean {
+  if (!isRecord(value)) return false;
+  if (['version', 'outcome', 'findings', 'impactAnalysis', 'contextRequests'].some((key) => key in value)) return false;
+  const argumentsOnly =
+    Object.keys(value).length === 3 && 'path' in value && 'startLine' in value && 'endLine' in value;
+  return tools.some((tool) => {
+    if (tool.route.kind !== 'capture') return false;
+    const args =
+      value.name === tool.definition.name && isRecord(value.input)
+        ? value.input
+        : argumentsOnly && tool.route.name === 'read_file'
+          ? value
+          : undefined;
+    if (args === undefined) return false;
+    try {
+      return compileModelSchema(tool.definition.parameters)(args);
+    } catch {
+      return false;
+    }
+  });
+}
+
+function capturedCitationData(
+  authority: AuthoritativeReviewContext,
+  context: CandidateCitationContext,
+): readonly CitationCorrection[] {
+  const changed = parseChangedLines(authority.diff, 'Authoritative diff');
+  return citationCorrections(
+    [
+      ...context.citations,
+      ...context.triggers.map(({ trigger: finding, index }) => ({
+        target: `findings[${index}].trigger`,
+        evidence: {
+          role: 'impact-path' as const,
+          revision: finding.side === 'RIGHT' ? authority.head : authority.base,
+          path:
+            (finding.side === 'RIGHT'
+              ? (authority.file.newPath ?? authority.file.oldPath)
+              : (authority.file.oldPath ?? authority.file.newPath)) ?? '',
+          startLine: finding.startLine,
+          endLine: finding.endLine,
+          evidence: finding.evidence,
+        },
+        side: finding.side,
+        changedLines: finding.side === 'RIGHT' ? changed.right : changed.left,
+      })),
+    ],
+    authority,
+  );
+}
+
 function credentialSafeCheckpoint(value: ConversationCheckpoint, redaction: ToolAllowance): boolean {
   const native: unknown = JSON.parse(value.continuation.state);
   if (JSON.stringify(redaction.redact(native)) !== JSON.stringify(native)) return false;
-  const pending: unknown[] = [native, value.messages];
+  if (
+    value.rejectedCandidate !== undefined &&
+    JSON.stringify(redaction.redact(value.rejectedCandidate)) !== JSON.stringify(value.rejectedCandidate)
+  )
+    return false;
+  const pending: unknown[] = [native, value.messages, value.rejectedCandidate];
   while (pending.length > 0) {
     const item = pending.pop();
     if (typeof item === 'string') {
@@ -95,6 +207,7 @@ export class ReviewEngine {
     interrupted?: (attempt: ReviewAttempt) => void,
     checkpoint?: ReviewCheckpoint,
     onCheckpoint?: (checkpoint: ReviewCheckpoint) => void,
+    onCitationCorrections?: (corrections: readonly CitationCorrection[]) => void,
   ) {
     return Effect.suspend(() => {
       const started = performance.now();
@@ -157,6 +270,15 @@ export class ReviewEngine {
               context: authority,
               policy: context.policy,
               related: context.related.get(input.fileId) ?? [],
+              capturedTextFiles: capturedTextFiles(
+                context.bundle,
+                authority.file.newPath ?? authority.file.oldPath ?? '',
+              ),
+              capturedSourceTools: binding.capabilities.tools
+                ? context.reviewTools
+                    .filter((tool) => tool.route.kind === 'capture')
+                    .map((tool) => tool.definition.name)
+                : [],
               warmup: {
                 mode: indexing.mode,
                 provider: indexing.mode === 'selected' ? indexing.provider : null,
@@ -233,9 +355,9 @@ export class ReviewEngine {
             redaction.register(context.configuration.selectedCredentials);
             return parseImpactCandidate(redaction.redact(candidate.candidate));
           },
-          catch: () => boundary('document', 'document-invalid', true),
+          catch: documentBoundary,
         });
-        const { document, impact } = parsed;
+        const { document, impact, additionalCitations, rejectedTriggers } = parsed;
         const resolved = yield* Effect.tryPromise({
           try: (signal) =>
             loadAuthoritativeContext(
@@ -244,12 +366,34 @@ export class ReviewEngine {
               context.configuration.review.findingScope,
               document.findings,
               signal,
-              impact.callers,
+              [...impact.callers, ...additionalCitations.map((citation) => citation.evidence)],
             ),
           catch: (error) => sourceBoundary('evidence', error),
         });
         if (authorityDigest(authority) !== authorityDigest(resolved))
           return yield* Effect.fail(boundary('source', 'source-changed'));
+        onCitationCorrections?.(
+          capturedCitationData(resolved, {
+            citations: [
+              ...impact.callers.map((evidence, index) => ({ target: `impactAnalysis.callers[${index}]`, evidence })),
+              ...additionalCitations,
+              ...document.findings.flatMap((finding, index) =>
+                finding.supportingEvidence.map((evidence, supportingIndex) => ({
+                  target: `findings[${document.candidateIndices[index]}].supportingEvidence[${supportingIndex}]`,
+                  evidence,
+                })),
+              ),
+            ],
+            triggers: [
+              ...document.findings.map((trigger, position) => {
+                const index = document.candidateIndices[position];
+                if (index === undefined) throw new Error('Review candidate index unavailable');
+                return { trigger, index };
+              }),
+              ...rejectedTriggers,
+            ],
+          }),
+        );
         const impactAnalysis = yield* Effect.try({
           try: () =>
             validateImpact(
@@ -259,7 +403,12 @@ export class ReviewEngine {
               indexQueryObserved,
               indexing.mode === 'selected',
             ),
-          catch: () => boundary('impact', 'impact-invalid', true),
+          catch: (error) =>
+            boundary(
+              'impact',
+              error instanceof SourceEvidenceFailure ? `impact-caller-${error.code}` : 'impact-invalid',
+              true,
+            ),
         });
         const result = yield* Effect.try({
           try: () => context.validator.validateCandidates(document, resolved),
@@ -404,6 +553,7 @@ export class ReviewEngine {
             let feedback: string | undefined;
             let checkpoint: ReviewCheckpoint | undefined;
             let finalizeDocument = false;
+            let captureProtocolCorrection = false;
             let corrections = 0;
             const redaction = new ToolAllowance();
             redaction.register(context.configuration.selectedCredentials);
@@ -416,11 +566,16 @@ export class ReviewEngine {
               }
               if (attempt === 1)
                 context.onFileStart?.({ fileId: file.id, path: file.newPath ?? file.oldPath ?? file.id });
+              let citationData: readonly CitationCorrection[] = [];
               const tried:
                 | { readonly ok: true; readonly result: CandidateValidationResult; readonly record: FileReviewRecord }
                 | { readonly ok: false; readonly error: ReviewAttemptFailure } = yield* attemptFile(
                 { capture, fileId: file.id },
-                finalizeDocument ? { ...context, reviewTools: [] } : context,
+                finalizeDocument
+                  ? { ...context, reviewTools: [] }
+                  : captureProtocolCorrection
+                    ? { ...context, reviewTools: context.reviewTools.filter((tool) => tool.route.kind === 'capture') }
+                    : context,
                 attempt,
                 feedback,
                 (interrupted) => {
@@ -438,6 +593,9 @@ export class ReviewEngine {
                   // Never modify signed/native history or replay selected credentials in correction requests.
                   checkpoint = credentialSafeCheckpoint(value, redaction) ? value : undefined;
                 },
+                (value) => {
+                  citationData = value;
+                },
               ).pipe(
                 Effect.map((value) => ({ ok: true as const, ...value })),
                 Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
@@ -449,7 +607,13 @@ export class ReviewEngine {
                 if (record.outcome !== 'omitted' || diagnostic?.retryable !== true || checkpoint === undefined) break;
                 feedback = String(
                   redaction.redact(
-                    reviewCorrectionFeedback(diagnostic, record.rejectedCandidates, record.attempts[0]?.nativeFinish),
+                    reviewCorrectionFeedback(
+                      diagnostic,
+                      record.rejectedCandidates,
+                      record.attempts[0]?.nativeFinish,
+                      citationData,
+                      file.id,
+                    ),
                   ),
                 );
               } else {
@@ -458,25 +622,68 @@ export class ReviewEngine {
                 record = { ...record, reason: failed.error };
                 if (failed.failure?.retryable !== true) break;
                 if (
+                  failed.failure.stage === 'impact' ||
+                  failed.failure.stage === 'document' ||
                   [
                     'model-output-schema',
                     'document-invalid',
-                    'impact-invalid',
                     'candidate-identity-invalid',
                     'conversation-tool',
                   ].includes(failed.failure.code)
                 ) {
                   if (checkpoint === undefined) break;
                 } else checkpoint = undefined;
-                // Complete an already-generated document without another tool/analysis cycle.
-                // Pending tool-result messages instead require the normal tool-argument repair path.
+                if (citationData.length === 0 && checkpoint?.rejectedCandidate !== undefined) {
+                  const rejectedCandidate = checkpoint.rejectedCandidate;
+                  const citations = yield* Effect.try(() => reviewCitationCandidates(rejectedCandidate)).pipe(
+                    Effect.orElseSucceed(() => ({ citations: [], triggers: [] })),
+                  );
+                  if (citations.citations.length > 0 || citations.triggers.length > 0) {
+                    yield* context.budget.check();
+                    citationData = yield* Effect.tryPromise({
+                      try: (signal) =>
+                        loadAuthoritativeContext(
+                          context.bundle,
+                          file.id,
+                          context.configuration.review.findingScope,
+                          [],
+                          signal,
+                          citations.citations.map((citation) => citation.evidence),
+                        ),
+                      catch: () => boundary('evidence', 'citation-context-unavailable'),
+                    }).pipe(
+                      Effect.map((authority) => capturedCitationData(authority, citations)),
+                      Effect.orElseSucceed(() => []),
+                    );
+                  }
+                }
+                captureProtocolCorrection =
+                  failed.failure.code === 'model-output-schema' &&
+                  checkpoint !== undefined &&
+                  context.configuration.bindings.some(
+                    (binding) => binding.id === context.configuration.roles.review && binding.capabilities.tools,
+                  ) &&
+                  hasCapturedToolPlan(checkpoint.rejectedCandidate, context.reviewTools);
+                // Document finalization stays tool-free. Protocol repair can reoffer only existing capture routes.
+                // Neither path executes or converts the rejected content into a call.
                 finalizeDocument =
+                  !captureProtocolCorrection &&
                   checkpoint !== undefined &&
                   checkpoint.messages.length === 0 &&
-                  ['model-output-schema', 'document-invalid', 'candidate-identity-invalid'].includes(
-                    failed.failure.code,
-                  );
-                feedback = String(redaction.redact(reviewCorrectionFeedback(failed.failure, [], failed.nativeFinish)));
+                  (failed.failure.stage === 'document' ||
+                    ['model-output-schema', 'candidate-identity-invalid'].includes(failed.failure.code));
+                feedback = String(
+                  redaction.redact(
+                    [
+                      ...(captureProtocolCorrection
+                        ? [
+                            'Captured-tool protocol correction. Your final JSON is a captured-tool plan or arguments, not a review document. It has not been executed. Use an offered native captured-tool call if inspection is needed, then return the complete file-review envelope. Do not serialize a tool plan in final content or claim that inspection ran. Only the already offered read-only captured tools are available; the same correction and run budgets still apply.',
+                          ]
+                        : []),
+                      reviewCorrectionFeedback(failed.failure, [], failed.nativeFinish, citationData, file.id),
+                    ].join('\n'),
+                  ),
+                );
               }
             }
             return retain(file, { ...record, attempts });

@@ -31,8 +31,6 @@ Create `$HOME/.config/redline/redline.json` with the following content. Replace 
 
 ```json
 {
-  "version": 1,
-  "profile": "local",
   "bindings": [
     {
       "id": "local-review",
@@ -49,41 +47,18 @@ Create `$HOME/.config/redline/redline.json` with the following content. Replace 
         "reasoningEfforts": ["high"],
         "reasoningSummaries": []
       },
-      "controls": {
-        "maxOutputTokens": 4096,
-        "limits": {
-          "timeoutMs": 30000,
-          "maxRequestBytes": 1048576,
-          "maxResponseBytes": 1048576
-        },
-        "reasoning": { "effort": "high" }
-      }
+      "controls": { "reasoning": { "effort": "high" } }
     }
   ],
-  "roles": { "warmup": "local-review", "review": "local-review" },
-  "run": {
-    "timeoutMs": 120000,
-    "maxModelCalls": 20,
-    "maxToolCalls": 50,
-    "maxOutputTokens": 20000,
-    "maxRequestBytes": 16777216,
-    "maxResponseBytes": 16777216,
-    "maxConversationBytes": 2097152
-  },
-  "review": {
-    "findingScope": "defects",
-    "concurrency": 1,
-    "maxAttempts": 2,
-    "timeoutIncrementMs": 1000
-  },
-  "mcp": [],
-  "warmup": { "components": {}, "indexing": { "mode": "disabled" } }
+  "roles": { "warmup": "local-review", "review": "local-review" }
 }
 ```
 
-All groups are required. Unknown settings fail. Without `--config`, local reviews load `~/.config/redline/redline.json`. The home comes from `HOME` on Unix or `USERPROFILE` on Windows. An explicit `--config <absolute-path>` overrides that default, with no fallback if the selected file fails. Redline does not search the current directory, reviewed repository, parent directories or `XDG_CONFIG_HOME`. Both default and explicit configuration must remain outside the canonical reviewed repository.
+Only `bindings` and `roles` are required at the root. Keep each binding's model, endpoint, credential reference and capabilities explicit. Redline merges the loaded configuration over internal defaults, then validates the result. Nested objects merge by field; arrays replace rather than concatenate. Omitted values use defaults, but explicit invalid values, including `null`, and unknown settings fail. Reasoning and temperature have no implicit selection.
 
-A missing selected file exits `2` with a configuration-file hint before any model/MCP work. Redline does not create the file or rename an existing `openrouter.json` or `review.json`. Choose and save the complete private configuration yourself. Legacy flag migration and ambient SDK credential lookup remain disabled. Binding IDs explicitly select the warmup and review roles. Credentials remain isolated per selected binding and MCP connection. Reasoning controls are never forced off.
+Without `--config`, local reviews load `~/.config/redline/redline.json`. The home comes from `HOME` on Unix or `USERPROFILE` on Windows. An explicit `--config <absolute-path>` overrides that default, with no fallback if the selected file fails. Redline does not search the current directory, reviewed repository, parent directories or `XDG_CONFIG_HOME`. Both default and explicit configuration must remain outside the canonical reviewed repository.
+
+A missing selected file exits `2` with a configuration-file hint before any model/MCP work. Redline does not create the file or rename an existing `openrouter.json` or `review.json`. Save your private configuration yourself; you can omit defaultable settings. Legacy flag migration and ambient SDK credential lookup remain disabled. Binding IDs explicitly select the warmup and review roles. Credentials remain isolated per selected binding and MCP connection. Reasoning controls are never forced off.
 
 In Bash, read the selected credential without putting it into command history or command arguments:
 
@@ -104,6 +79,26 @@ This mode sends Chat `response_format: { "type": "json_object" }` and still vali
 A `model-output-schema` failure can therefore contain valid JSON with missing required fields, such as `impactAnalysis` or the review document envelope. The saved attempt's `rejections` list identifies missing properties. One corrective continuation shares the configured per-file attempts; repeated missing fields remain an incomplete review. More output tokens do not enforce field presence, and local validation never inserts missing review content. A completed review may omit `reason` or supply an empty string; an omitted review still requires a nonempty reason, enforced by the authoritative document parser.
 
 ### Size the run budget for the target
+
+Omitted sections and fields use these defaults. Override only the fields you need.
+
+| Setting                                                          | Default                           |
+| ---------------------------------------------------------------- | --------------------------------- |
+| `version`, `profile`, `outputMode`                               | `1`, `"local"`, `"portable-json"` |
+| `run.timeoutMs`                                                  | `120000`                          |
+| `run.maxModelCalls`, `run.maxToolCalls`                          | `20`, `50`                        |
+| `run.maxOutputTokens`                                            | `20000`                           |
+| `run.maxRequestBytes`, `run.maxResponseBytes`                    | `16777216` each                   |
+| `run.maxConversationBytes`                                       | `2097152`                         |
+| `bindings[].controls.maxOutputTokens`                            | `4096`                            |
+| `bindings[].controls.limits.timeoutMs`                           | `30000`                           |
+| `bindings[].controls.limits.maxRequestBytes`, `maxResponseBytes` | `1048576` each                    |
+| `review.findingScope`, `review.concurrency`                      | `"defects"`, `1`                  |
+| `review.maxAttempts`, `review.timeoutIncrementMs`                | `2`, `1000`                       |
+| `mcp`                                                            | `[]`, no external connections     |
+| `warmup.components`, `warmup.indexing`                           | `{}`, `{ "mode": "disabled" }`    |
+
+For example, adding `"run": { "timeoutMs": 600000 }` changes only the run deadline. Adding `"controls": { "limits": { "timeoutMs": 60000 } }` inside a binding changes only that binding's request deadline. Other defaults remain in effect. Explicit controls still undergo capability and budget checks; a binding's output-token limit cannot exceed the run's output-token budget.
 
 You choose the execution budgets. Redline does not impose extra ceilings on configured timeouts, call counts, token or byte budgets, review concurrency, retry attempts or retry timeout increments. Values must be positive safe integers up to `Number.MAX_SAFE_INTEGER`; `run.maxToolCalls` and `review.timeoutIncrementMs` also permit zero. Schema/source validation and publication safeguards are separate and unchanged.
 

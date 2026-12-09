@@ -201,7 +201,8 @@ Require accepted contracts and explicit owner decisions for file shape, flags,
 environment settings, defaults, capability rules, and public precedence.
 Do not use legacy `REDLINE_*`, executor types, or coding-agent configuration
 as design templates.
-Preserve required groups, unknown-setting rejection, selected credentials,
+Allow omitted defaultable groups and fields. Preserve required model settings,
+unknown-setting rejection, selected credentials,
 explicit capability failures, and publication separation.
 
 Keep private configuration outside reviewed repositories and credentials out

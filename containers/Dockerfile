@@ -16,6 +16,7 @@ COPY --from=build /build/node_modules/ ./node_modules/
 COPY --from=build /build/dist/ ./dist/
 COPY bin/ ./bin/
 COPY prompts/v13/ ./prompts/v13/
+COPY prompts/v14/ ./prompts/v14/
 ENV NODE_ENV=production REDLINE_ENV=node
 USER node
 ENTRYPOINT ["node", "bin/redline.mjs"]

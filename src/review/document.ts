@@ -224,7 +224,7 @@ export const REVIEW_DOCUMENT_SCHEMA = object({
       8,
     ),
   }),
-  policy: object({ id: { const: 'redline-file-review/v13' }, digest: text(64) }),
+  policy: object({ id: { enum: ['redline-file-review/v13', 'redline-file-review/v14'] }, digest: text(64) }),
   findingScope: { enum: ['defects', 'defects-and-risks'] },
   records: array(record),
   findings: array(

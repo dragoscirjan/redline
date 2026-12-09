@@ -28,9 +28,9 @@ export function reviewTools(
       list_files:
         'List immutable capture-relative paths. prefix may be empty; limit is a positive safe integer selected by the caller. Capture omissions are reported.',
       read_file:
-        'Read immutable captured source. Use a capture-relative path without dot segments. startLine and endLine are positive inclusive line numbers; endLine must be >= startLine. startLine must not exceed EOF except for an empty file at line 1.',
+        'Read immutable captured source. Optional citationLines supplies exact line numbers and single-line evidence; citationLinesTruncated marks partial formatting data. Original text is unchanged. Use these coordinates rather than counting a multiline excerpt. Use a capture-relative path without dot segments. startLine and endLine are positive inclusive line numbers; endLine must be >= startLine. startLine must not exceed EOF except for an empty file at line 1.',
       search:
-        'Search immutable captured source for a nonempty single-line literal query. limit is a positive safe integer selected by the caller. Source scans stay local. Results may be incomplete.',
+        'Search immutable captured source for a nonempty single-line literal query. Optional citationLines supplies exact captured paths, line numbers and single-line evidence; citationLinesTruncated marks partial formatting data. Original matching text is unchanged. limit is a positive safe integer selected by the caller. Source scans stay local. Results may be incomplete.',
       read_diff: 'Read the authoritative captured patch for a fileId of exactly six decimal digits, not a path.',
     };
     const tools: ConversationTool[] = names.map((name, index) => ({

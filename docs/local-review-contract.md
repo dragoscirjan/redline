@@ -6,21 +6,21 @@ This record defines the owner-approved local-review contract for [#262](https://
 
 The owner-approved update in [#292](https://github.com/dragoscirjan/redline/issues/292) replaces the original explicit-only path selection. Without `--config`, the command reads `~/.config/redline/redline.json`, using `HOME` on Unix or `USERPROFILE` on Windows. An explicit `--config <absolute-path>` wins and never falls back to the default on failure. Reject an absent, empty or non-absolute home when selecting the default. Do not use the executing agent's ambient home instead of the supplied application environment.
 
-Both paths remain subject to canonical repository exclusion, strict schema validation and explicit credential-reference selection. Redline does not search the current directory, repository, parents or `XDG_CONFIG_HOME`, create configuration, map legacy flags, or use ambient SDK credentials. A missing selected file returns exit `2` with a safe fixed-message hint, without model/MCP work or raw filesystem errors. Strict version-1 JSON requires these groups:
+Both paths remain subject to canonical repository exclusion, strict schema validation and explicit credential-reference selection. Redline does not search the current directory, repository, parents or `XDG_CONFIG_HOME`, create configuration, map legacy flags, or use ambient SDK credentials. A missing selected file returns exit `2` with a safe fixed-message hint, without model/MCP work or raw filesystem errors. The owner-approved update in [#297](https://github.com/dragoscirjan/redline/issues/297) merges the loaded JSON over internal defaults before schema validation. Nested objects merge by field, arrays replace, and explicit invalid values and unknown keys still fail. Only `bindings` and `roles` are required at the root. The normalized version-1 configuration contains these groups:
 
-| Group        | Contract                                                                      |
-| ------------ | ----------------------------------------------------------------------------- |
-| `version`    | `1`.                                                                          |
-| `profile`    | `"local"`. Other CLI profiles fail explicitly until their integration exists. |
-| `outputMode` | Optional `"portable-json"` or `"json-object"`; defaults to portable.          |
-| `bindings`   | Existing `ModelBinding` fields plus per-binding conversation controls.        |
-| `roles`      | Explicit `warmup` and `review` binding IDs.                                   |
-| `run`        | Existing `RunLimits` shared by all stages.                                    |
-| `review`     | Finding scope, concurrency, maximum attempts, and retry timeout increment.    |
-| `mcp`        | Explicitly selected servers and tool permissions.                             |
-| `warmup`     | Existing component checks and selected/disabled indexing contract.            |
+| Group        | Contract                                                                                      |
+| ------------ | --------------------------------------------------------------------------------------------- |
+| `version`    | Defaults to `1`.                                                                              |
+| `profile`    | Defaults to `"local"`. Other CLI profiles fail explicitly until their integration exists.     |
+| `outputMode` | Optional `"portable-json"` or `"json-object"`; defaults to portable.                          |
+| `bindings`   | Required explicit `ModelBinding` fields. Omitted conversation controls use defaults.          |
+| `roles`      | Required explicit `warmup` and `review` binding IDs.                                          |
+| `run`        | Defaultable `RunLimits` shared by all stages.                                                 |
+| `review`     | Defaultable finding scope, concurrency, maximum attempts, and retry timeout increment.        |
+| `mcp`        | Defaults to no external connections. Servers and tool permissions require explicit selection. |
+| `warmup`     | Defaults to no component checks and disabled indexing.                                        |
 
-The owner-approved update in [#294](https://github.com/dragoscirjan/redline/issues/294) adds explicit native JSON-object selection. Root `outputMode: "json-object"` requires every selected warmup/review binding to declare `capabilities.jsonObject: true` and use `openai-chat-completions`. Missing, false or invalid declarations and unsupported protocols fail before execution. The selection applies to warmup and file-review calls; omitting it preserves portable output. The new capability is optional and unsupported when absent. Existing configuration groups remain required.
+The owner-approved update in [#294](https://github.com/dragoscirjan/redline/issues/294) adds explicit native JSON-object selection. Root `outputMode: "json-object"` requires every selected warmup/review binding to declare `capabilities.jsonObject: true` and use `openai-chat-completions`. Missing, false or invalid declarations and unsupported protocols fail before execution. The selection applies to warmup and file-review calls; omitting it preserves portable output. The new capability is optional and unsupported when absent. Default values and partial-override examples are listed in the [configuration guide](./index.md#size-the-run-budget-for-the-target).
 
 Native JSON-object mode requests API-level JSON syntax, not native enforcement of the full schema. Retain schema instructions and all local JSON/schema, finding and captured-source checks. Reject fenced output, invalid JSON and schema mismatches without repair or fallback. The supported model module still exposes native strict JSON separately; that is not a new local profile setting.
 

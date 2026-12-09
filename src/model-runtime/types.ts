@@ -152,6 +152,8 @@ export class ConversationFailure extends Error {
 export interface ConversationCheckpoint {
   readonly continuation: ModelContinuation;
   readonly messages: readonly ModelMessage[];
+  /** Ephemeral unvalidated JSON for bounded correction context, never an accepted candidate or artifact. */
+  readonly rejectedCandidate?: JsonValue;
 }
 export interface ConversationRequest {
   readonly version: 1;

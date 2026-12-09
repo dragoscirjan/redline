@@ -62,6 +62,26 @@ export function boundary(
   return new AttemptBoundaryFailure({ stage, code, retryable });
 }
 
+const documentFailures = new Map([
+  ['Partial impact analysis requires a limitation', 'document-impact-partial-limitation'],
+  ['Non-applicable impact cannot claim symbols or callers', 'document-impact-not-applicable'],
+  ['clean outcome is inconsistent with candidate findings', 'document-clean-findings'],
+  ['findings outcome requires at least one candidate finding', 'document-findings-empty'],
+  ['review document.reason is required when the outcome is omitted', 'document-omission-reason'],
+  ['review document.contextRequests must be a bounded array for candidate-bearing files', 'document-context-requests'],
+  ['review document.contextRequest candidate index is out of range', 'document-context-request-index'],
+  ['review document.fileId must be a six-digit manifest identifier', 'document-file-id'],
+]);
+
+/** Classify exact application parser messages, never provider text or rejected values. */
+export function documentBoundary(error: unknown): AttemptBoundaryFailure {
+  return boundary(
+    'document',
+    error instanceof Error ? (documentFailures.get(error.message) ?? 'document-invalid') : 'document-invalid',
+    true,
+  );
+}
+
 export function sourceBoundary(stage: 'source' | 'evidence', error: unknown): AttemptBoundaryFailure {
   if (
     error instanceof McpFailure &&

@@ -55,20 +55,24 @@ const finding = {
   evidence: text(4096, 0),
   supportingEvidence: array(source, 12),
   graphReferences: array(graph, 8),
-  impactPath: object({
-    status: enumeration('complete', 'partial', 'unresolved'),
-    steps: array(
-      object({
-        from: text(),
-        to: text(),
-        relationship: text(),
-        evidence: enumeration('source', 'graph'),
-        referenceIndex: integer(0),
-      }),
-      16,
-    ),
-    limitation: text(500),
-  }),
+  impactPath: {
+    ...object({
+      status: enumeration('complete', 'partial', 'unresolved'),
+      steps: array(
+        object({
+          from: text(),
+          to: text(),
+          relationship: text(),
+          evidence: enumeration('source', 'graph'),
+          referenceIndex: integer(0),
+        }),
+        16,
+      ),
+      limitation: text(500),
+    }),
+    // Partial/unresolved paths still require a nonempty limitation in authoritative validation.
+    required: ['status', 'steps'],
+  },
   behavioralContract: text(),
   failureScenario: text(),
   reachability: text(),
@@ -99,6 +103,12 @@ const reviewProperties = {
     10,
   ),
 };
+export const FINDING_TRIGGER_SCHEMA = object({
+  side: finding.side,
+  startLine: finding.startLine,
+  endLine: finding.endLine,
+  evidence: finding.evidence,
+});
 export const SOURCE_EVIDENCE_SCHEMA = source;
 export const IMPACT_ANALYSIS_SCHEMA = object({
   status: enumeration('checked', 'partial', 'not-applicable'),
@@ -111,6 +121,11 @@ export const DIRECT_REVIEW_GENERATION_SCHEMA: JsonObject = {
   // Candidate schemas are isolated by the report parser, not by whole-response SDK validation.
   ...object({ ...reviewProperties, findings: array({}, 10), impactAnalysis: IMPACT_ANALYSIS_SCHEMA }),
   required: [...Object.keys(reviewProperties).filter((key) => key !== 'reason'), 'impactAnalysis'],
+};
+/** Correction guidance uses one complete contract; SDK acceptance still isolates individual findings. */
+export const REVIEW_CORRECTION_SCHEMA: JsonObject = {
+  ...DIRECT_REVIEW_GENERATION_SCHEMA,
+  properties: { ...reviewProperties, impactAnalysis: IMPACT_ANALYSIS_SCHEMA },
 };
 export const PUBLISHED_FINDING_SCHEMA = {
   ...object({

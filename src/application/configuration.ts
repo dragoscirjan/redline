@@ -100,6 +100,47 @@ export interface ReviewConfiguration {
 export type ExecutionProfile = ReviewConfiguration['profile'];
 export type OfflineReadiness = never;
 const code = 'invalid-request' as const;
+const DEFAULT_CONFIGURATION = {
+  version: 1,
+  profile: 'local',
+  outputMode: 'portable-json',
+  run: {
+    timeoutMs: 120000,
+    maxModelCalls: 20,
+    maxToolCalls: 50,
+    maxOutputTokens: 20000,
+    maxRequestBytes: 16777216,
+    maxResponseBytes: 16777216,
+    maxConversationBytes: 2097152,
+  },
+  review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrementMs: 1000 },
+  mcp: [],
+  warmup: { components: {}, indexing: { mode: 'disabled' } },
+} as const;
+const DEFAULT_BINDING_CONTROLS = {
+  maxOutputTokens: 4096,
+  limits: { timeoutMs: 30000, maxRequestBytes: 1048576, maxResponseBytes: 1048576 },
+} as const;
+
+function mergeDefaults(
+  defaults: Readonly<Record<string, unknown>>,
+  configured: Record<string, unknown>,
+): Record<string, unknown> {
+  const merged = { ...defaults, ...configured };
+  for (const [key, fallback] of Object.entries(defaults)) {
+    const value = merged[key];
+    if (
+      fallback !== null &&
+      typeof fallback === 'object' &&
+      !Array.isArray(fallback) &&
+      value !== null &&
+      typeof value === 'object' &&
+      !Array.isArray(value)
+    )
+      merged[key] = mergeDefaults(object(fallback, code), object(value, code));
+  }
+  return merged;
+}
 export function credentialReference(value: unknown): ModelBinding['credential'] {
   const input = object(value, code);
   if (input.kind === 'none') {
@@ -118,7 +159,7 @@ export function credentialReference(value: unknown): ModelBinding['credential'] 
 export function parseConfiguration(value: unknown): ReviewConfiguration {
   let field = 'configuration';
   try {
-    const input = object(json(value, code), code);
+    const input = mergeDefaults(DEFAULT_CONFIGURATION, object(json(value, code), code));
     keys(input, ['version', 'profile', 'outputMode', 'bindings', 'roles', 'run', 'review', 'mcp', 'warmup'], code, [
       'version',
       'profile',
@@ -130,7 +171,7 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
       'warmup',
     ]);
     field = 'outputMode';
-    const outputMode = input.outputMode === undefined ? 'portable-json' : input.outputMode;
+    const outputMode = input.outputMode;
     if (outputMode !== 'portable-json' && outputMode !== 'json-object') throw new Error('Unsupported output mode');
     if (input.version !== 1) throw new ConfigurationFailure('config-invalid-value', 'version');
     if (input.profile !== 'local') throw new ConfigurationFailure('config-invalid-value', 'profile');
@@ -139,7 +180,7 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
       throw new Error('Invalid local configuration');
     const bindings = input.bindings.map((value, index): ConfiguredBinding => {
       field = `bindings[${index}]`;
-      const entry = object(value, code);
+      const entry = mergeDefaults({ controls: DEFAULT_BINDING_CONTROLS }, object(value, code));
       keys(
         entry,
         ['id', 'driver', 'protocol', 'provider', 'baseURL', 'model', 'credential', 'capabilities', 'controls'],

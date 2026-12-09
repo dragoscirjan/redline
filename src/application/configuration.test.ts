@@ -156,7 +156,7 @@ describe('trusted local configuration', () => {
   });
 
   it('accepts the documented configuration example without credentials or network calls', async () => {
-    const page = await readFile(new URL('../../docs/index.md', import.meta.url), 'utf8');
+    const page = await readFile(new URL('../../docs/get-started/configuration.md', import.meta.url), 'utf8');
     const example = /```json\n([\s\S]*?)\n```/u.exec(page)?.[1];
     expect(example).toBeDefined();
     expect(parseConfiguration(JSON.parse(example ?? ''))).toMatchObject({

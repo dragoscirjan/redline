@@ -28,6 +28,24 @@ import { compileSchema, jsonBytes } from './schema.ts';
 import { boundedFetch, OwnedStdioTransport } from './transports.ts';
 
 export type { McpServerConfiguration, McpSession, McpToolCall, McpToolCatalog, McpToolResult } from './contracts.ts';
+/** Re-arm native timers against one monotonic deadline without truncating large finite limits. */
+function scheduleDeadline(timeout: number, callback: () => void, unref = false): () => void {
+  if (!Number.isFinite(timeout)) return () => undefined;
+  const deadline = performance.now() + timeout;
+  let timer: ReturnType<typeof setTimeout>;
+  const arm = (): void => {
+    timer = setTimeout(
+      () => {
+        if (performance.now() >= deadline) callback();
+        else arm();
+      },
+      Math.min(2_147_483_647, Math.max(1, Math.ceil(deadline - performance.now()))),
+    );
+    if (unref) timer.unref();
+  };
+  arm();
+  return () => clearTimeout(timer);
+}
 interface DiscoveredTool {
   readonly definition: McpToolDefinition;
   readonly input: SchemaValidator;
@@ -49,7 +67,7 @@ interface SessionState {
   closing?: Promise<void>;
   failure?: McpFailure;
   active: number;
-  readonly timer: ReturnType<typeof setTimeout> | undefined;
+  readonly cancelLifetime: () => void;
 }
 export interface McpRuntimeOptions {
   readonly profile: ExecutionProfile;
@@ -234,13 +252,11 @@ export class McpClient {
     return Effect.tryPromise({
       try: async (signal) => {
         const release = this.allowance.begin();
+        let cancelDeadline: (() => void) | undefined;
         try {
-          const remaining = this.remaining(this.allowance.limits.callMs);
-          const combined = AbortSignal.any([
-            signal,
-            this.lifetime.signal,
-            ...(Number.isFinite(remaining) ? [AbortSignal.timeout(remaining)] : []),
-          ]);
+          const deadline = new AbortController();
+          cancelDeadline = scheduleDeadline(this.remaining(this.allowance.limits.callMs), () => deadline.abort());
+          const combined = AbortSignal.any([signal, this.lifetime.signal, deadline.signal]);
           combined.throwIfAborted();
           const raw = await callCapturedTool(capture, call, this.allowance, combined);
           combined.throwIfAborted();
@@ -249,6 +265,7 @@ export class McpClient {
           jsonBytes(content, this.allowance.limits.messageBytes);
           return { status: 'success', content, redacted: JSON.stringify(content) !== JSON.stringify(raw) };
         } finally {
+          cancelDeadline?.();
           release();
         }
       },
@@ -344,13 +361,14 @@ export class McpClient {
             },
           });
     const sdk = new Client({ name: 'redline', version: '1.2.2' }, { capabilities: {} });
-    const timer = Number.isFinite(this.allowance.limits.lifetimeMs)
-      ? setTimeout(() => {
-          this.events.push({ connectionId: config.id, stage: 'connect', status: 'failed', required: config.required });
-          this.lifetime.abort();
-        }, this.remaining(this.allowance.limits.lifetimeMs))
-      : undefined;
-    timer?.unref();
+    const cancelLifetime = scheduleDeadline(
+      this.remaining(this.allowance.limits.lifetimeMs),
+      () => {
+        this.events.push({ connectionId: config.id, stage: 'connect', status: 'failed', required: config.required });
+        this.lifetime.abort();
+      },
+      true,
+    );
     const state: SessionState = {
       configuration: config,
       sdk,
@@ -360,7 +378,7 @@ export class McpClient {
       discovered: false,
       closed: false,
       active: 0,
-      timer,
+      cancelLifetime,
     };
     const session = Object.freeze({ connectionId: config.id });
     this.sessions.set(session, state);
@@ -435,10 +453,9 @@ export class McpClient {
       combined.abort();
       state.abort.abort();
     };
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelDeadline: (() => void) | undefined;
     try {
-      const remaining = this.remaining(timeout);
-      if (Number.isFinite(remaining)) timer = setTimeout(abort, remaining);
+      cancelDeadline = scheduleDeadline(this.remaining(timeout), abort);
       for (const source of sources) {
         source.addEventListener('abort', abort, { once: true });
         if (source.aborted) abort();
@@ -459,7 +476,7 @@ export class McpClient {
       state.abort.abort();
       throw state.failure ?? failure(error);
     } finally {
-      clearTimeout(timer);
+      cancelDeadline?.();
       for (const source of sources) source.removeEventListener('abort', abort);
       state.active--;
       release();
@@ -481,7 +498,7 @@ export class McpClient {
     if (state === undefined) return Promise.resolve();
     if (state.closing !== undefined) return state.closing;
     state.closed = true;
-    clearTimeout(state.timer);
+    state.cancelLifetime();
     state.closing = (async () => {
       try {
         const transport = state.transport;

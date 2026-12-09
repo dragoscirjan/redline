@@ -60,6 +60,23 @@ it('omits diagnostic metadata that happens to contain the selected credential', 
   expect(`${error}${error.stack}${JSON.stringify(error)}`).not.toContain('native-type');
 });
 
+it('fails closed on credential text that requires quadratic escape decoding', async () => {
+  const content = String.fromCharCode(92) + 'u005c'.repeat(2000);
+  const server = await wire('chat', (_request, response) => response.end(JSON.stringify(chatReply(content))));
+  const error = await Effect.runPromise(
+    new OpenAiDriver()
+      .generate(
+        { ...fixtureBinding(server.baseURL), credential: { kind: 'api-key', value: 'unrelated-fixture-secret' } },
+        fixtureRequest(),
+      )
+      .pipe(
+        Effect.map(() => null),
+        Effect.catch((failure) => Effect.succeed(failure)),
+      ),
+  );
+  expect(error).toMatchObject({ code: 'credential-exposure' });
+  expect(error instanceof ModelFailure ? error.recovery() : null).toBeUndefined();
+});
 it('identifies an outbound credential guard without sending the request', async () => {
   const server = await wire('chat', (_request, response) => response.end(JSON.stringify(chatReply())));
   const secret = 'fixture-outbound-secret';

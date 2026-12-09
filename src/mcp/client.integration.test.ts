@@ -885,6 +885,19 @@ describe('real stdio MCP children', () => {
       ),
     ).rejects.toThrow('MCP');
   });
+  it('accepts captured-source calls with finite durations beyond AbortSignal timer ranges', async () => {
+    const root = await directory();
+    await writeFile(join(root, 'example.ts'), 'captured source\n');
+    const client = new McpClient({ profile: 'local', limits: { callMs: 4_294_967_400 } });
+    const result = await Effect.runPromise(
+      client.callCapturedTool(
+        { sourceDirectory: root, reviewDirectory: root, dispose: async () => undefined },
+        { name: 'read_file', arguments: { path: 'example.ts', startLine: 1, endLine: 1 } },
+      ),
+    );
+    expect(result).toMatchObject({ status: 'success', content: { text: 'captured source\n' } });
+    expect(client.usage().active).toBe(0);
+  });
   it('rejects concurrent work immediately across MCP and captured-source operations', async () => {
     const client = new McpClient({ profile: 'local', limits: { concurrency: 1 } });
     await connected(client, stdio(), async (session) => {

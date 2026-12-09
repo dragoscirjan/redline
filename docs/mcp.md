@@ -107,7 +107,7 @@ The [run-wide review/model budgets](./conversations.md#budget-semantics) remain 
 
 Without independent MCP resource caps, a noisy or slow server can consume more host resources until the review stops or is cancelled. Only configure trusted servers with approved host permissions. Resource accounting is not a sandbox.
 
-For existing module callers, `new McpClient({ profile, limits })` still accepts optional positive safe-integer limits. These are caller-selected opt-ins with no fixed upper ceiling; unknown keys fail. The CLI supplies none. Explicit finite lifetimes begin at client construction and never reset between connections. The module's `usage().bytes` counts external MCP stdout, discarded stderr and HTTP traffic, not local captured-source scans. These wire counters are distinct from the application's serialized envelope accounting. No retry scheduler is added.
+For existing module callers, `new McpClient({ profile, limits })` still accepts optional positive safe-integer limits. These are caller-selected opt-ins with no fixed upper ceiling; unknown keys fail. The CLI supplies none. Explicit finite lifetimes begin at client construction and never reset between connections. Application-owned connection, call, captured-source and lifetime timers re-arm against the same monotonic deadline when a finite duration exceeds the platform timer range. Completed or cancelled work clears the timer. MCP SDK request timers remain separately clamped to the platform maximum. The module's `usage().bytes` counts external MCP stdout, discarded stderr and HTTP traffic, not local captured-source scans. These wire counters are distinct from the application's serialized envelope accounting. No retry scheduler is added.
 
 ## Verify the module
 

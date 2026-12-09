@@ -21,6 +21,7 @@
     "dist/**/*.js",
     "src/**/*.ts",
     "prompts/v13/*.md",
+    "prompts/v14/*.md",
     "!src/**/*.test.ts",
     "!src/**/*.fixture.*",
     "!dist/**/*.test.js",
@@ -64,13 +65,13 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "ajv": "8.20.0",
     "chalk": "6.0.1",
     "commander": "^15.0.0",
     "effect": "4.1.5",
     "execa": "^10.2.1",
     "openai": "7.65.0",
     "ora": "10.0.0",
-    "string-width": "8.3.0"
+    "string-width": "8.3.0",
+    "zod": "4.6.7"
   }
 }

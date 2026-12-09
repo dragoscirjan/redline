@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Effect } from 'effect';
 import { expect, it, vi } from 'vitest';
@@ -17,9 +18,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
 });
 
-it('never commits query success or metadata when its captured-source witness times out', async () => {
+it('never persists query success when the run deadline interrupts its captured-source witness', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const fixture = await warmupFixture({
+    budgetTimeoutMs: 2000,
     calls: ['index_probe', 'index_prepare', 'index_query'],
     results: {
       index: { persistence: 'shared', databasePath: '/trusted/prepared' },
@@ -53,17 +55,9 @@ it('never commits query success or metadata when its captured-source witness tim
         throw new Error('Warmup completed before witness entry');
       }),
     ]);
-    await vi.advanceTimersByTimeAsync(fixture.request.controls.limits.toolTimeoutMs);
-    expect(await run).toMatchObject({
-      gate: 'blocked',
-      model: { status: 'failed' },
-      indexing: {
-        ready: false,
-        persistence: 'shared',
-        databasePath: '/trusted/prepared',
-        query: { status: 'failed' },
-      },
-    });
+    await vi.advanceTimersByTimeAsync(2000);
+    await expect(run).rejects.toThrow('Budget deadline');
+    await expect(readFile(join(fixture.reviewDirectory, 'warmup.json'))).rejects.toThrow('ENOENT');
   } finally {
     controller.abort();
     releaseRead();

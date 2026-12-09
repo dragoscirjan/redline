@@ -105,6 +105,17 @@ describe('finite JSON Schema compiler, unit', () => {
     expect(validate({ value: 0 })).toBe(false);
     expect(validate({ value: 2 })).toBe(false);
   });
+  it('validates own __proto__ additional properties against their schema', () => {
+    const validate = compileSchema({ type: 'object', additionalProperties: { type: 'number' } }, 4096);
+    expect(validate(JSON.parse('{"__proto__":"bad"}'))).toBe(false);
+    expect(validate(JSON.parse('{"__proto__":1}'))).toBe(true);
+  });
+  it('treats an optional constructor as absent unless supplied as own data', () => {
+    const validate = compileSchema({ type: 'object', properties: { constructor: { type: 'string' } } }, 4096);
+    expect(validate({})).toBe(true);
+    expect(validate({ constructor: 'value' })).toBe(true);
+    expect(validate({ constructor: 1 })).toBe(false);
+  });
   it('does not accept inherited properties as required source data', () => {
     const validate = compileSchema(
       { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] },
@@ -129,6 +140,71 @@ describe('finite JSON Schema compiler, unit', () => {
     { type: 'object', $schema: 'http://json-schema.org/draft-07/schema#' },
   ])('rejects invalid schemas or unsupported dialects: %j', (value) => {
     expect(() => compileSchema(value, 4096)).toThrow('MCP');
+  });
+  it('preserves JSON Schema equality, sibling constraints, Unicode lengths, and required unconstrained properties', () => {
+    const constant = compileSchema(
+      { type: 'object', const: { value: 1 }, properties: { value: { type: 'number', minimum: 2 } } },
+      4096,
+    );
+    expect(constant({ value: 1 })).toBe(false);
+    const enumeration = compileSchema({ enum: [{ ok: true }, [1, 2]] }, 4096);
+    expect(enumeration(Object.assign(Object.create(null), { ok: true }))).toBe(true);
+    expect(enumeration([1, 2])).toBe(true);
+    expect(enumeration({ ok: false })).toBe(false);
+    const unicode = compileSchema({ type: 'string', minLength: 1, maxLength: 1 }, 4096);
+    expect(unicode('😀')).toBe(true);
+    expect(unicode('😀x')).toBe(false);
+    const required = compileSchema({ type: 'object', properties: { value: {} }, required: ['value'] }, 4096);
+    expect(required({ value: null })).toBe(true);
+    expect(required({})).toBe(false);
+  });
+  it('reports missing lone-surrogate property names without throwing', () => {
+    const validate = compileSchema(
+      { type: 'object', properties: { '\ud800': { type: 'string' } }, required: ['\ud800'] },
+      4096,
+    );
+    expect(validate({})).toBe(false);
+    expect(validate.errors).toMatchObject([{ keyword: 'required', missingProperty: '\ud800' }]);
+  });
+  it.each([{ const: {} }, { enum: [{}] }])('compares original own data for %j', (constraint) => {
+    const validate = compileSchema({ type: 'object', ...constraint }, 4096);
+    expect(validate(JSON.parse('{"__proto__":1}'))).toBe(false);
+    expect(validate({})).toBe(true);
+  });
+  it('compares JSON zero values and object key order structurally', () => {
+    const validate = compileSchema({ const: { a: 0, b: [0] } }, 4096);
+    expect(validate({ b: [-0], a: -0 })).toBe(true);
+    expect(() => compileSchema({ enum: [0, -0] }, 4096)).toThrow('invalid-schema');
+  });
+  it('rejects duplicate enum members as invalid schemas', () => {
+    expect(() => compileSchema({ enum: [{ ok: true }, { ok: true }] }, 4096)).toThrow('invalid-schema');
+  });
+  it.each([undefined, true, { type: 'number' }])(
+    'accepts required undeclared fields with additionalProperties %j',
+    (additionalProperties) => {
+      const validate = compileSchema(
+        {
+          type: 'object',
+          required: ['value'],
+          ...(additionalProperties === undefined ? {} : { additionalProperties }),
+        },
+        4096,
+      );
+      expect(validate({ value: 1 })).toBe(true);
+      expect(validate({})).toBe(false);
+      expect(validate({ value: 'bad' })).toBe(typeof additionalProperties !== 'object');
+    },
+  );
+  it('preserves reserved-name and required-undeclared-property rejection', () => {
+    const schema = JSON.parse(
+      '{"type":"object","properties":{"__proto__":{"type":"string"},"constructor":{"type":"string"}},"required":["__proto__","constructor"],"additionalProperties":false}',
+    );
+    const validate = compileSchema(schema, 4096);
+    expect(validate(JSON.parse('{"__proto__":"value","constructor":"value"}'))).toBe(false);
+    expect(validate({ constructor: 'value' })).toBe(false);
+    expect(() => compileSchema({ type: 'object', required: ['value'], additionalProperties: false }, 4096)).toThrow(
+      'invalid-schema',
+    );
   });
   it('bounds schema bytes and the number of schema nodes', () => {
     expect(() => compileSchema({ type: 'object', description: 'x'.repeat(1000) }, 100)).toThrow('byte-limit');

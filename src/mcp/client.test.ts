@@ -58,6 +58,55 @@ async function session(
 }
 
 describe('McpClient, unit at the external SDK boundary', () => {
+  it('shares in-flight discovery instead of rediscovering the same connection concurrently', async () => {
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    sdkBoundary.request.mockImplementation(async () => {
+      await ready;
+      return { tools: [definition()] };
+    });
+    const client = new McpClient({ profile: 'local' });
+    await session(client, async (value) => {
+      const catalogs = Promise.all([
+        Effect.runPromise(client.listTools(value)),
+        Effect.runPromise(client.listTools(value)),
+      ]);
+      release();
+      expect(await catalogs).toHaveLength(2);
+      expect(sdkBoundary.request).toHaveBeenCalledOnce();
+      expect(await Effect.runPromise(client.listTools(value))).toHaveLength(1);
+    });
+  });
+  it('shares one connection across overlapping calls without a default concurrency cap', async () => {
+    sdkBoundary.request.mockResolvedValueOnce({ tools: [definition()] });
+    const client = new McpClient({ profile: 'local' });
+    await session(client, async (value) => {
+      await Effect.runPromise(client.listTools(value));
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let started = 0;
+      sdkBoundary.request.mockImplementation(async () => {
+        started++;
+        await pending;
+        return { content: [], structuredContent: { value: 'shared' } };
+      });
+      const results = Promise.allSettled(
+        Array.from({ length: 6 }, () => Effect.runPromise(client.callTool(value, { name: 'echo', arguments: {} }))),
+      );
+      try {
+        await expect.poll(() => started, { timeout: 500 }).toBe(6);
+      } finally {
+        release();
+        await results;
+      }
+      expect((await results).every((result) => result.status === 'fulfilled')).toBe(true);
+      expect(sdkBoundary.instances.size).toBe(1);
+    });
+  });
   it('offers a warning before any SDK connection and rejects unknown configuration', async () => {
     const client = new McpClient({ profile: 'local' });
     expect(client.securityWarnings()[0]).toContain('not sandboxed');
@@ -301,6 +350,84 @@ describe('McpClient, unit at the external SDK boundary', () => {
     sdkBoundary.close.mockRejectedValueOnce(new Error('synthetic-secret'));
     await expect(session(client, async () => undefined)).rejects.toThrow('MCP cleanup-failed');
     expect(client.readiness().requiredCapabilityFailure).toBe(true);
+  });
+  it.each(['connectMs', 'callMs'] as const)(
+    'honors a finite %s beyond multiple platform timer intervals',
+    async (setting) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+      const duration = 4_294_967_400;
+      let entered!: () => void;
+      let release!: () => void;
+      let observed: { signal: AbortSignal; timeout: number } | undefined;
+      const started = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const stall = async (...args: unknown[]) => {
+        const options = args.at(-1) as { signal: AbortSignal; timeout: number };
+        observed = options;
+        await new Promise<void>((resolve, reject) => {
+          release = resolve;
+          options.signal.addEventListener('abort', () => reject(new Error('synthetic cancellation')), { once: true });
+          entered();
+        });
+      };
+      if (setting === 'connectMs') sdkBoundary.connect.mockImplementationOnce(stall);
+      else sdkBoundary.request.mockImplementationOnce(stall);
+      const client = new McpClient({ profile: 'local', limits: { [setting]: duration } });
+      const pending = session(client, async (value) => {
+        if (setting === 'callMs') await Effect.runPromise(client.listTools(value));
+      });
+      void pending.catch(() => undefined);
+      try {
+        await started;
+        expect(observed?.timeout).toBe(2_147_483_647);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(observed?.signal.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(duration - 2);
+        expect(observed?.signal.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        await expect(pending).rejects.toThrow('MCP operation-failed');
+        expect(observed?.signal.aborted).toBe(true);
+      } finally {
+        release();
+        await pending.catch(() => undefined);
+      }
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+  it('honors a large finite idle lifetime and cancels all timer segments at scope exit', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const duration = 4_294_967_400;
+    const client = new McpClient({ profile: 'local', limits: { lifetimeMs: duration } });
+    await session(client, async () => {
+      await vi.advanceTimersByTimeAsync(1);
+      expect(client.readiness().requiredCapabilityFailure).toBe(false);
+      await vi.advanceTimersByTimeAsync(duration - 2002);
+      expect(client.readiness().requiredCapabilityFailure).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(client.readiness().requiredCapabilityFailure).toBe(true);
+    });
+    expect(sdkBoundary.close).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('does not expire idle shared sessions or calls at the former default timeouts', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    sdkBoundary.request.mockResolvedValueOnce({ tools: [definition()] });
+    const client = new McpClient({ profile: 'local' });
+    await session(client, async (value) => {
+      await Effect.runPromise(client.listTools(value));
+      await vi.advanceTimersByTimeAsync(130_000);
+      expect(client.readiness().requiredCapabilityFailure).toBe(false);
+      sdkBoundary.request.mockImplementationOnce(async (...args) => {
+        expect(args[2]).toMatchObject({ timeout: 2_147_483_647 });
+        await new Promise<void>((resolve) => setTimeout(resolve, 61_000));
+        return { content: [], structuredContent: { value: 'later' } };
+      });
+      const pending = Effect.runPromise(client.callTool(value, { name: 'echo', arguments: {} }));
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(await pending).toMatchObject({ status: 'success' });
+    });
+    expect(sdkBoundary.close).toHaveBeenCalledOnce();
   });
   it('detaches completed request deadlines instead of cancelling successful SDK requests later', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

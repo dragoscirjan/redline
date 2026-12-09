@@ -1,5 +1,6 @@
 /** Established neutral finding/synthesis contracts, without archived executors or runtime validators. */
 import type { CodeContextGraphReference } from '../code-context/provider.ts';
+import type { ConversationToolDiagnostic, ModelRejection, ModelResponse } from '../model-runtime/types.ts';
 import type { CapturedRevision } from '../revision-source/types.ts';
 import type { FileImpactAnalysis } from './impact.ts';
 
@@ -136,8 +137,40 @@ export interface ReviewSynthesis {
   readonly budgets: { readonly fileReviews: number; readonly inlineComments: number };
 }
 
+export interface ReviewAttemptDiagnostic {
+  readonly stage:
+    | 'budget'
+    | 'binding'
+    | 'source'
+    | 'prompt'
+    | 'model'
+    | 'conversation'
+    | 'document'
+    | 'evidence'
+    | 'impact'
+    | 'validation'
+    | 'remediation'
+    | 'unknown';
+  readonly code: string;
+  readonly retryable: boolean;
+  readonly httpStatus?: number;
+  readonly rejection?: ModelRejection;
+  readonly rejections?: readonly ModelRejection[];
+  readonly tool?: ConversationToolDiagnostic;
+}
+export interface ReviewAttempt {
+  readonly number: number;
+  readonly kind?: 'initial' | 'correction' | 'retry';
+  readonly timeoutMs: number | null;
+  readonly elapsedMs: number | null;
+  readonly outcome: string;
+  readonly usage: ModelResponse['usage'] | null;
+  readonly nativeFinish: string | null;
+  readonly error?: string | undefined;
+  readonly failure?: ReviewAttemptDiagnostic | undefined;
+}
 export interface FileReviewRecord {
-  readonly version: 5;
+  readonly version: 6;
   readonly fileId: string;
   readonly path: string;
   readonly bindingId: string;
@@ -147,12 +180,7 @@ export interface FileReviewRecord {
   readonly reason?: string | undefined;
   readonly findings: readonly PublishedFinding[];
   readonly rejectedCandidates: readonly RejectedCandidate[];
-  readonly attempts: readonly {
-    readonly number: number;
-    readonly timeoutMs: number;
-    readonly outcome: string;
-    readonly error?: string | undefined;
-  }[];
+  readonly attempts: readonly ReviewAttempt[];
   readonly context: { readonly status: 'partial'; readonly provider: 'static-head'; readonly relatedSpans: number };
 }
 export interface ReviewExcludedFile {
@@ -248,7 +276,7 @@ export interface PullRequestVerdict {
 }
 
 export interface ReviewDocument {
-  readonly version: 3;
+  readonly version: 4;
   readonly kind: 'local-review';
   readonly status: 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'deadline-exhausted';
   readonly identity: { readonly repository: string; readonly base: string; readonly head: string };

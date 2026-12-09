@@ -5,11 +5,15 @@ import {
   type ModelFailureCode,
   type ModelMessage,
   type ModelRequest,
+  type ModelRejection,
   type ModelTool,
   type OutputPolicy,
   type ResolvedModelBinding,
 } from './types.ts';
 
+function contractFailure(code: ModelFailureCode, subcode: ModelRejection['subcode']): ModelFailure {
+  return new ModelFailure(code, undefined, code === 'invalid-response' ? { rejection: { subcode } } : undefined);
+}
 export function object(value: unknown, code: ModelFailureCode): Record<string, unknown> {
   if (
     value === null ||
@@ -17,12 +21,12 @@ export function object(value: unknown, code: ModelFailureCode): Record<string, u
     Array.isArray(value) ||
     ![Object.prototype, null].includes(Object.getPrototypeOf(value))
   )
-    throw new ModelFailure(code);
+    throw contractFailure(code, 'native-type');
   if (
     Reflect.ownKeys(value).some((key) => typeof key !== 'string') ||
     Object.values(Object.getOwnPropertyDescriptors(value)).some((descriptor) => !('value' in descriptor))
   )
-    throw new ModelFailure(code);
+    throw contractFailure(code, 'native-shape');
   return value as Record<string, unknown>; // The plain-object/data-property checks establish a string-keyed record.
 }
 export function keys(
@@ -31,13 +35,14 @@ export function keys(
   code: ModelFailureCode,
   required = allowed,
 ): void {
-  if (Object.keys(value).some((key) => !allowed.includes(key)) || required.some((key) => !Object.hasOwn(value, key)))
-    throw new ModelFailure(code);
+  if (Object.keys(value).some((key) => !allowed.includes(key))) throw contractFailure(code, 'native-unexpected-field');
+  if (required.some((key) => !Object.hasOwn(value, key))) throw contractFailure(code, 'native-missing-field');
 }
 export function text(value: unknown, code: ModelFailureCode, max = 1024): string {
+  if (typeof value !== 'string') throw contractFailure(code, 'native-type');
+  if (value.length > max) throw contractFailure(code, 'native-limit');
   // eslint-disable-next-line no-control-regex -- Reject C0/DEL in single-line metadata and selected credentials.
-  if (typeof value !== 'string' || value.length > max || /[\u0000-\u001f\u007f]/u.test(value))
-    throw new ModelFailure(code);
+  if (/[\u0000-\u001f\u007f]/u.test(value)) throw contractFailure(code, 'native-value');
   return value;
 }
 function choice<T extends string>(value: unknown, allowed: readonly T[], code: ModelFailureCode): T {
@@ -164,30 +169,22 @@ export function parseModelBinding(value: unknown): ResolvedModelBinding {
 
 export function json(value: unknown, code: ModelFailureCode): JsonValue {
   let nodes = 0;
-  let bytes = 0;
   const visit = (input: unknown, depth: number): JsonValue => {
-    if (++nodes > 20_000 || depth > 32 || bytes > 4_194_304) throw new ModelFailure(code);
+    if (++nodes > 20_000 || depth > 32) throw new ModelFailure(code);
     if (input === null || typeof input === 'boolean') return input;
     if (typeof input === 'number' && Number.isFinite(input)) return input;
-    if (typeof input === 'string') {
-      bytes += Buffer.byteLength(input);
-      if (bytes > 4_194_304) throw new ModelFailure(code);
-      return input;
-    }
+    if (typeof input === 'string') return input;
     if (Array.isArray(input)) {
       return dataArray(input, code, 4096).map((item) => visit(item, depth + 1));
     }
     const record = object(input, code);
     const result: Record<string, JsonValue> = Object.create(null);
     for (const [key, item] of Object.entries(record)) {
-      bytes += Buffer.byteLength(key);
       result[key] = visit(item, depth + 1);
     }
     return result;
   };
-  const result = visit(value, 0);
-  if (Buffer.byteLength(JSON.stringify(result)) > 4_194_304) throw new ModelFailure(code);
-  return result;
+  return visit(value, 0);
 }
 export function jsonObject(value: unknown, code: ModelFailureCode): JsonObject {
   const clean = json(value, code);
@@ -195,18 +192,17 @@ export function jsonObject(value: unknown, code: ModelFailureCode): JsonObject {
   return clean as JsonObject; // json() validates every value; object() excludes null and arrays.
 }
 export function integer(value: unknown, code: ModelFailureCode, maximum: number, minimum = 1): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum || value > maximum)
-    throw new ModelFailure(code);
+  if (typeof value !== 'number') throw contractFailure(code, 'native-type');
+  if (!Number.isSafeInteger(value) || value < minimum || value > maximum) throw contractFailure(code, 'native-value');
   return value;
 }
 function content(value: unknown): string {
-  if (typeof value !== 'string' || value.includes('\0') || Buffer.byteLength(value) > 1_048_576)
-    throw new ModelFailure('invalid-request');
+  if (typeof value !== 'string' || value.includes('\0')) throw new ModelFailure('invalid-request');
   return value;
 }
 export function toolName(value: unknown, code: ModelFailureCode): string {
   const result = text(value, code, 64);
-  if (!/^[a-zA-Z0-9_-]+$/u.test(result)) throw new ModelFailure(code);
+  if (!/^[a-zA-Z0-9_-]+$/u.test(result)) throw contractFailure(code, 'native-value');
   return result;
 }
 export function parseModelRequest(value: unknown): ModelRequest {
@@ -222,8 +218,7 @@ export function parseModelRequest(value: unknown): ModelRequest {
     !Array.isArray(input.messages) ||
     input.messages.length < 1 ||
     input.messages.length > 256 ||
-    !Array.isArray(input.tools) ||
-    input.tools.length > 64
+    !Array.isArray(input.tools)
   )
     throw new ModelFailure(code);
   const messages: ModelMessage[] = input.messages.map((value) => {
@@ -280,11 +275,11 @@ export function parseModelRequest(value: unknown): ModelRequest {
     messages,
     tools,
     output: policy,
-    maxOutputTokens: integer(input.maxOutputTokens, code, 131_072),
+    maxOutputTokens: integer(input.maxOutputTokens, code, Number.MAX_SAFE_INTEGER),
     limits: {
-      timeoutMs: integer(limits.timeoutMs, code, 120_000),
-      maxRequestBytes: integer(limits.maxRequestBytes, code, 4_194_304),
-      maxResponseBytes: integer(limits.maxResponseBytes, code, 4_194_304),
+      timeoutMs: integer(limits.timeoutMs, code, Number.MAX_SAFE_INTEGER),
+      maxRequestBytes: integer(limits.maxRequestBytes, code, Number.MAX_SAFE_INTEGER),
+      maxResponseBytes: integer(limits.maxResponseBytes, code, Number.MAX_SAFE_INTEGER),
     },
     ...(reasoning === undefined
       ? {}

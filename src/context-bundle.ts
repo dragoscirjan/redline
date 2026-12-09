@@ -310,7 +310,7 @@ export interface BundleGit {
 }
 
 /** Build authoritative artifacts through the revision adapter's bounded Git commands. */
-export async function buildBundle(args: BundleArguments, git: BundleGit): Promise<void> {
+export async function buildBundle(args: BundleArguments, git: BundleGit): Promise<readonly ManifestFile[]> {
   const base = UTF8.decode(await git.run(['rev-parse', '--verify', `${args.base}^{commit}`])).trim();
   const head = UTF8.decode(await git.run(['rev-parse', '--verify', `${args.head}^{commit}`])).trim();
   await git.run(['cat-file', '-e', `${base}^{commit}`]);
@@ -367,4 +367,5 @@ Head: ${head}
 manifest.json is the authoritative changed-file checklist. Each file has a numbered patch under diffs/. Reviewed non-added files have their base content under base-files/; deleted and renamed paths remain captured. Binary patches are stored as bytes and marked in the manifest. No pull request scripts or builds are run while preparing this bundle.
 `,
   );
+  return files;
 }

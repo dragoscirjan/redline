@@ -4,19 +4,24 @@ import type {
 } from 'openai/resources/chat/completions';
 import type { ResponseInputItem, ResponseReasoningItem } from 'openai/resources/responses/responses';
 import { integer, json, jsonObject, keys, object, text, toolName } from '../../contracts.ts';
-import { ModelFailure, type ModelFailureCode } from '../../types.ts';
+import { atResponsePath } from '../../rejection.ts';
+import { ModelFailure, type ModelFailureCode, type ModelRejection } from '../../types.ts';
 
+function invalid(code: ModelFailureCode, subcode: ModelRejection['subcode']): never {
+  throw new ModelFailure(code, undefined, code === 'invalid-response' ? { rejection: { subcode } } : undefined);
+}
 function array(value: unknown, code: ModelFailureCode): unknown[] {
-  if (!Array.isArray(value) || value.length > 256) throw new ModelFailure(code);
+  if (!Array.isArray(value)) invalid(code, 'native-type');
+  if (value.length > 256) invalid(code, 'native-limit');
   return value;
 }
 function body(value: unknown, code: ModelFailureCode): string {
-  if (typeof value !== 'string' || Buffer.byteLength(value) > 1_048_576) throw new ModelFailure(code);
+  if (typeof value !== 'string') invalid(code, 'native-type');
   return value;
 }
 function id(value: unknown, code: ModelFailureCode): string {
   const result = text(value, code, 256);
-  if (!result) throw new ModelFailure(code);
+  if (!result) invalid(code, 'native-value');
   return result;
 }
 export function history(state: string): unknown[] {
@@ -26,9 +31,10 @@ export function history(state: string): unknown[] {
     throw new ModelFailure('invalid-request');
   }
 }
-function chatReasoningDetails(value: unknown, code: ModelFailureCode) {
-  return array(json(value, code), code).map((value) => {
-    const detail = object(value, code);
+function chatReasoningDetails(value: unknown, code: ModelFailureCode, path: string) {
+  return array(json(value, code), code).map((value, index) => {
+    const at = <T>(field: string, operation: () => T) => atResponsePath(`${path}/${index}${field}`, operation);
+    const detail = at('', () => object(value, code));
     const content =
       detail.type === 'reasoning.text'
         ? 'text'
@@ -37,22 +43,25 @@ function chatReasoningDetails(value: unknown, code: ModelFailureCode) {
           : detail.type === 'reasoning.encrypted'
             ? 'data'
             : undefined;
-    if (content === undefined) throw new ModelFailure(code);
-    keys(detail, ['type', content, 'id', 'format', 'index', ...(content === 'text' ? ['signature'] : [])], code, [
-      'type',
-      content,
-    ]);
-    body(detail[content], code);
-    if (detail.id != null) id(detail.id, code);
-    if (detail.format != null) text(detail.format, code, 128);
-    if (detail.index !== undefined) integer(detail.index, code, Number.MAX_SAFE_INTEGER, 0);
-    if (detail.signature != null) body(detail.signature, code);
+    if (content === undefined) return at('/type', () => invalid(code, 'native-value'));
+    at('', () =>
+      keys(detail, ['type', content, 'id', 'format', 'index', ...(content === 'text' ? ['signature'] : [])], code, [
+        'type',
+        content,
+      ]),
+    );
+    at(`/${content}`, () => body(detail[content], code));
+    if (detail.id != null) at('/id', () => id(detail.id, code));
+    if (detail.format != null) at('/format', () => text(detail.format, code, 128));
+    if (detail.index !== undefined) at('/index', () => integer(detail.index, code, Number.MAX_SAFE_INTEGER, 0));
+    if (detail.signature != null) at('/signature', () => body(detail.signature, code));
     // Opaque provider state is preserved in binding-local history, never treated as review evidence.
     return jsonObject(detail, code);
   });
 }
 
-export function chatMessage(value: unknown, code: ModelFailureCode): ChatCompletionMessageParam {
+export function chatMessage(value: unknown, code: ModelFailureCode, path = ''): ChatCompletionMessageParam {
+  const at = <T>(field: string, operation: () => T) => atResponsePath(`${path}/${field}`, operation);
   const item = object(value, code);
   if (item.role === 'tool') {
     keys(item, ['role', 'content', 'tool_call_id'], code);
@@ -86,40 +95,58 @@ export function chatMessage(value: unknown, code: ModelFailureCode): ChatComplet
     item.function_call != null ||
     (item.annotations !== undefined && array(item.annotations, code).length !== 0)
   )
-    throw new ModelFailure(code);
+    invalid(code, 'native-value');
   const calls: NonNullable<ChatCompletionAssistantMessageParam['tool_calls']> =
     item.tool_calls === undefined
       ? []
-      : array(item.tool_calls, code).map((value) => {
-          const call = object(value, code);
-          keys(call, ['id', 'type', 'function'], code);
-          if (call.type !== 'function') throw new ModelFailure(code);
-          const fn = object(call.function, code);
-          keys(fn, ['name', 'arguments'], code);
-          return {
-            type: 'function',
-            id: id(call.id, code),
-            function: { name: toolName(fn.name, code), arguments: body(fn.arguments, code) },
-          };
-        });
-  if (item.content !== null && typeof item.content !== 'string') throw new ModelFailure(code);
-  if (item.content === null && calls.length === 0) throw new ModelFailure(code);
+      : at('tool_calls', () => array(item.tool_calls, code)).map((value, index) =>
+          at(`tool_calls/${index}`, () => {
+            const call = object(value, code);
+            keys(call, ['id', 'type', 'function', 'index'], code, ['id', 'type', 'function']);
+            // OpenRouter can include output-only assembly indices on non-streaming calls.
+            // Validate and discard this metadata; the original call ID owns routing and continuation.
+            if (call.index !== undefined) at(`tool_calls/${index}/index`, () => integer(call.index, code, 255, 0));
+            if (call.type !== 'function') at(`tool_calls/${index}/type`, () => invalid(code, 'native-value'));
+            const fn = at(`tool_calls/${index}/function`, () => object(call.function, code));
+            at(`tool_calls/${index}/function`, () => keys(fn, ['name', 'arguments'], code));
+            return {
+              type: 'function',
+              id: at(`tool_calls/${index}/id`, () => id(call.id, code)),
+              function: {
+                name: at(`tool_calls/${index}/function/name`, () => toolName(fn.name, code)),
+                arguments: at(`tool_calls/${index}/function/arguments`, () => body(fn.arguments, code)),
+              },
+            };
+          }),
+        );
+  if (item.content !== null && typeof item.content !== 'string')
+    return at('content', () => invalid(code, 'native-type'));
+  if (item.content === null && calls.length === 0) at('content', () => invalid(code, 'native-value'));
   return {
     role: 'assistant',
     content: item.content,
     ...(calls.length === 0 ? {} : { tool_calls: calls }),
-    ...(item.reasoning_content == null ? {} : { reasoning_content: body(item.reasoning_content, code) }),
-    ...(item.reasoning === undefined ? {} : { reasoning: item.reasoning === null ? null : body(item.reasoning, code) }),
+    ...(item.reasoning_content == null
+      ? {}
+      : { reasoning_content: at('reasoning_content', () => body(item.reasoning_content, code)) }),
+    ...(item.reasoning === undefined
+      ? {}
+      : { reasoning: item.reasoning === null ? null : at('reasoning', () => body(item.reasoning, code)) }),
     ...(item.reasoning_details === undefined
       ? {}
       : {
           reasoning_details:
-            item.reasoning_details === null ? null : chatReasoningDetails(item.reasoning_details, code),
+            item.reasoning_details === null
+              ? null
+              : at('reasoning_details', () =>
+                  chatReasoningDetails(item.reasoning_details, code, `${path}/reasoning_details`),
+                ),
         }),
   };
 }
 
-export function responseItem(value: unknown, code: ModelFailureCode): ResponseInputItem {
+export function responseItem(value: unknown, code: ModelFailureCode, path = ''): ResponseInputItem {
+  const at = <T>(field: string, operation: () => T) => atResponsePath(`${path}/${field}`, operation);
   const item = object(value, code);
   if (item.type === undefined && (item.role === 'system' || item.role === 'user' || item.role === 'assistant')) {
     keys(item, ['role', 'content'], code);
@@ -137,19 +164,20 @@ export function responseItem(value: unknown, code: ModelFailureCode): ResponseIn
       'arguments',
     ]);
     if (item.status !== undefined && item.status !== 'completed') throw new ModelFailure('incomplete');
-    if ((item.async !== undefined && item.async !== false) || item.namespace !== undefined)
-      throw new ModelFailure(code);
-    if (item.caller != null) {
-      const caller = object(item.caller, code);
-      keys(caller, ['type'], code);
-      if (caller.type !== 'direct') throw new ModelFailure(code);
-    }
+    if (item.async !== undefined && item.async !== false) at('async', () => invalid(code, 'native-value'));
+    if (item.namespace !== undefined) at('namespace', () => invalid(code, 'native-value'));
+    if (item.caller != null)
+      at('caller', () => {
+        const caller = object(item.caller, code);
+        keys(caller, ['type'], code);
+        if (caller.type !== 'direct') at('caller/type', () => invalid(code, 'native-value'));
+      });
     return {
       type: 'function_call',
-      call_id: id(item.call_id, code),
-      name: toolName(item.name, code),
-      arguments: body(item.arguments, code),
-      ...(item.id === undefined ? {} : { id: id(item.id, code) }),
+      call_id: at('call_id', () => id(item.call_id, code)),
+      name: at('name', () => toolName(item.name, code)),
+      arguments: at('arguments', () => body(item.arguments, code)),
+      ...(item.id === undefined ? {} : { id: at('id', () => id(item.id, code)) }),
       ...(item.status === undefined ? {} : { status: 'completed' }),
       ...(item.async === undefined ? {} : { async: false }),
       ...(item.caller === undefined ? {} : { caller: item.caller === null ? null : { type: 'direct' as const } }),
@@ -158,63 +186,80 @@ export function responseItem(value: unknown, code: ModelFailureCode): ResponseIn
   if (item.type === 'reasoning') {
     keys(item, ['type', 'id', 'summary', 'content', 'encrypted_content', 'status'], code, ['type', 'id', 'summary']);
     if (item.status !== undefined && item.status !== 'completed') throw new ModelFailure('incomplete');
-    const summary: ResponseReasoningItem['summary'] = array(item.summary, code).map((value) => {
-      const part = object(value, code);
-      keys(part, ['type', 'text'], code);
-      if (part.type !== 'summary_text') throw new ModelFailure(code);
-      return { type: 'summary_text', text: body(part.text, code) };
-    });
+    const summary: ResponseReasoningItem['summary'] = at('summary', () => array(item.summary, code)).map(
+      (value, index) =>
+        at(`summary/${index}`, () => {
+          const part = object(value, code);
+          keys(part, ['type', 'text'], code);
+          if (part.type !== 'summary_text') at(`summary/${index}/type`, () => invalid(code, 'native-value'));
+          return { type: 'summary_text' as const, text: at(`summary/${index}/text`, () => body(part.text, code)) };
+        }),
+    );
     const content: NonNullable<ResponseReasoningItem['content']> =
       item.content === undefined
         ? []
-        : array(item.content, code).map((value) => {
-            const part = object(value, code);
-            keys(part, ['type', 'text'], code);
-            if (part.type !== 'reasoning_text') throw new ModelFailure(code);
-            return { type: 'reasoning_text', text: body(part.text, code) };
-          });
+        : at('content', () => array(item.content, code)).map((value, index) =>
+            at(`content/${index}`, () => {
+              const part = object(value, code);
+              keys(part, ['type', 'text'], code);
+              if (part.type !== 'reasoning_text') at(`content/${index}/type`, () => invalid(code, 'native-value'));
+              return {
+                type: 'reasoning_text' as const,
+                text: at(`content/${index}/text`, () => body(part.text, code)),
+              };
+            }),
+          );
     return {
       type: 'reasoning',
-      id: id(item.id, code),
+      id: at('id', () => id(item.id, code)),
       summary,
       ...(item.content === undefined ? {} : { content }),
       ...(item.status === undefined ? {} : { status: 'completed' }),
       ...(item.encrypted_content === undefined
         ? {}
-        : { encrypted_content: item.encrypted_content === null ? null : body(item.encrypted_content, code) }),
+        : {
+            encrypted_content:
+              item.encrypted_content === null
+                ? null
+                : at('encrypted_content', () => body(item.encrypted_content, code)),
+          }),
     };
   }
   if (item.type === 'message') {
     keys(item, ['type', 'id', 'role', 'content', 'status', 'phase'], code, ['type', 'id', 'role', 'content', 'status']);
-    if (item.role !== 'assistant') throw new ModelFailure(code);
+    if (item.role !== 'assistant') at('role', () => invalid(code, 'native-value'));
     if (item.status !== 'completed') throw new ModelFailure('incomplete');
     if (item.phase !== undefined && item.phase !== null && item.phase !== 'commentary' && item.phase !== 'final_answer')
-      throw new ModelFailure(code);
-    const content = array(item.content, code).map((value) => {
-      const part = object(value, code);
-      if (part.type === 'refusal') throw new ModelFailure('refusal');
-      keys(part, ['type', 'text', 'annotations', 'logprobs'], code, ['type', 'text', 'annotations']);
-      if (
-        part.type !== 'output_text' ||
-        array(part.annotations, code).length !== 0 ||
-        (part.logprobs !== undefined && array(part.logprobs, code).length !== 0)
-      )
-        throw new ModelFailure(code);
-      return {
-        type: 'output_text' as const,
-        text: body(part.text, code),
-        annotations: [],
-        ...(part.logprobs === undefined ? {} : { logprobs: [] }),
-      };
-    });
+      return at('phase', () => invalid(code, 'native-value'));
+    const content = at('content', () => array(item.content, code)).map((value, index) =>
+      at(`content/${index}`, () => {
+        const part = object(value, code);
+        if (part.type === 'refusal') throw new ModelFailure('refusal');
+        keys(part, ['type', 'text', 'annotations', 'logprobs'], code, ['type', 'text', 'annotations']);
+        if (part.type !== 'output_text') at(`content/${index}/type`, () => invalid(code, 'native-value'));
+        if (at(`content/${index}/annotations`, () => array(part.annotations, code)).length !== 0)
+          at(`content/${index}/annotations`, () => invalid(code, 'native-value'));
+        if (
+          part.logprobs !== undefined &&
+          at(`content/${index}/logprobs`, () => array(part.logprobs, code)).length !== 0
+        )
+          at(`content/${index}/logprobs`, () => invalid(code, 'native-value'));
+        return {
+          type: 'output_text' as const,
+          text: at(`content/${index}/text`, () => body(part.text, code)),
+          annotations: [],
+          ...(part.logprobs === undefined ? {} : { logprobs: [] }),
+        };
+      }),
+    );
     return {
       type: 'message',
-      id: id(item.id, code),
+      id: at('id', () => id(item.id, code)),
       role: 'assistant',
       status: 'completed',
       content,
       ...(item.phase === undefined ? {} : { phase: item.phase }),
     };
   }
-  throw new ModelFailure(code);
+  return at('type', () => invalid(code, 'native-value'));
 }

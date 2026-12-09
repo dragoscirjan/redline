@@ -17,7 +17,7 @@ The status includes `phase: "local-review"`, `review: "local-git"`, and `publica
 
 Before running a review, approve sending captured source to the selected model. Model calls can incur charges. Configured MCP connections are a separate disclosure and permission decision. Bare local execution is unsandboxed. MCP tools can access files, networks or commands under their configured host permissions. Redline does not run reviewed builds or scripts itself.
 
-The minimal example below has no external MCP connections. It still gives the model bounded captured-source tools. Do not select publication credentials as model or tool credentials.
+The minimal example below has no external MCP connections. It still gives the model read-only captured-source tools within the configured review budget. Do not select publication credentials as model or tool credentials.
 
 ## Create private configuration
 
@@ -31,8 +31,6 @@ Create `$HOME/.config/redline/redline.json` with the following content. Replace 
 
 ```json
 {
-  "version": 1,
-  "profile": "local",
   "bindings": [
     {
       "id": "local-review",
@@ -49,43 +47,18 @@ Create `$HOME/.config/redline/redline.json` with the following content. Replace 
         "reasoningEfforts": ["high"],
         "reasoningSummaries": []
       },
-      "controls": {
-        "maxOutputTokens": 4096,
-        "limits": {
-          "timeoutMs": 30000,
-          "maxRequestBytes": 1048576,
-          "maxResponseBytes": 1048576,
-          "toolTimeoutMs": 10000,
-          "maxToolResultBytes": 65536
-        },
-        "reasoning": { "effort": "high" }
-      }
+      "controls": { "reasoning": { "effort": "high" } }
     }
   ],
-  "roles": { "warmup": "local-review", "review": "local-review" },
-  "run": {
-    "timeoutMs": 120000,
-    "maxModelCalls": 20,
-    "maxToolCalls": 50,
-    "maxOutputTokens": 20000,
-    "maxRequestBytes": 16777216,
-    "maxResponseBytes": 16777216,
-    "maxConversationBytes": 2097152
-  },
-  "review": {
-    "findingScope": "defects",
-    "concurrency": 1,
-    "maxAttempts": 2,
-    "timeoutIncrementMs": 1000
-  },
-  "mcp": [],
-  "warmup": { "components": {}, "indexing": { "mode": "disabled" } }
+  "roles": { "warmup": "local-review", "review": "local-review" }
 }
 ```
 
-All groups are required. Unknown settings fail. Without `--config`, local reviews load `~/.config/redline/redline.json`. The home comes from `HOME` on Unix or `USERPROFILE` on Windows. An explicit `--config <absolute-path>` overrides that default, with no fallback if the selected file fails. Redline does not search the current directory, reviewed repository, parent directories or `XDG_CONFIG_HOME`. Both default and explicit configuration must remain outside the canonical reviewed repository.
+Only `bindings` and `roles` are required at the root. Keep each binding's model, endpoint, credential reference and capabilities explicit. Redline merges the loaded configuration over internal defaults, then validates the result. Nested objects merge by field; arrays replace rather than concatenate. Omitted values use defaults, but explicit invalid values, including `null`, and unknown settings fail. Reasoning and temperature have no implicit selection.
 
-A missing selected file exits `2` with a configuration-file hint before any model/MCP work. Redline does not create the file or rename an existing `openrouter.json` or `review.json`. Choose and save the complete private configuration yourself. Legacy flag migration and ambient SDK credential lookup remain disabled. Binding IDs explicitly select the warmup and review roles. Credentials remain isolated per selected binding and MCP connection. Reasoning controls are never forced off.
+Without `--config`, local reviews load `~/.config/redline/redline.json`. The home comes from `HOME` on Unix or `USERPROFILE` on Windows. An explicit `--config <absolute-path>` overrides that default, with no fallback if the selected file fails. Redline does not search the current directory, reviewed repository, parent directories or `XDG_CONFIG_HOME`. Both default and explicit configuration must remain outside the canonical reviewed repository.
+
+A missing selected file exits `2` with a configuration-file hint before any model/MCP work. Redline does not create the file or rename an existing `openrouter.json` or `review.json`. Save your private configuration yourself; you can omit defaultable settings. Legacy flag migration and ambient SDK credential lookup remain disabled. Binding IDs explicitly select the warmup and review roles. Credentials remain isolated per selected binding and MCP connection. Reasoning controls are never forced off.
 
 In Bash, read the selected credential without putting it into command history or command arguments:
 
@@ -103,7 +76,35 @@ The optional root `outputMode` defaults to `"portable-json"`, which asks for raw
 
 This mode sends Chat `response_format: { "type": "json_object" }` and still validates the complete local schema and captured-source evidence. It does not imply native strict-schema enforcement. It does not strip Markdown fences or repair invalid output. Keep the existing `strictJson` capability and reasoning controls unchanged unless separately selecting different supported controls. Responses is not supported for this profile mode.
 
+A `model-output-schema` failure can therefore contain valid JSON with missing required fields, such as `impactAnalysis` or the review document envelope. The saved attempt's `rejections` list identifies missing properties. One corrective continuation shares the configured per-file attempts; repeated missing fields remain an incomplete review. More output tokens do not enforce field presence, and local validation never inserts missing review content. A completed review may omit `reason` or supply an empty string; an omitted review still requires a nonempty reason, enforced by the authoritative document parser.
+
 ### Size the run budget for the target
+
+Omitted sections and fields use these defaults. Override only the fields you need.
+
+| Setting                                                          | Default                           |
+| ---------------------------------------------------------------- | --------------------------------- |
+| `version`, `profile`, `outputMode`                               | `1`, `"local"`, `"portable-json"` |
+| `run.timeoutMs`                                                  | `120000`                          |
+| `run.maxModelCalls`, `run.maxToolCalls`                          | `20`, `50`                        |
+| `run.maxOutputTokens`                                            | `20000`                           |
+| `run.maxRequestBytes`, `run.maxResponseBytes`                    | `16777216` each                   |
+| `run.maxConversationBytes`                                       | `2097152`                         |
+| `bindings[].controls.maxOutputTokens`                            | `4096`                            |
+| `bindings[].controls.limits.timeoutMs`                           | `30000`                           |
+| `bindings[].controls.limits.maxRequestBytes`, `maxResponseBytes` | `1048576` each                    |
+| `review.findingScope`, `review.concurrency`                      | `"defects"`, `1`                  |
+| `review.maxAttempts`, `review.timeoutIncrementMs`                | `2`, `1000`                       |
+| `mcp`                                                            | `[]`, no external connections     |
+| `warmup.components`, `warmup.indexing`                           | `{}`, `{ "mode": "disabled" }`    |
+
+For example, adding `"run": { "timeoutMs": 600000 }` changes only the run deadline. Adding `"controls": { "limits": { "timeoutMs": 60000 } }` inside a binding changes only that binding's request deadline. Other defaults remain in effect. Explicit controls still undergo capability and budget checks; a binding's output-token limit cannot exceed the run's output-token budget.
+
+You choose the execution budgets. Redline does not impose extra ceilings on configured timeouts, call counts, token or byte budgets, review concurrency, retry attempts or retry timeout increments. Values must be positive safe integers up to `Number.MAX_SAFE_INTEGER`; `run.maxToolCalls` and `review.timeoutIncrementMs` also permit zero. Schema/source validation and publication safeguards are separate and unchanged.
+
+`run.timeoutMs` covers the whole review. `bindings[].controls.limits.timeoutMs` covers each model request, including requests to slow local models. For example, set the review binding's request timeout to `3000000` for 50 minutes and the run timeout to `6000000` for 100 minutes. The request timeout is no longer capped at two minutes. The effective retry timeout adds your selected increment but cannot exceed the remaining run time. Provider, proxy or platform networking failures can still interrupt a request.
+
+MCP connections are acquired once and shared across warmup and file-review model calls. Redline does not impose a separate MCP lifetime, call quota or transport-byte cap. Captured-source tools use that same client without launching a server. Configured overall run budgets and model-request limits still apply. The old binding fields `toolTimeoutMs` and `maxToolResultBytes` are optional compatibility inputs and no longer impose tool-specific limits. See [MCP lifecycle and resource use](./mcp.md#share-connections-for-the-review).
 
 Each file needs at least one model call, plus warmup. Tool continuations and retries spend more calls. A 25-file target cannot complete with `run.maxModelCalls: 20`; its minimum is 26 calls before any tool follow-up or retry.
 
@@ -140,7 +141,7 @@ Capture preserves the source index and working tree. Concurrent changes during c
 
 The default terminal view focuses on validated findings, evidence and supplied fix diffs, followed by recorded limitation reasons. It keeps the status header, coverage/omission/finding totals, verdict and `Reports` footer. It does not list every clean, omitted or excluded file. Omissions and rejected candidates are grouped by their recorded reasons, with counts and at most eight reason groups per category. Further groups remain in the reports. Known budget codes get readable labels; a generic failure stays explicit when no more specific diagnostic was recorded. Missing changed-symbol attestation and disabled verification include their recorded explanations. Incomplete results remain explicit; zero findings does not mean a clean review.
 
-Add `--verbose` when starting a review to include omitted/excluded path inventories, per-file omission reasons, full model-impact notes and selected-query observations in the terminal. The flag changes presentation only, not model calls, review settings, findings, omissions or exit-code mapping. Invoking `review` still performs a new review and can incur charges. Do not start another paid review merely to expand old notes; open its saved Markdown or JSON instead.
+Add `--verbose` when starting a review to include omitted/excluded path inventories, per-file omission reasons, attempt diagnostics, full model-impact notes and selected-query observations in the terminal. The flag changes presentation only, not model calls, review settings, findings, omissions or exit-code mapping. Invoking `review` still performs a new review and can incur charges. Do not start another paid review merely to expand old notes; open its saved Markdown or JSON instead.
 
 TTY output uses Chalk status badges, cyan headings and totals, verdict colors and highlighted warning notices. Supplied fix diffs color additions green and removals red; they remain explicitly unapplied and unverified. Redirected output contains no color or progress animation. `NO_COLOR` or `TERM=dumb` disables color. Wrapping preserves grapheme clusters, measures terminal cells and maintains indentation for wrapped paths and notes. A glyph wider than the available line becomes `?` in terminal output; saved artifacts keep the full text.
 
@@ -162,9 +163,9 @@ Open `<output>/reviews/review.md` for the saved Markdown report. It starts with 
 | `capture.json`, `source/`, `bundle/` | Immutable Git identity, captured source, authoritative manifest, patches and base files. |
 | `bundle/warmup.json`                 | Validated warmup diagnostics when that stage can persist them.                           |
 | `warmup.json`                        | The run-root copy of completed warmup diagnostics.                                       |
-| `reviews/<fileId>.json` and `.md`    | Version-5 file records, attempts, rejected candidates and remediation guidance.          |
+| `reviews/<fileId>.json` and `.md`    | Version-6 file records, attempts, rejected candidates and remediation guidance.          |
 | `reviews/summary.json` and `.md`     | Version-4 execution summary and Markdown projection.                                     |
-| `reviews/review.json` and `.md`      | Version-3 aggregate review, coverage, verdict and synthesis.                             |
+| `reviews/review.json` and `.md`      | Version-4 aggregate review, coverage, verdict and synthesis.                             |
 | `reviews/provenance.json`            | Version-1 inventory of authoritative capture, bundle, source and aggregate review bytes. |
 
 After report writing succeeds, the `Reports` footer shows the Markdown and authoritative JSON paths plus `Provenance SHA-256: <digest>`. The full digest remains visible, with wrapping when a narrow terminal cannot fit it. The writer hashes regular capture files, including binary source, under byte/file limits and writes the manifest last. Retain the printed digest outside the artifact through a trusted channel. Its presence does not authorize publication, and calculating a new digest from untrusted input does not establish provenance. Replay/publication commands remain unavailable. The [approved replay/publication contract](./replay-publication-contract.md) separates the implemented manifest foundation from that remaining work.
@@ -182,11 +183,47 @@ The finding criteria are unchanged in prompt version 13. Source validation is no
 | `2`       | Invalid arguments or trusted configuration.                        |
 | `130`     | Cancelled.                                                         |
 
+New runs write the versions listed above. Existing saved artifacts are not rewritten. Older generic failure records cannot establish a provider failure, truncation or timeout after the fact.
+
+Each file record includes bounded per-attempt diagnostics. Read `failure.stage` and `failure.code` for the responsible boundary, plus `failure.httpStatus` when a provider supplied one. `timeoutMs` is the effective configured request timeout, including the existing retry increment and remaining-run clamp. It is `null` if the attempt stopped before configuring a model request. `elapsedMs` measures the attempt, including source loading and local validation. Token usage totals the attempt's model turns. An unavailable value is `null`, not zero. `nativeFinish` records an allowlisted native finish reason when available. Chat `length` identifies truncation; `model-timeout` identifies a request timeout; `model-output-schema` identifies malformed JSON or a schema failure. `candidate-schema-invalid` identifies malformed candidate fields. `candidate-rejected` identifies unresolved source validation or mixed candidate rejections. Raw provider errors and unrestricted model payloads are not diagnostic artifacts.
+
+For native-response and output-schema failures, inspect optional `failure.rejection`. Its `subcode` identifies the rejected rule. For example, `native-unexpected-field` at `/choices/0/message` identifies a rejected Chat message field without copying that field's name or value. `json-syntax` distinguishes malformed JSON from `json-schema`; Zod schema failures include `schemaPath`, `keyword` and a safe instance `path`. Missing required fields also name the trusted-schema `missingProperty`. Optional `failure.rejections` contains at most eight safe issues; `failure.rejection` remains the first issue for compatibility. An empty path means the root value. Arbitrary map keys are masked as `*`, and unsafe or oversized paths are omitted. These optional fields extend the current unreleased version-4 review and version-6 file records. Records without them still parse; their exact rejection cannot be reconstructed. A `tool_calls` finish reason alone does not establish a model-quality problem.
+
+The default CLI omission summary shows recorded missing-field paths or the first schema rejection rule instead of only a generic schema-failure label. The saved Markdown reports and verbose CLI view explain attempts, rejection details, timing, output tokens and native finish reasons. Optional `attempt.kind` distinguishes `initial`, `correction` and `retry`. A correction continues the same binding-local conversation with its native history, tool results and rejected answer, rather than restarting the review. Bounded feedback identifies failed rules and missing fields. Whole-document shape and file-identity corrections finalize without offered tools, while retaining native history and prior tool results. Tool-argument repairs and candidate/evidence reinspection retain their tools. Invalid offered-tool arguments receive fixed error results without executing any call in the rejected batch. Corrections must pass the same schema and authoritative-source checks; unsupported candidates may be withdrawn. An optional `suggestedChange` without a replacement must be omitted, not invented.
+
+Each file gets at most one corrective continuation. It consumes the existing per-file attempt allowance and the same model-call, token, byte and elapsed-time budgets. Transport failures remain separately classified retries within the existing allowance. No second correction or fresh review starts after correction exhaustion. Missing required source and unsafe or unavailable native history prevent correction. Credential-bearing history is rejected, not modified or replayed. `retryable: true` identifies eligibility, not permission to increase any limit or disable selected reasoning.
+
+Oversized unrelated context remains a visible limitation but does not prevent completion of required file reviews. Missing required changed-file source or evidence, unfinished required reviews and unresolved candidate validation still block completion. Capture source-size limits remain in force. See [capture omission accounting](./capture.md#inspect-artifacts).
+
 Retries, warmup and file conversations share one allowance. Concurrency never creates a fresh per-file budget. The application reserves up to 10% of the original timeout, capped at one second, for finalization. It does not extend the deadline. The writer uses bounded, create-only files and saves authoritative JSON before Markdown. A write or later presentation failure fails execution and does not erase completed artifacts. A partial set of artifacts is not a completed review; choose a new output directory after correcting the failure. Cancellation or an early capture failure can prevent final review artifacts; retained capture/diagnostics are not a completed review.
 
 If warmup rejects a response before file review, the CLI now names the safe rejection code. `invalid-response` means a rejected provider envelope/native message shape; `output-schema` means malformed JSON or a schema mismatch. Read `<output>/warmup.json`. An older `invalid-output` report does not distinguish those causes. See [warmup recovery](./warmup.md#read-and-display-the-report) for diagnostic limits.
 
 If required tools, source, candidate validation or warmup fail, do not interpret an empty findings array as clean. Read omissions, rejected candidates and required limitations. Fix configuration/source availability and choose a new output directory for another run.
+
+### Diagnose a preflight rejection
+
+Preflight failures exit with code `2` before the unsandboxed warning, capture, tool connections or model calls. The CLI reports a safe error code, stage and field. Numeric validation failures also show the allowed integer range and the configured value when it is a finite number. For example, a request cap of `409600` conflicts with an owner-selected whole-run cap of `100000`:
+
+```text
+redline: config-token-budget-conflict
+  stage: configuration
+  field: bindings[0].controls.maxOutputTokens
+  related field: run.maxOutputTokens
+  allowed: 1..100000
+  expected: integer
+  configured: 409600
+```
+
+You choose both `bindings[].controls.maxOutputTokens` and `run.maxOutputTokens`. Example/default values are recommendations, not validation ceilings. Redline has no fixed per-request or whole-run token-policy ceiling. Counts must be positive safe integers, no larger than `Number.MAX_SAFE_INTEGER`, so accounting remains exact. A selected request cap greater than your whole-run cap fails preflight. Unused bindings do not impose that cross-budget restriction.
+
+Redline sends each selected request cap unchanged and preserves your reasoning controls. It does not silently clamp the cap, guess a model-specific maximum or add provider-discovery calls. The provider may reject an unsupported value. Raising a token cap does not raise byte limits, request/run timeouts, call limits or concurrency.
+
+Warmup, reviews, retries and concurrent calls share the run allowance. A request reserves its full selected cap before dispatch; only known unused output tokens are refunded. Unknown usage keeps the reservation. There is no requirement to fund every possible future request at its maximum before starting a run. A request that cannot reserve its cap does not start. Unsafe or unrepresentable accounting fails rather than rounding totals or granting further work.
+
+`config-json-invalid` identifies malformed configuration JSON. `config-invalid-value` names the containing field for an unsupported value, unknown key or invalid structure without echoing the input. `config-credential-unavailable` names the credential-reference field, not the environment variable or its value. `config-location-denied` means the configuration resolves inside the reviewed repository. Missing files retain the instructions to create the private default or pass `--config`. Argument errors use `argument-*` codes and identify the flag without echoing its value.
+
+These diagnostics are always available. They do not require `--verbose` or `--progress`. They do not print arbitrary configuration values, credential values, filesystem error text, stack traces or raw payloads. Correct the named field in your trusted configuration. Limits and security checks remain enforced.
 
 ## Verify without paid calls
 

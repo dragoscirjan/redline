@@ -10,19 +10,19 @@ export class McpFailure extends Error {
 }
 
 export const MCP_LIMITS = Object.freeze({
-  connections: 8,
-  tools: 256,
-  pages: 32,
-  schemaBytes: 65_536,
-  argumentBytes: 65_536,
-  messageBytes: 1_048_576,
-  catalogBytes: 4_194_304,
-  concurrency: 4,
-  attempts: 100,
-  transportBytes: 16_777_216,
-  connectMs: 10_000,
-  callMs: 30_000,
-  lifetimeMs: 120_000,
+  connections: Infinity,
+  tools: Infinity,
+  pages: Infinity,
+  schemaBytes: Infinity,
+  argumentBytes: Infinity,
+  messageBytes: Infinity,
+  catalogBytes: Infinity,
+  concurrency: Infinity,
+  attempts: Infinity,
+  transportBytes: Infinity,
+  connectMs: Infinity,
+  callMs: Infinity,
+  lifetimeMs: Infinity,
 });
 export type McpLimits = { readonly [Key in keyof typeof MCP_LIMITS]: number };
 export type ExecutionProfile = 'local' | 'docker' | 'untrusted-ci';
@@ -90,7 +90,7 @@ export function keys(value: Record<string, unknown>, expected: readonly string[]
   }
 }
 export function text(value: unknown): string {
-  if (typeof value !== 'string' || value.includes('\0') || value.length > 65_536) throw new McpFailure('invalid-input');
+  if (typeof value !== 'string' || value.includes('\0')) throw new McpFailure('invalid-input');
   return value;
 }
 export function name(value: unknown): string {
@@ -100,7 +100,6 @@ export function name(value: unknown): string {
 }
 function stringMap(value: unknown): Record<string, string> {
   const entries = Object.entries(record(value));
-  if (entries.length > 128) throw new McpFailure('invalid-input');
   return Object.fromEntries(entries.map(([key, value]) => [text(key), text(value)]));
 }
 export function configuration(value: unknown, profile: ExecutionProfile): McpServerConfiguration {
@@ -126,7 +125,7 @@ export function configuration(value: unknown, profile: ExecutionProfile): McpSer
     keys(input, ['kind', 'executable', 'args', 'cwd', 'environment', 'credentials']);
     const executable = text(input.executable);
     const cwd = text(input.cwd);
-    if (!isAbsolute(executable) || !isAbsolute(cwd) || !Array.isArray(input.args) || input.args.length > 128) {
+    if (!isAbsolute(executable) || !isAbsolute(cwd) || !Array.isArray(input.args)) {
       throw new McpFailure('invalid-input');
     }
     const environment = stringMap(input.environment);
@@ -195,7 +194,7 @@ export function credentialRedactionValues(credentials: Readonly<Record<string, s
   return [...secrets];
 }
 
-/** One allowance per MCP runtime, shared by every connection and captured-source call. */
+/** Shared accounting and redaction. Limits exist only when a module caller explicitly opts in. */
 export class ToolAllowance {
   readonly limits: McpLimits;
   readonly deadline: number;

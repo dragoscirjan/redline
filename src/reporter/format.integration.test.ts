@@ -40,6 +40,131 @@ it('renders a compact terminal summary without repeating per-file model prose', 
   }
 });
 
+it('explains attempt stages, unknown usage and configured timeouts in CLI and Markdown', async () => {
+  const fixture = await presentationFixture(undefined, {
+    reviewFailure: { status: 401, message: 'synthetic-selected-token private provider text' },
+  });
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const output = formatCliReview(fixture.result.projection, { verbose: true, columns: 160 });
+    expect(output).toContain('model/model-provider HTTP 401');
+    expect(output).toContain('Timeout 2000 ms');
+    expect(output).toContain('output tokens unavailable');
+    expect(output).toContain('finish unavailable');
+    expect(output).not.toContain('private provider text');
+    expect(output).not.toContain('synthetic-selected-token');
+    const markdown = formatFileReview(fixture.result.projection);
+    expect(markdown).toContain('model/model\\-provider');
+    expect(markdown).toContain('Timeout 2000 ms');
+    expect(formatFileRecord(fixture.result.projection, '000001')).toContain('output tokens unavailable');
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('shows the actual missing document fields in the default CLI omission summary', async () => {
+  const fixture = await presentationFixture(undefined, { omitImpact: true });
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const output = formatCliReview(fixture.result.projection, { columns: 200 });
+    expect(output).toContain('Model response omitted required fields: /impactAnalysis.');
+    expect(output).not.toContain('The model output failed the required document schema.');
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('explains captured-tool failures in the default CLI summary and Markdown', async () => {
+  const fixture = await presentationFixture(
+    undefined,
+    {
+      reviewToolName: 'capture_read_file',
+      reviewToolArguments: { path: 'run.ts', startLine: 3, endLine: 1 },
+    },
+    async (fixture) => {
+      fixture.configuration.review.maxAttempts = 1;
+    },
+  );
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const cli = formatCliReview(fixture.result.projection, { columns: 200 });
+    expect(cli).toContain('Tool capture_read_file failed');
+    expect(cli).toContain('invalid-line-range');
+    expect(cli).toContain('start within the file');
+    const markdown = formatFileReview(fixture.result.projection);
+    expect(markdown).toContain('capture\\_read\\_file');
+    expect(markdown).toContain('invalid\\-line\\-range');
+    expect(formatFileRecord(fixture.result.projection, '000001')).toContain('invalid\\-line\\-range');
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each([
+  [{ omitImpact: true }, { subcode: 'json-schema', path: '', schemaPath: '#/required', keyword: 'required' }],
+  [
+    {
+      reviewResponse: {
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: { role: 'assistant', content: null, 'private-provider-field': 'private value' },
+          },
+        ],
+      },
+    },
+    { subcode: 'native-unexpected-field', path: '/choices/0/message' },
+  ],
+] as const)('persists and projects credential-safe rejection details %#', async (options, rejection) => {
+  const fixture = await presentationFixture(undefined, options);
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const text = await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8');
+    const report = parseReviewDocument(JSON.parse(text));
+    expect(report.records[0]!.attempts).toHaveLength(2);
+    for (const attempt of report.records[0]!.attempts) expect(attempt.failure).toMatchObject({ rejection });
+    const outputs = [
+      text,
+      await readFile(join(fixture.outputDirectory, 'reviews/000001.json'), 'utf8'),
+      formatCliReview(fixture.result.projection, { verbose: true, columns: 200 }),
+      formatFileReview(fixture.result.projection),
+      formatFileRecord(fixture.result.projection, '000001'),
+    ];
+    expect(outputs[2]).toContain(`Rejection ${rejection.subcode}`);
+    expect(outputs[2]).toContain(`path ${rejection.path || '<root>'}`);
+    const schemaDiagnostic = 'schemaPath' in rejection ? `schema ${rejection.schemaPath}` : rejection.subcode;
+    expect(outputs[2]).toContain(schemaDiagnostic);
+    expect(outputs[3]).toContain(rejection.subcode.replaceAll('-', '\\-'));
+    for (const output of outputs) {
+      expect(output).not.toContain('private-provider-field');
+      expect(output).not.toContain('private value');
+      expect(output).not.toContain('synthetic-selected-token');
+    }
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('rejects inconsistent capture omission counts and completed reviews with missing required source', async () => {
+  const fixture = await presentationFixture();
+  try {
+    const document = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    if (document.coverage.capture === null) throw new Error('Missing capture coverage');
+    const capture = document.coverage.capture;
+    for (const invalid of [
+      { ...capture, omittedSourceFiles: 1 },
+      { ...capture, omittedSourceFiles: 1, omittedRequiredSourceFiles: 1 },
+    ])
+      expect(() => parseReviewDocument({ ...document, coverage: { ...document.coverage, capture: invalid } })).toThrow(
+        'Inconsistent capture coverage',
+      );
+  } finally {
+    await fixture.close();
+  }
+});
+
 it('styles terminal badges, metrics and headings without changing report text or saved JSON', async () => {
   const fixture = await presentationFixture();
   try {
@@ -186,7 +311,7 @@ it.each([
   { reason: '\u001b[31m', expected: 'No omission reason was recorded.' },
   {
     reason: 'Recorded omission synthetic-selected-token',
-    expected: 'Review attempt failed. No more specific diagnostic was recorded.',
+    expected: 'The credential guard rejected unsafe model data.',
   },
 ])('sanitizes omission reasons without bypassing the credential guard: $expected', async ({ reason, expected }) => {
   const fixture = await presentationFixture({
@@ -577,9 +702,12 @@ it('persists formatter output with finding evidence, fix guidance and quoted rep
     expect(expected).not.toContain('\n> \n');
     expect(formatCliReview(fixture.result.projection)).toContain('\n\nFindings\n  run.ts\n');
     expect(formatCliReview(fixture.result.projection)).toMatchSnapshot('terminal finding cards');
-    expect(expected.replaceAll(fixture.base, '<base>').replaceAll(fixture.head, '<head>')).toMatchSnapshot(
-      'saved Markdown review',
-    );
+    expect(
+      expected
+        .replaceAll(fixture.base, '<base>')
+        .replaceAll(fixture.head, '<head>')
+        .replace(/elapsed \d+ ms/gu, 'elapsed <elapsed> ms'),
+    ).toMatchSnapshot('saved Markdown review');
   } finally {
     await fixture.close();
   }
@@ -644,7 +772,7 @@ it('returns an immutable presentation handle only after the application persists
     if (fixture.result.projection === undefined) throw new Error('Missing projection');
     const view = readReviewProjection(fixture.result.projection);
     expect(Object.isFrozen(view.findings)).toBe(true);
-    expect(view.records[0]).not.toHaveProperty('attempts');
+    expect(Object.isFrozen(view.records[0]?.attempts)).toBe(true);
     expect(Reflect.set(view.identity, 'head', 'forged')).toBe(false);
     const persisted = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
     for (const raw of [persisted, { ...fixture.result.projection }, { findings: [] }]) {

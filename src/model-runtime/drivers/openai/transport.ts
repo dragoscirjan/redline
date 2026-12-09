@@ -1,23 +1,33 @@
-import OpenAI from 'openai';
+import OpenAI, { type ClientOptions } from 'openai';
+import { exposesCredential } from '../../credential.ts';
+import { rejectNative } from '../../rejection.ts';
 import { ModelFailure, type ModelRequest, type ResolvedModelBinding } from '../../types.ts';
 
-export function exposesCredential(value: unknown, secret: string): boolean {
-  // Transport byte caps bound this parsed JSON; depth must not consume the JavaScript call stack.
-  const pending: unknown[] = [value];
-  while (pending.length !== 0) {
-    const item = pending.pop();
-    if (typeof item === 'string') {
-      if (item.includes(secret)) return true;
-    } else if (Array.isArray(item)) {
-      for (const child of item) pending.push(child);
-    } else if (item !== null && typeof item === 'object') {
-      for (const [key, child] of Object.entries(item)) {
-        if (key.includes(secret)) return true;
-        pending.push(child);
-      }
-    }
+export { exposesCredential } from '../../credential.ts';
+
+/** Inspect decoded JSON before schema rejection can retain it for a corrective turn. */
+export function guardJsonCredential(value: string, secret: string | undefined): void {
+  if (secret === undefined) return;
+  if (exposesCredential(value, secret))
+    throw new ModelFailure('credential-exposure', undefined, { guardOrigin: 'response' });
+}
+
+/** Effect owns deadlines, including durations that overflow native SDK timers. */
+class ScopedOpenAI extends OpenAI {
+  private readonly dispatchFetch: NonNullable<ClientOptions['fetch']>;
+  constructor(options: ClientOptions & { fetch: NonNullable<ClientOptions['fetch']> }) {
+    super(options);
+    this.dispatchFetch = options.fetch;
   }
-  return false;
+  override fetchWithTimeout(
+    ...[input, init, _milliseconds, controller]: Parameters<OpenAI['fetchWithTimeout']>
+  ): Promise<Response> {
+    return this.dispatchFetch(input, {
+      ...init,
+      ...(init?.method === undefined ? {} : { method: init.method.toUpperCase() }),
+      signal: AbortSignal.any([controller.signal, ...(init?.signal ? [init.signal] : [])]),
+    });
+  }
 }
 
 /** Keep SDK serialization/protocols, but authorize the destination, headers and byte bounds at dispatch. */
@@ -25,7 +35,7 @@ export function createClient(binding: ResolvedModelBinding, request: ModelReques
   const route = binding.protocol === 'openai-chat-completions' ? 'chat/completions' : 'responses';
   const expected = new URL(`${binding.baseURL.replace(/\/+$/u, '')}/${route}`).href;
   const secret = binding.credential.kind === 'api-key' ? binding.credential.value : undefined;
-  return new OpenAI({
+  return new ScopedOpenAI({
     baseURL: binding.baseURL,
     apiKey: 'redline-explicit-auth',
     adminAPIKey: null,
@@ -41,7 +51,7 @@ export function createClient(binding: ResolvedModelBinding, request: ModelReques
         throw new ModelFailure('invalid-request');
       if (Buffer.byteLength(init.body) > request.limits.maxRequestBytes) throw new ModelFailure('invalid-request');
       if (secret !== undefined && exposesCredential(JSON.parse(init.body), secret))
-        throw new ModelFailure('credential-exposure');
+        throw new ModelFailure('credential-exposure', undefined, { guardOrigin: 'request' });
       // Discard SDK/ambient custom headers. Credentials belong only to this binding and this exact origin.
       const headers = new Headers({ 'content-type': 'application/json', accept: 'application/json' });
       if (secret !== undefined) headers.set('authorization', `Bearer ${secret}`);
@@ -60,18 +70,18 @@ export function createClient(binding: ResolvedModelBinding, request: ModelReques
       }
       if (response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
         await response.body?.cancel();
-        throw new ModelFailure('invalid-response');
+        rejectNative('transport-content-type');
       }
       const reader = response.body?.getReader();
       const chunks: Uint8Array[] = [];
       let size = 0;
       try {
-        if (reader === undefined) throw new ModelFailure('invalid-response');
+        if (reader === undefined) rejectNative('transport-body');
         for (;;) {
           const next = await reader.read();
           if (next.done) break;
           size += next.value.byteLength;
-          if (size > request.limits.maxResponseBytes) throw new ModelFailure('invalid-response');
+          if (size > request.limits.maxResponseBytes) rejectNative('transport-response-bytes');
           chunks.push(next.value);
         }
       } finally {
@@ -83,9 +93,10 @@ export function createClient(binding: ResolvedModelBinding, request: ModelReques
       try {
         parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
       } catch {
-        throw new ModelFailure('invalid-response');
+        rejectNative('transport-json');
       }
-      if (secret !== undefined && exposesCredential(parsed, secret)) throw new ModelFailure('credential-exposure');
+      if (secret !== undefined && exposesCredential(parsed, secret))
+        throw new ModelFailure('credential-exposure', undefined, { guardOrigin: 'response' });
       return new Response(bytes, { status: response.status, headers: { 'content-type': 'application/json' } });
     },
   });

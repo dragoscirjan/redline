@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Effect } from 'effect';
 import { execaSync } from 'execa';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadReviewBundle } from '../review/bundle.ts';
 import { GitRevisionSource } from '../revision-source/git.ts';
 import type { CapturedRevision } from '../revision-source/types.ts';
@@ -38,6 +38,69 @@ function dispatch(captured: CapturedRevision, request: ReviewToolCall, client = 
 }
 
 describe('captured-source review tools', () => {
+  it('keeps captured tools available after two minutes without refreshing the shared client', async () => {
+    const captured = await capture();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const client = new McpClient({ profile: 'local' });
+      clock.mockReturnValue(130_000);
+      expect(
+        await dispatch(
+          captured,
+          { kind: 'capture', name: 'search', arguments: { query: 'needle', limit: 100 } },
+          client,
+        ),
+      ).toMatchObject({ status: 'success', content: { complete: true } });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+  it('keeps the same captured-tool client usable beyond 100 calls', async () => {
+    const captured = await capture();
+    const client = new McpClient({ profile: 'local' });
+    for (let index = 0; index < 105; index++) {
+      expect(
+        await dispatch(
+          captured,
+          { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 100 } },
+          client,
+        ),
+      ).toMatchObject({ status: 'success', content: { complete: true } });
+    }
+    expect(client.usage()).toMatchObject({ attempts: 105, active: 0 });
+  });
+  it('accepts caller-selected line ranges, queries and result counts beyond the former tool caps', async () => {
+    const captured = await capture();
+    await writeFile(join(captured.sourceDirectory, 'long.ts'), 'needle\n'.repeat(1500));
+    expect(
+      await dispatch(captured, {
+        kind: 'capture',
+        name: 'read_file',
+        arguments: { path: 'long.ts', startLine: 1, endLine: 1500 },
+      }),
+    ).toMatchObject({ content: { endLine: 1500, text: 'needle\n'.repeat(1500) } });
+    expect(
+      await dispatch(captured, {
+        kind: 'capture',
+        name: 'search',
+        arguments: { query: 'needle', limit: 1500 },
+      }),
+    ).toMatchObject({ content: { matches: expect.any(Array), capped: true } });
+    expect(
+      await dispatch(captured, {
+        kind: 'capture',
+        name: 'search',
+        arguments: { query: 'x'.repeat(300), limit: 1500 },
+      }),
+    ).toMatchObject({ content: { matches: [], complete: true } });
+    expect(
+      await dispatch(captured, {
+        kind: 'capture',
+        name: 'list_files',
+        arguments: { prefix: '', limit: 1500 },
+      }),
+    ).toMatchObject({ content: { complete: true } });
+  });
   it('lists files, reads exact line endings and searches literal text with source line numbers', async () => {
     const captured = await capture();
     expect(
@@ -130,7 +193,14 @@ describe('captured-source review tools', () => {
     ).toMatchObject({ content: { omittedFiles: 1, capped: true, complete: false } });
     const incomplete = {
       ...captured,
-      coverage: { excludedUntrackedFiles: 0, omittedSourceFiles: 1, inertSymlinks: 0, inertSubmodules: 0 },
+      coverage: {
+        excludedUntrackedFiles: 0,
+        omittedSourceFiles: 1,
+        omittedRequiredSourceFiles: 0,
+        omittedContextSourceFiles: 1,
+        inertSymlinks: 0,
+        inertSubmodules: 0,
+      },
     };
     expect(
       await dispatch(incomplete, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 100 } }),
@@ -148,7 +218,7 @@ describe('captured-source review tools', () => {
     for (const range of [
       { startLine: 0, endLine: 1 },
       { startLine: 2, endLine: 1 },
-      { startLine: 1, endLine: 1001 },
+      { startLine: 1, endLine: Number.MAX_SAFE_INTEGER + 1 },
       { startLine: 500, endLine: 501 },
     ]) {
       await expect(
@@ -165,7 +235,7 @@ describe('captured-source review tools', () => {
       await dispatch(captured, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 100 } }),
     ).toMatchObject({ content: { inert: 2, complete: false } });
   });
-  it('bounds source reads, aggregate scan bytes and shared captured-tool attempts', async () => {
+  it('bounds source reads and attempts without charging capture calls to external transport bytes', async () => {
     const captured = await capture();
     const sourceLimit = new McpClient({ profile: 'local', limits: { messageBytes: 10 } });
     await expect(
@@ -176,14 +246,73 @@ describe('captured-source review tools', () => {
       ),
     ).rejects.toThrow('source-byte-limit');
     const scanLimit = new McpClient({ profile: 'local', limits: { transportBytes: 10 } });
-    await expect(
-      dispatch(captured, { kind: 'capture', name: 'search', arguments: { query: 'needle', limit: 10 } }, scanLimit),
-    ).rejects.toThrow('byte-limit');
+    expect(
+      await dispatch(
+        captured,
+        { kind: 'capture', name: 'search', arguments: { query: 'needle', limit: 10 } },
+        scanLimit,
+      ),
+    ).toMatchObject({ status: 'success', content: { complete: true } });
     const attempts = new McpClient({ profile: 'local', limits: { attempts: 1 } });
     await dispatch(captured, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 10 } }, attempts);
     await expect(
       dispatch(captured, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 10 } }, attempts),
     ).rejects.toThrow('attempt-limit');
+  });
+  it('keeps captured tools usable after repeated scans exceed the old shared 16 MiB allowance', async () => {
+    const captured = await capture();
+    await Promise.all(
+      Array.from({ length: 8 }, (_, index) =>
+        writeFile(join(captured.sourceDirectory, `scan-${index}.ts`), 'x'.repeat(128 * 1024 - 1) + '\n'),
+      ),
+    );
+    const client = new McpClient({ profile: 'local' });
+    for (let scan = 0; scan < 18; scan++)
+      expect(
+        await dispatch(
+          captured,
+          {
+            kind: 'capture',
+            name: 'search',
+            arguments: { query: 'absent-query', limit: 1 },
+          },
+          client,
+        ),
+      ).toMatchObject({ status: 'success', content: { matches: [], complete: true } });
+    expect(
+      await dispatch(
+        captured,
+        {
+          kind: 'capture',
+          name: 'read_file',
+          arguments: { path: 'example.ts', startLine: 1, endLine: 1 },
+        },
+        client,
+      ),
+    ).toMatchObject({ content: { text: 'first\r\n' } });
+    expect(
+      await dispatch(
+        captured,
+        {
+          kind: 'capture',
+          name: 'list_files',
+          arguments: { prefix: '', limit: 100 },
+        },
+        client,
+      ),
+    ).toMatchObject({ status: 'success' });
+    expect(
+      await dispatch(
+        captured,
+        {
+          kind: 'capture',
+          name: 'read_diff',
+          arguments: { fileId: '000001' },
+        },
+        client,
+      ),
+    ).toMatchObject({ content: { fileId: '000001' } });
+    expect(client.usage()).toEqual({ attempts: 21, bytes: 0, active: 0 });
   });
   it('rejects unknown connections, shell-like tool requests and extra arguments', async () => {
     const captured = await capture();
@@ -219,10 +348,10 @@ describe('captured-source review tools', () => {
   it.each([
     { name: 'list_files', arguments: { prefix: '', limit: 0 } },
     { name: 'list_files', arguments: { prefix: '../', limit: 1 } },
-    { name: 'list_files', arguments: { prefix: '', limit: 1001 } },
+    { name: 'list_files', arguments: { prefix: '', limit: Number.MAX_SAFE_INTEGER + 1 } },
     { name: 'search', arguments: { query: '', limit: 1 } },
     { name: 'search', arguments: { query: 'two\nlines', limit: 1 } },
-    { name: 'search', arguments: { query: 'x'.repeat(257), limit: 1 } },
+    { name: 'search', arguments: { query: 'bad\0query', limit: 1 } },
     { name: 'read_file', arguments: { path: 'nested', startLine: 1, endLine: 1 } },
     { name: 'read_file', arguments: null },
     { name: 'read_file', arguments: { path: 'example.ts', startLine: 1.5, endLine: 2 } },
@@ -291,7 +420,14 @@ describe('captured-source review tools', () => {
     const captured = await capture();
     const incomplete = {
       ...captured,
-      coverage: { excludedUntrackedFiles: 0, omittedSourceFiles: 0, inertSymlinks: 1, inertSubmodules: 1 },
+      coverage: {
+        excludedUntrackedFiles: 0,
+        omittedSourceFiles: 0,
+        omittedRequiredSourceFiles: 0,
+        omittedContextSourceFiles: 0,
+        inertSymlinks: 1,
+        inertSubmodules: 1,
+      },
     };
     expect(
       await dispatch(incomplete, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 10 } }),
@@ -300,13 +436,19 @@ describe('captured-source review tools', () => {
       await dispatch(incomplete, { kind: 'capture', name: 'search', arguments: { query: 'needle', limit: 10 } }),
     ).toMatchObject({ content: { complete: false } });
   });
-  it('charges rendered captured results to the shared byte allowance', async () => {
+  it('bounds each captured result without exhausting later capture calls', async () => {
     const captured = await capture();
     await writeFile(join(captured.sourceDirectory, 'a'), 'a\n');
-    const client = new McpClient({ profile: 'local', limits: { transportBytes: 128 } });
+    const longPath = 'x'.repeat(200);
+    await writeFile(join(captured.sourceDirectory, longPath), 'a\n');
+    const client = new McpClient({ profile: 'local', limits: { transportBytes: 128, messageBytes: 128 } });
     const request = { kind: 'capture', name: 'read_file', arguments: { path: 'a', startLine: 1, endLine: 1 } } as const;
     expect(await dispatch(captured, request, client)).toMatchObject({ status: 'success' });
-    await expect(dispatch(captured, request, client)).rejects.toThrow('byte-limit');
+    await expect(
+      dispatch(captured, { ...request, arguments: { ...request.arguments, path: longPath } }, client),
+    ).rejects.toThrow('byte-limit');
+    expect(await dispatch(captured, request, client)).toMatchObject({ status: 'success' });
+    expect(client.usage()).toEqual({ attempts: 3, bytes: 0, active: 0 });
   });
   it('cancels captured-source work and releases its shared operation slot', async () => {
     const captured = await capture();

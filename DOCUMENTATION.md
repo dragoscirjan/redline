@@ -39,7 +39,7 @@ Refactor unclear affected material rather than append repetition; unrelated
 cleanup/site rewrites require separate approval.
 
 Write plainly, label planned/deferred behavior, and preserve exact identifiers,
-security warnings, required input groups, and CLI/Docker/isolated-Actions
+security warnings, required inputs, and CLI/Docker/isolated-Actions
 distinctions. Use public schemas/interfaces and safe examples, never real
 credentials or private configuration. Link canonical configuration/release
 guidance rather than duplicate lists. Installed diagram skills do not authorize

@@ -13,6 +13,8 @@ src/**/*.fixture.*
 !prompts/
 !prompts/v13/
 !prompts/v13/*.md
+!prompts/v14/
+!prompts/v14/*.md
 !bin/
 !bin/*.mjs
 !scripts/

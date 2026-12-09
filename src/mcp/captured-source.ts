@@ -33,10 +33,7 @@ async function read(
   signal: AbortSignal,
   limit = allowance.limits.messageBytes,
 ): Promise<string> {
-  return readCapturedText(root, sourcePath, limit, signal, (bytes) => {
-    allowance.check();
-    allowance.chargeBytes(bytes);
-  });
+  return readCapturedText(root, sourcePath, limit, signal, () => allowance.check());
 }
 async function files(
   root: string,
@@ -66,6 +63,44 @@ async function files(
   return { paths: paths.sort(), inert };
 }
 
+interface CitationLineInput {
+  readonly line: number;
+  readonly text: string;
+  readonly path?: string;
+}
+function* numberedLines(lines: readonly string[], start: number, end: number): Iterable<CitationLineInput> {
+  for (let index = start - 1; index < Math.min(end, lines.length); index++) {
+    const text = lines[index];
+    if (text !== undefined) yield { line: index + 1, text };
+  }
+}
+/** Optional model formatting data never replaces text or expands the selected result bound. */
+function withCitationLines(
+  result: Record<string, unknown>,
+  lines: Iterable<CitationLineInput>,
+  limit: number,
+): Record<string, unknown> {
+  const available = Math.min(16 * 1024, limit - Buffer.byteLength(JSON.stringify(result)) + 1);
+  const citationLines: { line: number; evidence: string; path?: string }[] = [];
+  let bytes = Buffer.byteLength(JSON.stringify({ citationLines, citationLinesTruncated: false }));
+  if (bytes > available) return result;
+  let citationLinesTruncated = false;
+  for (const { line, text, path } of lines) {
+    const entry = {
+      ...(path === undefined ? {} : { path }),
+      line,
+      evidence: text.endsWith('\n') ? text.slice(0, -1) : text,
+    };
+    bytes += Buffer.byteLength(JSON.stringify(entry)) + 1;
+    if (bytes > available) {
+      citationLinesTruncated = true;
+      break;
+    }
+    citationLines.push(entry);
+  }
+  return { ...result, citationLines, citationLinesTruncated };
+}
+
 export async function callCapturedTool(
   capture: CapturedRevision,
   call: CapturedToolCall,
@@ -88,18 +123,22 @@ export async function callCapturedTool(
     const sourcePath = path(args.path);
     const start = integer(args.startLine, Number.MAX_SAFE_INTEGER);
     const end = integer(args.endLine, Number.MAX_SAFE_INTEGER);
-    if (end < start || end - start >= 1000) throw new McpFailure('invalid-line-range');
+    if (end < start) throw new McpFailure('invalid-line-range');
     const source = await read(capture.sourceDirectory, sourcePath, allowance, signal);
     check([capture.contextSnapshot?.head, sourcePath], source);
     const lines = source.match(/[^\n]*\n|[^\n]+$/gu) ?? [];
     if (start > lines.length && !(lines.length === 0 && start === 1)) throw new McpFailure('invalid-line-range');
-    result = {
-      path: sourcePath,
-      startLine: start,
-      endLine: Math.min(end, lines.length),
-      text: lines.slice(start - 1, end).join(''),
-      complete: true,
-    };
+    result = withCitationLines(
+      {
+        path: sourcePath,
+        startLine: start,
+        endLine: Math.min(end, lines.length),
+        text: lines.slice(start - 1, end).join(''),
+        complete: true,
+      },
+      numberedLines(lines, start, end),
+      allowance.limits.messageBytes,
+    );
   } else if (call.name === 'read_diff') {
     keys(args, ['fileId']);
     const fileId = text(args.fileId);
@@ -124,7 +163,7 @@ export async function callCapturedTool(
     result = { fileId, text: diff, complete: true };
   } else if (call.name === 'list_files' || call.name === 'search') {
     keys(args, call.name === 'list_files' ? ['prefix', 'limit'] : ['query', 'limit']);
-    const limit = integer(args.limit, 1000);
+    const limit = integer(args.limit, Number.MAX_SAFE_INTEGER);
     const inventory = await files(capture.sourceDirectory, allowance, signal);
     const head = capture.contextSnapshot?.head;
     const checkInventory = (value: { paths: string[]; inert: number }): void => {
@@ -152,7 +191,7 @@ export async function callCapturedTool(
       };
     } else {
       const query = text(args.query);
-      if (query.length === 0 || query.length > 256 || /[\r\n]/u.test(query)) throw new McpFailure('invalid-query');
+      if (query.length === 0 || /[\r\n]/u.test(query)) throw new McpFailure('invalid-query');
       const matches: { path: string; line: number; text: string }[] = [];
       let omitted = inventory.inert;
       let capped = false;
@@ -180,13 +219,17 @@ export async function callCapturedTool(
           }
         }
       }
-      result = {
+      result = withCitationLines(
+        {
+          matches,
+          omittedFiles: omitted,
+          capped,
+          coverage,
+          complete: omitted === 0 && !capped && !captureIncomplete,
+        },
         matches,
-        omittedFiles: omitted,
-        capped,
-        coverage,
-        complete: omitted === 0 && !capped && !captureIncomplete,
-      };
+        allowance.limits.messageBytes,
+      );
     }
     if (capture.sourceHashes !== undefined) checkInventory(await files(capture.sourceDirectory, allowance, signal));
   } else throw new McpFailure('unknown-captured-tool');

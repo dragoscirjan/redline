@@ -2,11 +2,28 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Effect } from 'effect';
 import { execaSync } from 'execa';
+import { CodeContextProvider } from '../code-context/provider.ts';
+import { McpClient } from '../mcp/client.ts';
 import { fixtureHttp } from '../mcp/http.fixture.ts';
+import { ToolDispatcher } from '../mcp/tools.ts';
+import { ModelBindings } from '../model-runtime/bindings.ts';
+import { ModelConversation } from '../model-runtime/conversation.ts';
 import { responsesReply } from '../model-runtime/drivers/openai/wire.fixture.ts';
+import { OpenAiDriver } from '../model-runtime/drivers/openai.ts';
+import { OperationalEvents } from '../observability/service.ts';
+import { ReviewEngine } from '../review/engine.ts';
+import { ReviewReuseStore } from '../review/reuse.ts';
+import { ReviewWriter } from '../review/writer.ts';
+import { GitRevisionSource } from '../revision-source/git.ts';
+import { RunBudget } from './budget.ts';
+import { createLocalReviewLayer, createReviewLayer } from './composition.ts';
 import { localConfiguration } from './configuration.fixture.ts';
+import { loadConfiguration } from './configuration.ts';
+import { ReviewApplication, type ReviewProgressObserver } from './review.ts';
 import { claims } from './warmup.fixture.ts';
+import { WarmupService } from './warmup.ts';
 
 const cleanCandidate = { version: 4, fileId: '000001', outcome: 'clean', findings: [], contextRequests: [] };
 export async function reviewFixture(
@@ -14,12 +31,21 @@ export async function reviewFixture(
   options: {
     mcpMode?: string;
     delayReviewMs?: number;
+    delayReviewForRequest?: (request: Readonly<Record<string, unknown>>) => number;
     onReview?: (root: string, repository: string) => Promise<void>;
+    onReviewRequest?: (request: Readonly<Record<string, unknown>>) => void;
     omitImpact?: boolean;
-    reviewToolValue?: string;
+    reviewToolValue?: unknown;
+    reviewToolName?: string;
+    reviewToolNameForRequest?: (request: Readonly<Record<string, unknown>>) => string | null;
+    reviewToolArguments?: unknown;
+    reviewToolIndex?: unknown;
     chatFields?: Readonly<Record<string, unknown>>;
     fenceWithoutJsonObject?: boolean;
     baseFiles?: Readonly<Record<string, string | Uint8Array>>;
+    candidateForRequest?: (request: Readonly<Record<string, unknown>>) => unknown;
+    reviewResponse?: Readonly<Record<string, unknown>>;
+    reviewFailure?: { readonly status: number; readonly message: string };
   } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), 'redline-review-'));
@@ -79,20 +105,27 @@ export async function reviewFixture(
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const body = JSON.parse(Buffer.concat(chunks).toString());
     modelRequests.push(body);
-    const review = JSON.stringify(body.messages ?? body.input).includes('redline-file-review/v13');
+    const review = JSON.stringify(body.messages ?? body.input).includes('redline-file-review/v14');
+    if (review) options.onReviewRequest?.(body);
     if (review && !notified) {
       notified = true;
       await options.onReview?.(root, repository);
     }
-    if (review && options.delayReviewMs !== undefined) {
+    const delay = options.delayReviewForRequest?.(body) ?? options.delayReviewMs;
+    if (review && delay !== undefined && delay > 0) {
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, options.delayReviewMs);
+        const timer = setTimeout(resolve, delay);
         response.once('close', () => {
           clearTimeout(timer);
           resolve();
         });
       });
       if (response.destroyed) return;
+    }
+    if (review && options.reviewFailure !== undefined) {
+      response.writeHead(options.reviewFailure.status, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: { message: options.reviewFailure.message, type: 'fixture' } }));
+      return;
     }
     const userText = (body.messages ?? body.input ?? [])
       .filter((entry: { role?: string }) => entry.role === 'user')
@@ -105,7 +138,12 @@ export async function reviewFixture(
       )
       .join('\n');
     const fileId = /"fileId":"(\d{6})"/u.exec(userText)?.[1] ?? '000001';
-    const candidateAnswer = candidate === cleanCandidate ? { ...cleanCandidate, fileId } : candidate;
+    const candidateAnswer =
+      options.candidateForRequest === undefined
+        ? candidate === cleanCandidate
+          ? { ...cleanCandidate, fileId }
+          : candidate
+        : options.candidateForRequest(body);
     const answer =
       !options.omitImpact && candidateAnswer !== null && typeof candidateAnswer === 'object'
         ? {
@@ -119,10 +157,14 @@ export async function reviewFixture(
             ...candidateAnswer,
           }
         : candidateAnswer;
+    const selectedTool =
+      options.reviewToolNameForRequest === undefined ? options.reviewToolName : options.reviewToolNameForRequest(body);
     const tool =
-      review && !toolsUsed.has(fileId)
+      review && !toolsUsed.has(fileId) && selectedTool !== null
         ? body.tools?.find((tool: { name?: string; function?: { name: string } }) =>
-            (tool.function?.name ?? tool.name ?? '').startsWith('mcp_'),
+            selectedTool === undefined
+              ? (tool.function?.name ?? tool.name ?? '').startsWith('mcp_')
+              : (tool.function?.name ?? tool.name) === selectedTool,
           )
         : undefined;
     if (tool) toolsUsed.add(fileId);
@@ -139,10 +181,13 @@ export async function reviewFixture(
           tool_calls: [
             {
               id: 'review-tool',
+              ...(options.reviewToolIndex === undefined ? {} : { index: options.reviewToolIndex }),
               type: 'function',
               function: {
                 name: toolName,
-                arguments: JSON.stringify({ value: options.reviewToolValue ?? 'review probe' }),
+                arguments: JSON.stringify(
+                  options.reviewToolArguments ?? { value: options.reviewToolValue ?? 'review probe' },
+                ),
               },
             },
           ],
@@ -163,7 +208,9 @@ export async function reviewFixture(
                         call_id: 'review-tool',
                         status: 'completed',
                         name: toolName,
-                        arguments: JSON.stringify({ value: options.reviewToolValue ?? 'review probe' }),
+                        arguments: JSON.stringify(
+                          options.reviewToolArguments ?? { value: options.reviewToolValue ?? 'review probe' },
+                        ),
                       },
                     ],
                   }
@@ -181,6 +228,7 @@ export async function reviewFixture(
                 },
               ],
               usage: { prompt_tokens: 5, completion_tokens: 10, total_tokens: 15 },
+              ...(review ? options.reviewResponse : {}),
             },
       ),
     );
@@ -222,4 +270,46 @@ export async function reviewFixture(
       await rm(root, { recursive: true, force: true });
     },
   };
+}
+
+export async function runReviewFixture(
+  fixture: Awaited<ReturnType<typeof reviewFixture>>,
+  mcp?: McpClient,
+  progress?: ReviewProgressObserver,
+) {
+  const path = join(fixture.root, 'configuration.json');
+  await writeFile(path, JSON.stringify(fixture.configuration));
+  const configuration = await Effect.runPromise(
+    loadConfiguration({ path, repository: fixture.repository, environment: fixture.environment }),
+  );
+  const request = {
+    repository: fixture.repository,
+    base: fixture.base,
+    target: { kind: 'revision' as const, head: fixture.head, comparison: 'direct' as const },
+    outputDirectory: fixture.outputDirectory,
+  };
+  const layer =
+    mcp === undefined
+      ? createLocalReviewLayer(configuration, request, fixture.environment, progress)
+      : createReviewLayer(configuration, {
+          source: new GitRevisionSource(request, fixture.environment),
+          drivers: [new OpenAiDriver()],
+          bindings: new ModelBindings(configuration.selectedCredentials),
+          conversation: new ModelConversation(),
+          mcp,
+          tools: new ToolDispatcher(),
+          warmup: new WarmupService(),
+          budget: new RunBudget(configuration.run),
+          codeContext: new CodeContextProvider(),
+          engine: new ReviewEngine(),
+          writer: new ReviewWriter(),
+          reuse: new ReviewReuseStore(),
+          events: new OperationalEvents(),
+        });
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const application = yield* ReviewApplication;
+      return yield* application.review(request);
+    }).pipe(Effect.provide(layer)),
+  );
 }

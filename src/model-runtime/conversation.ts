@@ -1,15 +1,20 @@
 import { Effect, Exit, Option, type Scope } from 'effect';
 import { BudgetFailure, type RunBudget } from '../application/budget.ts';
+import { McpFailure } from '../mcp/contracts.ts';
 import type { ToolDispatcher, ToolExecutionContext } from '../mcp/tools.ts';
 import { json, parseModelBinding, parseModelRequest } from './contracts.ts';
 import { prepareConversation } from './conversation/contracts.ts';
 import {
   ConversationFailure,
   ModelFailure,
+  TOOL_FAILURE_CODES,
+  type ConversationCheckpoint,
+  type ConversationToolRoute,
   type ConversationRequest,
   type ConversationResult,
   type ModelDriver,
   type ModelMessage,
+  type ModelResponse,
   type ResolvedModelBinding,
 } from './types.ts';
 
@@ -18,6 +23,22 @@ export interface ConversationContext {
   readonly tools: Pick<ToolDispatcher, 'call'>;
   readonly toolContext: ToolExecutionContext;
   readonly budget: RunBudget;
+  readonly onCheckpoint?: (checkpoint: ConversationCheckpoint) => void;
+  readonly onModelObservation?: (observation: {
+    readonly usage: ModelResponse['usage'] | null;
+    readonly nativeFinish: string | null;
+  }) => void;
+}
+
+function toolFailure(error: unknown, alias: string, route: ConversationToolRoute): ConversationFailure {
+  const code = error instanceof McpFailure ? TOOL_FAILURE_CODES.find((code) => code === error.code) : undefined;
+  // Only application-generated aliases cross the diagnostic boundary, never configured connection/tool names.
+  const name =
+    route.kind === 'capture' ? `capture_${route.name}` : /^mcp_\d{1,2}_\d{1,3}$/u.test(alias) ? alias : 'mcp';
+  const correctable =
+    route.kind === 'capture' &&
+    ['invalid-input', 'invalid-line-range', 'invalid-path', 'invalid-file-id', 'invalid-query'].includes(code ?? '');
+  return new ConversationFailure('tool', { name, code: code ?? 'operation-failed' }, correctable);
 }
 
 /** Execute one binding-local model/tool conversation with the caller's trusted tools and budget. */
@@ -58,6 +79,23 @@ export class ModelConversation implements ConversationRunner {
         });
         const response = yield* context.driver.generate(selected, modelRequest).pipe(
           Effect.onExit((exit) => {
+            const failure = Option.getOrUndefined(Exit.findErrorOption(exit));
+            try {
+              context.onModelObservation?.({
+                usage: Exit.isSuccess(exit)
+                  ? exit.value.usage
+                  : failure instanceof ModelFailure
+                    ? (failure.usage ?? null)
+                    : null,
+                nativeFinish: Exit.isSuccess(exit)
+                  ? exit.value.nativeFinish
+                  : failure instanceof ModelFailure
+                    ? (failure.nativeFinish ?? null)
+                    : null,
+              });
+            } catch {
+              // Observers have no authority to prevent settlement of owned reservations.
+            }
             if (Exit.isSuccess(exit))
               return context.budget.record({
                 reservation,
@@ -67,12 +105,25 @@ export class ModelConversation implements ConversationRunner {
             const error = Option.getOrUndefined(Exit.findErrorOption(exit));
             return context.budget.record({
               reservation,
-              responseBytes: 0,
+              responseBytes: error instanceof ModelFailure ? (error.recovery()?.responseBytes ?? 0) : 0,
               ...(error instanceof ModelFailure && error.usage !== undefined ? { usage: error.usage } : {}),
             });
           }),
-          Effect.mapError((error) =>
-            error instanceof ModelFailure || error instanceof BudgetFailure ? error : new ConversationFailure('model'),
+          Effect.catch((error) =>
+            Effect.gen(function* () {
+              if (error instanceof ModelFailure) {
+                const recovery = error.recovery();
+                if (recovery !== undefined) {
+                  yield* context.budget.check(bytes + recovery.responseBytes);
+                  context.onCheckpoint?.(recovery);
+                }
+              }
+              return yield* Effect.fail(
+                error instanceof ModelFailure || error instanceof BudgetFailure
+                  ? error
+                  : new ConversationFailure('model'),
+              );
+            }),
           ),
         );
         turns++;
@@ -80,6 +131,7 @@ export class ModelConversation implements ConversationRunner {
         yield* context.budget.check(bytes + responseBytes);
         if (response.finish === 'stop') {
           if (response.json === undefined) return yield* Effect.fail(new ConversationFailure('invalid-response'));
+          context.onCheckpoint?.({ continuation: response.continuation, messages: [] });
           return {
             version: 1 as const,
             kind: 'candidate' as const,
@@ -95,7 +147,7 @@ export class ModelConversation implements ConversationRunner {
           };
         }
         const messages: ModelMessage[] = [];
-        for (const call of response.toolCalls) {
+        for (const [index, call] of response.toolCalls.entries()) {
           const route = prepared.routes.get(call.name);
           if (route === undefined) return yield* Effect.fail(new ConversationFailure('invalid-response'));
           const dispatch = { ...route, arguments: call.arguments };
@@ -105,8 +157,18 @@ export class ModelConversation implements ConversationRunner {
             requestBytes: Buffer.byteLength(JSON.stringify(dispatch)),
             conversationBytes: bytes,
           });
+          let correction: ConversationFailure | undefined;
           const content = yield* Effect.scoped(context.tools.call(dispatch, context.toolContext)).pipe(
-            Effect.mapError(() => new ConversationFailure('tool')),
+            Effect.mapError((error) => (error instanceof BudgetFailure ? error : toolFailure(error, call.name, route))),
+            Effect.catch((error) => {
+              if (!(error instanceof ConversationFailure) || !error.correctable) return Effect.fail(error);
+              correction = error;
+              return Effect.succeed({
+                status: 'tool-error' as const,
+                content: { code: error.tool?.code },
+                redacted: false,
+              });
+            }),
             Effect.flatMap((result) =>
               Effect.try({
                 try: () => {
@@ -116,10 +178,7 @@ export class ModelConversation implements ConversationRunner {
                 catch: () => new ConversationFailure('invalid-response'),
               }),
             ),
-            Effect.timeoutOrElse({
-              duration: prepared.toolTimeoutMs,
-              orElse: () => Effect.fail(new ConversationFailure('tool-timeout')),
-            }),
+
             Effect.onExit((exit) =>
               context.budget.record({
                 reservation,
@@ -129,9 +188,19 @@ export class ModelConversation implements ConversationRunner {
           );
           toolCalls++;
           yield* context.budget.check();
-          if (Buffer.byteLength(content) > prepared.maxToolResultBytes)
-            return yield* Effect.fail(new ConversationFailure('tool-result-bytes'));
           messages.push({ role: 'tool' as const, callId: call.id, content });
+          if (correction !== undefined) {
+            // Every pending native call needs a result, but do not execute the rest of a rejected batch.
+            for (const pending of response.toolCalls.slice(index + 1))
+              messages.push({
+                role: 'tool',
+                callId: pending.id,
+                content: '{"status":"tool-error","code":"not-executed"}',
+              });
+            yield* context.budget.check(bytes + responseBytes + Buffer.byteLength(JSON.stringify(messages)));
+            context.onCheckpoint?.({ continuation: response.continuation, messages });
+            return yield* Effect.fail(correction);
+          }
           yield* context.budget.check(bytes + responseBytes + Buffer.byteLength(JSON.stringify(messages)));
         }
         modelRequest = yield* Effect.try({

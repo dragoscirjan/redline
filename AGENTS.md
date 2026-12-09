@@ -7,7 +7,7 @@ findings and coverage before rendering or publishing authoritative JSON.
 The target uses direct model SDKs and MCP, with Effect managing bounded execution
 and no production coding-agent runtime dependency. Do not extend the old harness.
 
-The active runtime supports help/status, immutable Git capture, bounded
+The active runtime supports help/status, immutable Git capture, shared
 MCP/captured-source tools, native OpenAI Chat/Responses conversations through
 Effect, and local Git reviews with source-validated JSON/Markdown artifacts.
 RPC, publication, other native SDK families, result-cache reuse, independent
@@ -117,7 +117,7 @@ authorization system.
   read-only tool selection, and explicit credential limits. Do not propagate
   local tool configuration into that profile or silently impose one universal
   MCP allowlist on every mode.
-- Validate tool schemas, arguments, names, and bounded results. Use subprocess
+- Validate tool schemas, arguments, names, and results. Use subprocess
   argument arrays with trusted executable/argument/environment configuration.
   Check network destinations, redirects, and credential origins, while allowing
   explicitly trusted local/private endpoints. Missing optional tools warn;
@@ -126,6 +126,13 @@ authorization system.
   growth, memory, disk, and elapsed time. Include all stages in one run budget.
   Cancellation must reach SDK requests and owned MCP work. Verify cleanup of
   owned resources without affecting unrelated processes.
+- MCP and captured-source tools have no separate Redline-imposed resource
+  quotas, lifetime, discovery, concurrency, retry, or per-operation timeout
+  limits. Explicitly configured run-wide review/model budgets still apply.
+  Reuse configured MCP connections across model calls. Launch each owned
+  stdio server once per review and close it when the review exits. Existing
+  tool authorization, validation, credential isolation, cancellation, and
+  immutable-capture requirements remain mandatory.
 - Keep captured revisions immutable. Enforce path, symlink, source-size, and
   output-location bounds. Reject invalid model output rather than guessing.
   Inline finding endpoints must map to changed lines of the authoritative

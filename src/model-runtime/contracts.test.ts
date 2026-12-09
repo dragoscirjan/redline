@@ -65,12 +65,15 @@ it.each(['messages', 'tools', 'output', 'maxOutputTokens', 'limits'])('requires 
   Reflect.deleteProperty(request, field);
   expect(() => parseModelRequest(request)).toThrow('Model invalid-request');
 });
-it.each([0, -1, 1.5, 120_001])('rejects an unbounded/invalid timeout %s', (timeoutMs) => {
-  const request = fixtureRequest();
-  expect(() => parseModelRequest({ ...request, limits: { ...request.limits, timeoutMs } })).toThrow(
-    'Model invalid-request',
-  );
-});
+it.each([0, -1, 1.5, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1])(
+  'rejects an invalid or unrepresentable timeout %s',
+  (timeoutMs) => {
+    const request = fixtureRequest();
+    expect(() => parseModelRequest({ ...request, limits: { ...request.limits, timeoutMs } })).toThrow(
+      'Model invalid-request',
+    );
+  },
+);
 it('rejects request bytes above the caller allowance', () => {
   const request = fixtureRequest();
   expect(() => parseModelRequest({ ...request, limits: { ...request.limits, maxRequestBytes: 32 } })).toThrow(

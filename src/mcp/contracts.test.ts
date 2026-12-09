@@ -51,10 +51,11 @@ describe('MCP contract guards, unit', () => {
     expect(() => keys({ id: 1, extra: 2 }, ['id'])).toThrow('invalid-input');
     expect(() => keys({}, ['id'])).toThrow('invalid-input');
   });
-  it('bounds text and rejects NUL without trimming data', () => {
+  it('accepts long text and rejects NUL without trimming data', () => {
     expect(text(' π\r\n ')).toBe(' π\r\n ');
     expect(text('x'.repeat(65_536))).toHaveLength(65_536);
-    for (const value of ['x'.repeat(65_537), 'a\0b', undefined, 3]) expect(() => text(value)).toThrow('invalid-input');
+    expect(text('x'.repeat(65_537))).toHaveLength(65_537);
+    for (const value of ['a\0b', undefined, 3]) expect(() => text(value)).toThrow('invalid-input');
   });
   it.each(['vendor.echo', 'a-b_c.2', '__proto__', 'x'.repeat(128)])(
     'preserves a valid tool identifier: %s',

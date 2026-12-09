@@ -376,7 +376,7 @@ export class GitRevisionSource implements RevisionSource {
       const exportSnapshot = async (revision: string, directory: string) => {
         await mkdir(directory, { recursive: true });
         let writtenBytes = 0;
-        let omittedSourceFiles = 0;
+        const omittedPaths = new Set<string>();
         let inertSubmodules = 0;
         const links: { path: string; target: string }[] = [];
         for (const entry of entries(await git.run(['ls-tree', '-r', '-z', revision]), false)) {
@@ -386,7 +386,7 @@ export class GitRevisionSource implements RevisionSource {
           }
           const size = Number(decode.decode(await git.run(['cat-file', '-s', entry.oid])).trim());
           if (!Number.isSafeInteger(size) || size > 128 * 1024) {
-            omittedSourceFiles += 1;
+            omittedPaths.add(entry.path);
             continue;
           }
           const data = await git.run(['cat-file', 'blob', entry.oid]);
@@ -401,9 +401,9 @@ export class GitRevisionSource implements RevisionSource {
           await mkdir(dirname(destination), { recursive: true });
           await writeFile(destination, data, { flag: 'wx' });
         }
-        return { omittedSourceFiles, inertSubmodules, links };
+        return { omittedPaths, inertSubmodules, links };
       };
-      const { omittedSourceFiles, inertSubmodules, links } = await exportSnapshot(head, sourceDirectory);
+      const { omittedPaths, inertSubmodules, links } = await exportSnapshot(head, sourceDirectory);
       let bundleBytes = 0;
       const commands: BundleGit = {
         run: (args) => git.run(args),
@@ -415,7 +415,7 @@ export class GitRevisionSource implements RevisionSource {
           await writeFile(destination, data);
         },
       };
-      await buildBundle(
+      const files = await buildBundle(
         {
           base,
           head,
@@ -437,9 +437,14 @@ export class GitRevisionSource implements RevisionSource {
         resolve(root, gitPath(await original.run(['rev-parse', '--git-common-dir']))),
       );
       const repositoryIdentity = `local/${digest(Buffer.from(commonDirectory))}`;
+      const omittedRequiredSourceFiles = files.filter(
+        (file) => file.reviewed && file.newPath !== null && omittedPaths.has(file.newPath),
+      ).length;
       const coverage = {
         excludedUntrackedFiles: ignoredUntracked.length,
-        omittedSourceFiles,
+        omittedSourceFiles: omittedPaths.size,
+        omittedRequiredSourceFiles,
+        omittedContextSourceFiles: omittedPaths.size - omittedRequiredSourceFiles,
         inertSymlinks: links.length,
         inertSubmodules,
       };
@@ -447,7 +452,7 @@ export class GitRevisionSource implements RevisionSource {
         join(output, 'capture.json'),
         `${JSON.stringify(
           {
-            version: 1,
+            version: 2,
             vcs: 'git',
             repositoryIdentity,
             requestedBase,

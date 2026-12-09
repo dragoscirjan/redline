@@ -6,6 +6,7 @@ export interface FixtureOptions {
   readonly environment?: Readonly<Record<string, string | undefined>>;
   readonly cancelled?: () => void;
   readonly onCall?: (name: string) => void;
+  readonly beforeCall?: (name: string) => Promise<void>;
   readonly spawnChild?: () => void;
 }
 export function fixtureServer(options: FixtureOptions = {}): Server {
@@ -98,8 +99,18 @@ export function fixtureServer(options: FixtureOptions = {}): Server {
     if (request.params?.cursor === undefined) return { tools: tools.slice(0, 4), nextCursor: 'second' };
     return { tools: tools.slice(4) };
   });
+  let pairedCalls = 0;
+  let releasePair!: () => void;
+  const pair = new Promise<void>((resolve) => {
+    releasePair = resolve;
+  });
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+    if (options.mode === 'paired-echo') {
+      if (++pairedCalls === 2) releasePair();
+      await pair;
+    }
     options.onCall?.(request.params.name);
+    await options.beforeCall?.(request.params.name);
     const args = request.params.arguments ?? {};
     const value = typeof args.value === 'string' ? args.value : '';
     if (options.mode === 'delayed-echo') await new Promise<void>((resolve) => setTimeout(resolve, 100));

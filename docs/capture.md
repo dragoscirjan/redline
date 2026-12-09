@@ -81,6 +81,10 @@ Concurrent changes to captured working files, index bytes or HEAD cause failure 
 | `bundle/base-files/`             | Captured base content where required.                                                             |
 | `bundle/raw/`, `bundle/commits/` | Bounded Git change and history records.                                                           |
 
+`capture.json` version 2 keeps the total `coverage.omittedSourceFiles` and separates it into `omittedRequiredSourceFiles` and `omittedContextSourceFiles`. The first counts required changed head-source exports omitted by the 128 KiB per-file limit. The second counts other omitted head-source exports, including oversized unchanged or excluded files. Their sum equals the total. These counters do not claim exhaustive dependency or evidence coverage.
+
+Unrelated context omissions remain visible limitations but do not alone block a local review. Required changed-file source omissions still block completion. If a candidate requires evidence from an omitted context file, it must resolve that evidence from authoritative captured source or withdraw the unsupported candidate. Unresolved validation and unfinished required file reviews remain blocking. Limits and omission counts are not waived.
+
 Eligibility uses built-in exclusions plus any valid `.redline/review-eligibility.json` from the trusted committed base. Head or working-tree policy edits cannot change their own eligibility. Binary files, lock files and generated/vendor directories are excluded deterministically. The scratch index is cleared before bundle generation so captured working-tree attributes do not become a classification policy. Required base blobs must be captured successfully; cancellation, timeouts and byte-limit failures are not converted into missing base files. Gitlink base entries remain inert rather than being treated as source blobs.
 
 The bundle is context, not a review result. No findings, clean-review verdict or publication object is produced.

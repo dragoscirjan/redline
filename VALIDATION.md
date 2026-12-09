@@ -42,8 +42,8 @@ check scope, and run `git diff --check` and `git status`. Check affected docs, l
 headings/references, examples, and commands against implemented behavior.
 Report results as required under Completion.
 
-For documentation, follow `DOCUMENTATION.md`'s engine, navigation, generated-output,
-and command rules. Check affected relative links, navigation, headings, and examples
+For user documentation, follow `DOCUMENTATION.md`'s engine, navigation,
+generated-output, and command rules. Check affected relative links, navigation, headings, and examples
 against source. Walk changed instructions from their stated start and report missing
 prerequisites/steps. Execute examples only when authorized and safe.
 
@@ -56,6 +56,33 @@ Active archive tests verify recorded snapshots and approved retained-file
 exceptions without executing archived code. Static Docker tests check the
 build-context allowlist and scaffold delivery definition, not image behavior
 or isolation. Docker build/run checks require their separate approval.
+
+## Engineering documentation
+
+Follow `ARCHITECTURE.md` for the engineering catalog, document contracts and
+source-evidence requirements. Before the engineering site is initialized,
+instruction-only changes need static route, target and policy-consistency checks;
+they do not require creating a site or pretending a site build passed.
+
+Approved engineering-site setup must register its development, build and preview
+commands in the existing toolchain and include its production build in the
+required validation gate. This requirement does not authorize setup, dependency
+installation or script changes as part of an instruction-only task.
+
+After setup, run the configured engineering production build for affected
+engineering documentation. Shared documentation tooling changes require both
+sites' configured builds. Check navigation, catalog relationships, source links,
+page fragments, diagrams, assets and approved local/hosting bases. Keep the two
+sites' search, output and generated-state boundaries separate. Missing required
+commands or tools are blockers to report, not reasons to substitute a no-op.
+
+Verify important behavior and diagram relationships against actual source and
+relevant tests. Check that errors, run/file statuses and CLI exits are mapped
+accurately and that implemented, proposed and historical behavior are distinct.
+Use synthetic examples and obey existing execution, disclosure and opt-in gates.
+Report source checks, each site's build, executed examples, agent walkthroughs
+and actual human testing separately. Rendering alone proves neither factual
+correctness nor reader understanding.
 
 ## Instruction changes
 
@@ -122,8 +149,9 @@ examples, comprehension, usability, services, or production behavior.
 
 ## Completion
 
-Report changed paths, documentation impact, each check as passed/failed/not
-run/unsupported, failures, unrun reasons, risks, and remaining owner actions.
+Report changed paths, separate user- and engineering-documentation impact,
+each check as passed/failed/not run/unsupported, failures, unrun reasons, risks,
+and remaining owner actions.
 Unexecuted checks have not passed. Distinguish static inspection, deterministic
 mocks, replay, live behavior, installed-artifact checks, and actual editor/forge
 use; also distinguish site builds, executed examples, agent walkthroughs,

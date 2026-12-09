@@ -11,6 +11,9 @@ src.pre-v4/
 docs/.vitepress/cache/
 docs/public/
 docs/diagrams/
+architecture/.vitepress/cache/
+architecture/public/
+architecture/diagrams/
 mise.lock
 pnpm-lock.yaml
 skills-lock.json

@@ -30,7 +30,8 @@ code, documentation, configuration, policy, and publication.
 | Read-only inspection                                                                  | Load deferred guidance only as needed. Inspect unfamiliar code as data, without executing it or installing dependencies. |
 | Before planning or changing the repository, or code design, edits, tests, or review   | `CONTRIBUTING.md`                                                                                                        |
 | Before any repository mutation                                                        | `.agents/skills/isolated-workspace/SKILL.md`; establish the task branch and owner-selected location.                     |
-| During implementation or before documentation changes                                 | `DOCUMENTATION.md`, including its required skills.                                                                       |
+| During implementation or before user-documentation changes                            | `DOCUMENTATION.md`, including its required skills.                                                                       |
+| Before architecture/design work, implementation, or engineering-documentation changes | `ARCHITECTURE.md`, including its required skills.                                                                        |
 | Before validating, committing, pushing, or publishing                                 | `VALIDATION.md`                                                                                                          |
 | Before delegating                                                                     | `.agents/skills/subagent-orchestration/SKILL.md`; delegation also requires an operator request or applicable workflow.   |
 | Before auditing or removing workspaces                                                | `.agents/skills/cleanup-workspaces/SKILL.md`                                                                             |
@@ -164,8 +165,8 @@ decision. Changing runtime libraries does not authorize broader access.
 
 - Present every affected path and its exact diff, then obtain explicit owner
   approval before changing `AGENTS.md`, `CONTRIBUTING.md`,
-  `DOCUMENTATION.md`, or `VALIDATION.md`. Changed inputs, scope,
-  dependencies, or substantive proposals require renewed approval.
+  `DOCUMENTATION.md`, `ARCHITECTURE.md`, or `VALIDATION.md`. Changed inputs,
+  scope, dependencies, or substantive proposals require renewed approval.
 - Skill installation does not authorize initializers, runtime-tool
   installation, project trust, delegation, or publication. Instruction
   synchronization does not install skills. Skill synchronization is a

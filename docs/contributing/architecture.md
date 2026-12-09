@@ -4,7 +4,7 @@ search: false
 
 # Architecture and implementation status
 
-Implemented module and retained evidence.
+Historical architecture and retained evidence. For the current runtime, use the [engineering overview](https://github.com/dragoscirjan/redline/blob/main/architecture/overview.md) and [document catalog](https://github.com/dragoscirjan/redline/blob/main/architecture/index.md). This page preserves earlier explanations, diagrams and incoming anchors.
 
 The diagrams on this page describe source pinned to [commit `686ccc2`](https://github.com/dragoscirjan/redline/tree/686ccc2706629ca46685771ac0fbe07f8eb76ad7). They describe that historical checkpoint, not the subsequently implemented [MCP module](./mcp.md), [native OpenAI driver](./model-drivers.md), [bounded conversation module](./conversations.md), [warmup diagnostics](./warmup.md), or [local review command](../get-started/first-review.md). The [capture lifecycle](./capture.md#capture-lifecycle) is explained beside its module API.
 

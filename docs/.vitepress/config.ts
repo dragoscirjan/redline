@@ -81,7 +81,7 @@ export default defineConfig({
       message:
         '<a href="https://github.com/dragoscirjan/redline">Source</a> · <a href="' +
         (process.env.DOCS_BASE ?? '/') +
-        'contributing/">Contributors</a>',
+        'contributing/">Contributors</a> · <a href="https://github.com/dragoscirjan/redline/blob/main/architecture/index.md">Engineering source</a>',
     },
   },
 });

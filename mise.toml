@@ -44,8 +44,17 @@ run = [
 ]
 
 [tasks.docs]
-description = "Build the active VitePress documentation site"
-run = "pnpm run docs"
+description = "Build the user and engineering VitePress sites"
+run = ["pnpm run docs", "pnpm run architecture:build"]
+[tasks.architecture]
+description = "Build the engineering documentation site"
+run = "pnpm run architecture:build"
+[tasks."architecture:serve"]
+description = "Serve engineering documentation on port 5174"
+run = "pnpm run architecture:serve"
+[tasks."architecture:preview"]
+description = "Preview the engineering documentation build"
+run = "pnpm run architecture:preview"
 
 [tasks."docs:serve"]
 description = "Serve the active documentation site"

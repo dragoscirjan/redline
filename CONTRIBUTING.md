@@ -8,8 +8,10 @@ locations, safety, and authority.
 1. Confirm the outcome, required issue, acceptance criteria, and owner agreement.
 2. Establish the task branch/location; verify ownership for same-task continuation.
 3. Implement a focused change under the rules below.
-4. Follow `DOCUMENTATION.md` during implementation; update affected guidance
-   in the same change or give a concrete no-change reason.
+4. During implementation, assess user-documentation impact under
+   `DOCUMENTATION.md` and engineering-documentation impact under
+   `ARCHITECTURE.md`. Update affected material in the same change or give a
+   concrete, impact-based reason why an update is not needed.
 5. Follow `VALIDATION.md` and report its required evidence.
 6. Follow the delivery procedure below. No phase authorizes the next.
 
@@ -43,8 +45,9 @@ V8 coverage, plus `@tempel/eslint`, `@tempel/prettier`, and `@tempel/commitlint`
 Keep project-owned TypeScript configurations. Adding or replacing a package
 manager, task runner, formatter, or test framework still requires an accepted
 design change. Follow `package.json`, `pnpm-lock.yaml`,
-`pnpm-workspace.yaml`, and `mise.toml`. Keep product guidance and design
-decisions under `docs/`; follow `DOCUMENTATION.md` for its ownership and commands.
+`pnpm-workspace.yaml`, and `mise.toml`. Keep user documentation under `docs/`
+and engineering documentation under `architecture/`. Follow `DOCUMENTATION.md`
+and `ARCHITECTURE.md` respectively for ownership and approved site setup.
 
 ### Agent assets
 
@@ -216,8 +219,9 @@ replacement behavior is delivered; do not claim proposed files/flags exist.
 
 Use the branch/location rules in `AGENTS.md`, Conventional Commits, and
 `VALIDATION.md`'s required gate before pushing. Open an issue-linked PR with
-relevant docs, changed-behavior tests, documentation assessment, check results,
-unsupported behavior, and gaps. Follow `AGENTS.md` for merge/publication authority.
+relevant docs, changed-behavior tests, separate user- and engineering-documentation
+impact assessments, check results, unsupported behavior, and gaps. Follow
+`AGENTS.md` for merge/publication authority.
 
 When publication is restored under its separate approval, publish a start
 notification into the managed summary before review; replace it with completion

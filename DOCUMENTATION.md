@@ -36,9 +36,11 @@ within the matching section instead of organizing navigation by source modules.
   - `artifacts.md`: report files, fields, and source-validation limits.
   - `security.md`: source disclosure, execution, credentials, and container limits.
   - `support.md`: supported capabilities and unavailable or planned behavior.
-- `docs/contributing/`: a separate landing page and sidebar for development,
-  validation, architecture, module APIs, maintenance evidence, a roadmap, and
-  design records. Keep proposed contracts under `docs/contributing/design/`.
+
+Engineering documentation belongs in the separate `architecture/` site, governed
+by `ARCHITECTURE.md`, not in the primary user-documentation hierarchy. Existing
+`docs/contributing/` routes remain available until a separately approved migration
+maps their technical content to engineering locations and preserves incoming links.
 
 Use a VitePress home layout with a short purpose statement, a primary Get started
 action, a secondary results/reference action, and a small verified example.
@@ -51,9 +53,10 @@ sidebar by those tasks. Enable local search and preserve appearance controls,
 on-page outlines, and a useful next-page sequence. Order first use as
 installation, model configuration, first review, then results.
 
-Expose Contributors only through a low-prominence footer or secondary utility
-link. Give `/contributing/` its own sidebar. Exclude implementation-only pages
-and compatibility pointers from user search. Contributor pages must never be
+Expose the engineering site only through a low-prominence footer or secondary
+utility link once that site is available. Until an approved migration, existing
+`/contributing/` pages keep their separate sidebar. Exclude implementation-only
+pages and compatibility pointers from user search. Engineering pages must never be
 prerequisites for ordinary use. Link authoritative root policy instead of copying
 it. A required unavailable distribution or capability must remain an explicit
 limitation, not an instruction to improvise contributor setup.
@@ -61,7 +64,7 @@ limitation, not an instruction to improvise contributor setup.
 Preserve useful incoming URLs and anchors when reorganizing pages. Update owned
 links and use concise compatibility pointers for moved pages, outside primary
 navigation and search. Preserve documentation assets and accurate technical
-material while moving implementation detail into the contributor section.
+material when an approved migration moves it into `architecture/`.
 
 Runtime refactors must preserve the user-first website and reading paths.
 Replacing runtime internals does not authorize replacing user documentation
@@ -71,7 +74,9 @@ with an implementation status report or module index.
 
 - `README.md`: introduction and first-use/contributor links.
 - `docs/`: user documentation following the topic map above.
-- `docs/contributing/`: secondary implementation and contributor documentation.
+- `architecture/`: engineering documentation governed by `ARCHITECTURE.md`.
+- `docs/contributing/`: existing secondary pages, preserved until an approved
+  migration establishes their canonical engineering locations.
 - `docs/.vitepress/config.ts`: navigation, sidebar, and `DOCS_BASE`.
   Register new product pages here.
 - `AGENTS.md`, `CONTRIBUTING.md`, `VALIDATION.md`: workflow, contribution,
@@ -80,9 +85,10 @@ with an implementation status report or module index.
   never author edits.
 
 Keep CLI/Actions references aligned with interfaces and docs with implementation.
-Use `docs/contributing/roadmap.md` and accepted contributor design records for
-plans, not policy or delivery claims. The planned forges/editors in
-`CONTRIBUTING.md`, including IntelliJ, are not supported integrations.
+Use clearly labeled roadmaps and design records for plans, not policy or
+delivery claims. Existing records under `docs/contributing/` remain until an
+approved engineering catalog maps their migration. The planned forges/editors
+in `CONTRIBUTING.md`, including IntelliJ, are not supported integrations.
 
 ## Writing and maintenance
 
@@ -96,13 +102,13 @@ Assess impact during implementation: update affected guidance, examples,
 references, and navigation in the same change, or give a concrete no-change reason.
 For every added or changed user-facing capability, command, option,
 configuration setting, integration, or workflow, update the affected user guides,
-reference, examples, and navigation in the same change. Put implementation-only
-additions in the contributor section. Do not defer documentation to later work.
+reference, examples, and navigation in the same change. For implementation-only
+additions, follow `ARCHITECTURE.md`. Do not defer documentation to later work.
 
-Whenever a page, section, or supported workflow is added, moved, or removed,
-update this document's topic map and placement rules to cover the addition or
-change. Obtain the required exact-diff approval before editing this protected
-file. Keep the approved structure and the actual site aligned.
+Whenever a user-documentation page, section, or workflow is added, moved, or
+removed, update this document's topic map and placement rules to cover the
+addition or change. Obtain the required exact-diff approval before editing this
+protected file. Keep the approved structure and the actual site aligned.
 
 Refactor unclear affected material rather than append repetition; unrelated
 cleanup/site rewrites require separate approval.
@@ -120,6 +126,8 @@ Keep the approved VitePress site and its configuration, theme, plugins, commands
 package manager, and Python environment. `docs/.vitepress/config.ts`,
 `package.json`, `pnpm-lock.yaml`, and `mise.toml` own configuration/tooling.
 Do not initialize a competing site or change tools merely to write docs.
+The separate engineering site follows `ARCHITECTURE.md` and shares the locked
+toolchain. This policy does not initialize or configure that site.
 
 Preserve any approved documentation system, including MkDocs. If systems compete
 or ownership is unclear, ask before choosing or changing configuration. With no

@@ -2,17 +2,76 @@
 
 ## Audience and tasks
 
-Write for developers familiar with Git, terminals, and standard tools but new
-to Redline. Cover installation, model setup, local/PR review, findings,
-troubleshooting, and safe contribution. Explain project-specific prerequisites,
-actions, results, and limits; keep architecture/releases out of first review.
-Distinguish usable behavior on the documented revision from planned targets.
+Write `docs/` for Redline users first. Assume familiarity with Git, terminals,
+and standard tools, but no knowledge of Redline or its implementation. Cover
+installation, model setup, supported review workflows, findings, and
+troubleshooting. Explain prerequisites, actions, results, and limits. Keep
+contributor setup, architecture, contracts, and release procedures outside the
+user journey. Distinguish usable behavior on the documented revision from plans.
+Name the documented distribution and revision. Do not present an unreleased
+candidate as the published npm package or advertise gated integrations as usable.
+
+## Website structure and presentation
+
+Keep these user-facing sections as the canonical topic map. Add task pages
+within the matching section instead of organizing navigation by source modules.
+
+- `docs/index.md`: product overview, local review example, and first-use actions.
+- `docs/get-started/`:
+  - `index.md`: prerequisites and installation of an identified distribution.
+  - `configuration.md`: connect one supported model with private configuration.
+  - `first-review.md`: run a local review and recognize its result.
+- `docs/guides/`:
+  - `index.md`: choose a task.
+  - `select-changes.md`: committed, staged, unstaged, and untracked changes.
+  - `results.md`: findings, coverage, omissions, and saved reports.
+  - `models-and-budgets.md`: choose supported protocols and execution budgets.
+  - `mcp.md`: configure trusted tools and understand their access.
+  - `docker.md`: use an identified container candidate within its stated limits.
+  - `troubleshooting.md`: recover from setup and review failures.
+- `docs/reference/`:
+  - `index.md`: choose a lookup topic.
+  - `cli.md`: commands, options, and exit status.
+  - `configuration.md`: settings, defaults, credentials, and precedence.
+  - `artifacts.md`: report files, fields, and source-validation limits.
+  - `security.md`: source disclosure, execution, credentials, and container limits.
+  - `support.md`: supported capabilities and unavailable or planned behavior.
+- `docs/contributing/`: a separate landing page and sidebar for development,
+  validation, architecture, module APIs, maintenance evidence, a roadmap, and
+  design records. Keep proposed contracts under `docs/contributing/design/`.
+
+Use a VitePress home layout with a short purpose statement, a primary Get started
+action, a secondary results/reference action, and a small verified example.
+Keep checkout builds, module APIs, issue histories, and design proposals off the
+homepage. Put necessary source-disclosure, cost, and execution warnings before
+the relevant user action, with links to fuller safety guidance.
+
+Primary navigation contains Get started, Guides, and Reference. Group the user
+sidebar by those tasks. Enable local search and preserve appearance controls,
+on-page outlines, and a useful next-page sequence. Order first use as
+installation, model configuration, first review, then results.
+
+Expose Contributors only through a low-prominence footer or secondary utility
+link. Give `/contributing/` its own sidebar. Exclude implementation-only pages
+and compatibility pointers from user search. Contributor pages must never be
+prerequisites for ordinary use. Link authoritative root policy instead of copying
+it. A required unavailable distribution or capability must remain an explicit
+limitation, not an instruction to improvise contributor setup.
+
+Preserve useful incoming URLs and anchors when reorganizing pages. Update owned
+links and use concise compatibility pointers for moved pages, outside primary
+navigation and search. Preserve documentation assets and accurate technical
+material while moving implementation detail into the contributor section.
+
+Runtime refactors must preserve the user-first website and reading paths.
+Replacing runtime internals does not authorize replacing user documentation
+with an implementation status report or module index.
 
 ## Sources and ownership
 
 - `README.md`: introduction and first-use/contributor links.
-- `docs/`: guides, references, architecture, benchmarks, and maintenance;
-  `docs/get-started/`: install, configuration, first review.
+- `docs/`: user documentation following the topic map above.
+- `docs/contributing/`: secondary implementation and contributor documentation.
 - `docs/.vitepress/config.ts`: navigation, sidebar, and `DOCS_BASE`.
   Register new product pages here.
 - `AGENTS.md`, `CONTRIBUTING.md`, `VALIDATION.md`: workflow, contribution,
@@ -21,9 +80,9 @@ Distinguish usable behavior on the documented revision from planned targets.
   never author edits.
 
 Keep CLI/Actions references aligned with interfaces and docs with implementation.
-Use `docs/roadmap.md` and accepted design records for plans, not policy or
-delivery claims. The planned forges/editors in `CONTRIBUTING.md`, including
-IntelliJ, are not supported integrations.
+Use `docs/contributing/roadmap.md` and accepted contributor design records for
+plans, not policy or delivery claims. The planned forges/editors in
+`CONTRIBUTING.md`, including IntelliJ, are not supported integrations.
 
 ## Writing and maintenance
 
@@ -35,6 +94,16 @@ stop/report/approval rule.
 
 Assess impact during implementation: update affected guidance, examples,
 references, and navigation in the same change, or give a concrete no-change reason.
+For every added or changed user-facing capability, command, option,
+configuration setting, integration, or workflow, update the affected user guides,
+reference, examples, and navigation in the same change. Put implementation-only
+additions in the contributor section. Do not defer documentation to later work.
+
+Whenever a page, section, or supported workflow is added, moved, or removed,
+update this document's topic map and placement rules to cover the addition or
+change. Obtain the required exact-diff approval before editing this protected
+file. Keep the approved structure and the actual site aligned.
+
 Refactor unclear affected material rather than append repetition; unrelated
 cleanup/site rewrites require separate approval.
 

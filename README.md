@@ -6,9 +6,9 @@ This revision is unreleased. Production review/release automation remains parked
 
 ## Run your first local review
 
-Follow the [local review guide](docs/index.md) to prepare private `~/.config/redline/redline.json` configuration, select model credentials and capture a committed or working-tree change. Use `--config <absolute-path>` to select a different trusted file. The guide explains source disclosure, unsandboxed MCP tools, artifact locations, exit codes and limitations.
+Start with [installation](docs/get-started/index.md), [private model configuration](docs/get-started/configuration.md), then [your first review](docs/get-started/first-review.md) and [the results](docs/guides/results.md). Use `--config <absolute-path>` to select a different trusted file. These guides explain source disclosure, unsandboxed MCP tools, artifact locations, exit codes and limitations.
 
-For tarball installation and tested Linux amd64 container checks, use the [CLI/Docker candidate guide](docs/cli-docker-candidate.md). This is an unreleased candidate, not an update to the published package.
+For container use and its tested Linux amd64 limits, use [Run with Docker](docs/guides/docker.md). Development setup and packaging evidence are separate [contributor documentation](docs/contributing/index.md).
 
 From an approved contributor checkout:
 
@@ -22,13 +22,13 @@ The status reports `phase: "local-review"`, `review: "local-git"`, `docker: "loc
 
 ## Understand the runtime
 
-- [Git capture](docs/capture.md) covers immutable revisions, working-tree modes, eligibility and capture bounds.
-- [MCP and captured-source tools](docs/mcp.md) covers selected connections, permissions, credentials and owned cleanup. Bare local execution is not a sandbox.
-- [Native OpenAI drivers](docs/model-drivers.md) covers reasoning, continuation and native API differences.
-- [Bounded conversations](docs/conversations.md) covers candidate execution and shared model/tool allowances. Candidate JSON is not a validated review.
-- [Warmup diagnostics](docs/warmup.md) distinguishes actual observations from model readiness claims.
-- [Local review contract](docs/local-review-contract.md) records the approved configuration, CLI and artifact migration for #262.
-- [Architecture and remaining work](docs/architecture.md) distinguishes implemented local review from later adapters and historical diagrams.
+- [Git capture](docs/contributing/capture.md) covers immutable revisions, working-tree modes, eligibility and capture bounds.
+- [MCP and captured-source tools](docs/contributing/mcp.md) covers selected connections, permissions, credentials and owned cleanup. Bare local execution is not a sandbox.
+- [Native OpenAI drivers](docs/contributing/model-drivers.md) covers reasoning, continuation and native API differences.
+- [Bounded conversations](docs/contributing/conversations.md) covers candidate execution and shared model/tool allowances. Candidate JSON is not a validated review.
+- [Warmup diagnostics](docs/contributing/warmup.md) distinguishes actual observations from model readiness claims.
+- [Local review contract](docs/contributing/design/local-review-contract.md) records the approved configuration, CLI and artifact migration for #262.
+- [Architecture and remaining work](docs/contributing/architecture.md) distinguishes implemented local review from later adapters and historical diagrams.
 
 Review policy version 13 retains the preceding review criteria and updates only direct-runtime tool instructions. Findings require changed-line anchors and byte-identical captured-source evidence. Graph identities alone are not source authority. The local integration uses bounded static-head context and configured tools, without a new impact planner.
 
@@ -44,7 +44,7 @@ mise run validate
 
 The gate checks formatting, types, lint, active Vitest/Bats tests, documentation and commit messages. Tests use temporary repositories, synthetic MCP servers, native SDK loopbacks and offline-installed Node/Bun packages. They do not establish live-provider quality, billing behavior, mixed-SDK acceptance, Docker isolation, forge/editor use, or production automation.
 
-See [VALIDATION.md](VALIDATION.md) and the [quality guide](docs/quality.md) for scope and reporting. Passing checks does not authorize a commit, publication, merge or release.
+See [VALIDATION.md](VALIDATION.md) and the [quality guide](docs/contributing/quality.md) for scope and reporting. Passing checks does not authorize a commit, publication, merge or release.
 
 ## Historical implementation
 

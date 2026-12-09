@@ -40,7 +40,9 @@ const escapeXml = (value: string): string => value.replaceAll('&', '&amp;').repl
 function currentLineCount(path: string): number {
   const cached = sourceLines.get(path);
   if (cached !== undefined) return cached;
-  const count = read(path).replace(/\n$/u, '').split(/\r?\n/u).length;
+  // Specifications retain historical pinned paths; the module explanation moved with the user-first site.
+  const currentPath = path === 'docs/capture.md' ? 'docs/contributing/capture.md' : path;
+  const count = read(currentPath).replace(/\n$/u, '').split(/\r?\n/u).length;
   sourceLines.set(path, count);
   return count;
 }
@@ -85,8 +87,8 @@ describe('source-backed documentation diagrams', () => {
   });
 
   it('places diagrams beside their explanations without a separate gallery page', () => {
-    const architecture = read('docs/architecture.md');
-    const capture = read('docs/capture.md');
+    const architecture = read('docs/contributing/architecture.md');
+    const capture = read('docs/contributing/capture.md');
     expect(architecture).toContain('/diagrams/scaffold-overview.svg');
     expect(architecture).toContain('/diagrams/review-collaboration.svg');
     expect(capture).toContain('/diagrams/git-capture-sequence.svg');

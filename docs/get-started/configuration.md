@@ -24,6 +24,12 @@ credentials for models or tools.
 
 ## Initialize private configuration
 
+This workflow requires the next-release source candidate at
+[`1bd33e9`](https://github.com/dragoscirjan/redline/commit/1bd33e9eb46d5d937fddac80db114206f86abe9b)
+or a later revision containing these commands. That commit adds `init`, `config`,
+and the provider/model pickers. The published npm package
+`@dragoscirjan/redline@1.2.2` does not provide this workflow.
+
 Keep configuration outside the canonical repository you will review. In an
 interactive terminal, run:
 
@@ -122,6 +128,7 @@ not the key itself:
 ```sh
 redline init --provider openai --config /absolute/private/hosted.json \
   --non-interactive --model YOUR_HOSTED_MODEL_ID \
+  --endpoint https://api.openai.com/v1 --protocol openai-chat-completions \
   --credential-env REDLINE_MODEL_KEY
 ```
 

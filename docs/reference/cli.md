@@ -75,10 +75,18 @@ catalogs use direct model-ID input. The credential-variable prompt appears after
 model selection. This is static metadata only, not authenticated account discovery;
 no key values are read and no endpoint is queried. `--model` bypasses the picker.
 
-`--non-interactive` disables prompts and requires `--model`. Local setup also
-requires `--endpoint`; hosted providers already supply their API URL.
-`--protocol` defaults to `openai-chat-completions`, which calls `/chat/completions`.
-`openai-responses` calls `/responses` and requires actual Responses compatibility.
+`--non-interactive` disables prompts and requires `--model`. A nonempty `CI`
+value other than `false` also disables prompts, even when stdin is a TTY. Local
+setup requires `--endpoint`. Hosted providers supply their API URL, but
+account-specific templates require a complete explicit `--endpoint` during
+unattended setup. Unresolved templates fail without creating a file.
+
+`--protocol` follows compatible catalog metadata for hosted providers. OpenAI's
+bundled entry defaults to `openai-responses`, not Chat. Local or explicit endpoint
+overrides default to `openai-chat-completions`, which calls `/chat/completions`.
+To select OpenAI Chat explicitly, provide both `--endpoint https://api.openai.com/v1`
+and `--protocol openai-chat-completions`. `openai-responses` calls `/responses` and
+requires actual Responses compatibility.
 `--auth none` sends no authorization and is the local default. `api-key` is the
 hosted default. `--credential-env` selects the variable's name, never its value.
 OpenAI defaults to `OPENAI_API_KEY`; OpenRouter defaults to `OPENROUTER_API_KEY`.

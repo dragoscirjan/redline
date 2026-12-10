@@ -293,12 +293,14 @@ export function addConfigurationCommands(
             process.stderr.write('redline: warning: configuration target already exists; unchanged\n');
             return;
           }
-          if (options.nonInteractive || !process.stdin.isTTY) providerDefaults(options, command);
-          if (!options.nonInteractive && process.stdin.isTTY && !(await promptInitialization(options, command))) {
+          const interactive =
+            !options.nonInteractive && process.stdin.isTTY === true && (!environment.CI || environment.CI === 'false');
+          if (!interactive) providerDefaults(options, command);
+          if (interactive && !(await promptInitialization(options, command))) {
             process.stderr.write('redline: initialization cancelled; no file created\n');
             return;
           }
-          if (!options.endpoint || !options.model)
+          if (!options.endpoint || !options.model || /\{[^}]+\}/u.test(options.endpoint))
             throw new ConfigurationFailure('config-init-input-required', 'endpoint/model');
           if (!['none', 'api-key'].includes(options.auth))
             throw new ConfigurationFailure('config-init-input-invalid', 'auth');

@@ -10,7 +10,7 @@ import { reviewFixture } from '../application/review.fixture.ts';
 const binary = fileURLToPath(new URL('../../bin/redline.mjs', import.meta.url));
 async function run(home: string, args: string[], environment: NodeJS.ProcessEnv = {}) {
   return execa('bun', [binary, ...args], {
-    env: { ...environment, HOME: home, USERPROFILE: home, REDLINE_ENV: 'bun' },
+    env: { PATH: process.env.PATH, ...environment, HOME: home, USERPROFILE: home, REDLINE_ENV: 'bun' },
     extendEnv: false,
     reject: false,
     timeout: 6000,
@@ -325,6 +325,47 @@ it('preserves explicit hosted proxy and credential reference overrides', async (
       baseURL: 'http://127.0.0.1:1/v1',
       credential: { kind: 'api-key', reference: 'TRUSTED_GATEWAY_KEY' },
     });
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+it('rejects unresolved catalog connection templates in unattended setup without saving', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'redline-template-'));
+  try {
+    const result = await run(home, [
+      'init',
+      '--non-interactive',
+      '--provider',
+      'cloudflare-workers-ai',
+      '--model',
+      'chosen-model',
+    ]);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain('config-init-input-required');
+    await expect(readFile(join(home, '.config/redline/redline.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+it('accepts a complete endpoint override for an account-specific catalog connection', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'redline-template-override-'));
+  const endpoint = 'https://api.cloudflare.com/client/v4/accounts/example-account/ai/v1';
+  try {
+    const result = await run(home, [
+      'init',
+      '--non-interactive',
+      '--provider',
+      'cloudflare-workers-ai',
+      '--model',
+      'chosen-model',
+      '--endpoint',
+      endpoint,
+    ]);
+    expect(result.exitCode).toBe(0);
+    const stored = JSON.parse(await readFile(join(home, '.config/redline/redline.json'), 'utf8'));
+    expect(stored.bindings[0].baseURL).toBe(endpoint);
   } finally {
     await rm(home, { recursive: true, force: true });
   }

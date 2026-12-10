@@ -29,13 +29,13 @@ const ui = vi.hoisted(() => ({
 }));
 vi.mock('@clack/prompts', () => ({ ...ui, isCancel: (value: unknown) => typeof value === 'symbol' }));
 
-async function terminal(home: string, args: string[] = ['init']) {
+async function terminal(home: string, args: string[] = ['init'], environment: NodeJS.ProcessEnv = {}) {
   const descriptor = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
   Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
   const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
   const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   try {
-    return await main(args, { HOME: home, USERPROFILE: home });
+    return await main(args, { ...environment, HOME: home, USERPROFILE: home });
   } finally {
     stdout.mockRestore();
     stderr.mockRestore();
@@ -185,6 +185,51 @@ it.each([
     expect(matches.map((option) => option.value)).toEqual([...expected]);
     expect((prompt?.options ?? []).filter((option) => prompt?.filter?.('', option))).toEqual(prompt?.options);
     expect(prompt?.options.find((option) => option.value === 'anthropic')?.disabled).toBe(true);
+    await expect(readFile(join(home, '.config/redline/redline.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+it.each(['true', '1'])('does not prompt on a TTY when CI=%s', async (ci) => {
+  const home = await mkdtemp(join(tmpdir(), 'redline-ci-tty-'));
+  ui.autocomplete.mockReset().mockRejectedValue(new Error('CI must not prompt'));
+  ui.select.mockReset().mockRejectedValue(new Error('CI must not prompt'));
+  ui.text.mockReset().mockRejectedValue(new Error('CI must not prompt'));
+  ui.confirm.mockReset().mockRejectedValue(new Error('CI must not prompt'));
+  try {
+    expect(
+      await terminal(home, ['init', '--endpoint', 'http://127.0.0.1:1/v1', '--model', 'installed-model'], { CI: ci }),
+    ).toBe(0);
+    expect(ui.autocomplete).not.toHaveBeenCalled();
+    expect(ui.select).not.toHaveBeenCalled();
+    expect(ui.text).not.toHaveBeenCalled();
+    expect(ui.confirm).not.toHaveBeenCalled();
+    const stored = JSON.parse(await readFile(join(home, '.config/redline/redline.json'), 'utf8'));
+    expect(stored.bindings[0].model).toBe('installed-model');
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+it('reports missing unattended inputs instead of prompting on a CI TTY', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'redline-ci-missing-'));
+  ui.autocomplete.mockReset().mockRejectedValue(new Error('CI must not prompt'));
+  try {
+    expect(await terminal(home, ['init'], { CI: 'true' })).toBe(2);
+    expect(ui.autocomplete).not.toHaveBeenCalled();
+    await expect(readFile(join(home, '.config/redline/redline.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+it('keeps ordinary TTY prompting when CI is explicitly false', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'redline-ci-false-'));
+  ui.autocomplete.mockReset().mockResolvedValue(Symbol('cancelled'));
+  try {
+    expect(await terminal(home, ['init'], { CI: 'false' })).toBe(0);
+    expect(ui.autocomplete).toHaveBeenCalledTimes(1);
     await expect(readFile(join(home, '.config/redline/redline.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   } finally {
     await rm(home, { recursive: true, force: true });

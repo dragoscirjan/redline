@@ -24,6 +24,10 @@ run = "pnpm run commitlint"
 description = "Check active scaffold TypeScript"
 run = "pnpm run typecheck"
 
+[tasks."config:catalog"]
+description = "Regenerate bundled provider/model metadata from the pinned development library"
+run = "pnpm run config:catalog"
+
 [tasks.build]
 description = "Build the project to mjs 'binary'"
 run = "pnpm run build"

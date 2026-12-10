@@ -10,6 +10,7 @@ import { ToolAllowance } from '../mcp/contracts.ts';
 import { formatCliReview, formatLocalExecutionWarning } from '../reporter/cli/format.ts';
 import { createCliProgress } from '../reporter/cli/progress.ts';
 import { terminalText } from '../reporter/text.ts';
+import { addConfigurationCommands } from './config.ts';
 
 async function packageVersion(): Promise<string> {
   const metadata: unknown = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
@@ -45,7 +46,7 @@ class ReviewArgumentFailure extends Error {
 }
 function preflightMessage(error: unknown): string {
   if (error instanceof MissingConfigurationFile)
-    return 'redline: config-file-not-found\n  stage: configuration\n  field: configuration.path\n  configuration file not found; create ~/.config/redline/redline.json or pass --config <absolute-path>\n';
+    return 'redline: config-file-not-found\n  stage: configuration\n  field: configuration.path\n  configuration file not found; run redline init to create ~/.config/redline/redline.json or pass --config <absolute-path>\n';
   if (error instanceof ReviewArgumentFailure)
     return `redline: ${error.code}\n  stage: arguments\n  field: ${error.field}\n  run redline review --help for valid target combinations\n`;
   if (error instanceof ConfigurationFailure) {
@@ -106,6 +107,9 @@ export async function main(
       .configureOutput({
         outputError: (_message, write) => write('redline: invalid command or option; run redline --help\n'),
       });
+    addConfigurationCommands(command, environment, (code) => {
+      exitCode = code;
+    });
     command
       .command('status')
       .description('Show implemented and unavailable capabilities')
@@ -124,13 +128,19 @@ export async function main(
       .requiredOption('--base <revision>', 'Base revision')
       .option(
         '--config <absolute-path>',
-        'Trusted configuration outside the reviewed repository; defaults to ~/.config/redline/redline.json',
+        'One trusted file outside the reviewed repository; defaults to ~/.config/redline/redline.json. Repeated --config selects the last path, never merges',
       )
       .requiredOption('--output <absolute-path>', 'New output directory outside the reviewed repository')
       .option('--head <revision>', 'Committed head revision')
-      .option('--comparison <direct|merge-base>', 'Committed comparison mode')
-      .option('--worktree <staged|unstaged|all>', 'Working-tree snapshot mode')
-      .option('--untracked', 'Include eligible untracked files')
+      .option(
+        '--comparison <direct|merge-base>',
+        'direct compares base/head trees; merge-base compares their common ancestor to head. Required with --head, no default; incompatible with --worktree',
+      )
+      .option(
+        '--worktree <staged|unstaged|all>',
+        'staged snapshots the index; unstaged compares working-tree changes against the index; all combines staged and unstaged changes. No default; incompatible with --head/--comparison',
+      )
+      .option('--untracked', 'Include eligible untracked files with unstaged or all only; off by default')
       .option('--verbose', 'Include per-file inventories, diagnostics and full model context in the final report')
       .option('--progress', 'Show live progress on stderr; plain event lines outside interactive terminals')
       .action(async (options: Options) => {

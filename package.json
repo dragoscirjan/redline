@@ -33,6 +33,7 @@
   },
   "scripts": {
     "build": "node scripts/build.js",
+    "config:catalog": "node scripts/generate-provider-catalog.js",
     "prepack": "pnpm run build",
     "docs": "vitepress build docs",
     "docs:preview": "vitepress preview docs",
@@ -41,13 +42,14 @@
     "format:check": "prettier --check .",
     "lint": "eslint . --max-warnings 0",
     "commitlint": "commitlint --from \"${COMMITLINT_FROM:-origin/main}\" --to \"${COMMITLINT_TO:-HEAD}\"",
-    "test": "vitest run && bats bin/*.bats",
+    "test": "node scripts/generate-provider-catalog.js --check && vitest run && bats bin/*.bats",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:package": "vitest run package.integration.test.ts"
   },
   "devDependencies": {
     "@changesets/cli": "3.0.3",
     "@commitlint/cli": "21.3.0",
+    "@earendil-works/pi-ai": "1.7.0",
     "@tempel/commitlint": "1.1.0",
     "@tempel/eslint": "2.0.0",
     "@tempel/prettier": "1.1.0",
@@ -64,6 +66,7 @@
     "vitest": "4.1.12"
   },
   "dependencies": {
+    "@clack/prompts": "1.8.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "chalk": "6.0.1",
     "commander": "^15.0.0",

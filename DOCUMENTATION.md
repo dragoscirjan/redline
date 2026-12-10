@@ -19,7 +19,7 @@ within the matching section instead of organizing navigation by source modules.
 - `docs/index.md`: product overview, local review example, and first-use actions.
 - `docs/get-started/`:
   - `index.md`: prerequisites and installation of an identified distribution.
-  - `configuration.md`: connect one supported model with private configuration.
+  - `configuration.md`: initialize, inspect, and edit private model configuration.
   - `first-review.md`: run a local review and recognize its result.
 - `docs/guides/`:
   - `index.md`: choose a task.

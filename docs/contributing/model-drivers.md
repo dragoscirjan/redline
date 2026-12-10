@@ -143,4 +143,47 @@ Codes distinguish `invalid-binding`, `invalid-request`, `unsupported-control`, `
 
 The earlier module-only deliverable did not choose configuration or CLI migration. The owner subsequently approved the [local review contract for #262](./design/local-review-contract.md). The CLI now requires explicit external configuration and resolves exact selected environment references. It does not discover legacy configuration, map legacy flags or use ambient SDK credentials. This does not activate other execution profiles, SDK families or publication.
 
+Configuration management under issue #305 is separate from model execution.
+`src/cli/config.ts` registers `init`, `config init`, `config get`, and `config set`.
+`scripts/generate-provider-catalog.js` reads provider names, API-key/token
+availability, API metadata and URLs from the exactly pinned Pi development
+library. `mise run config:catalog` regenerates
+`src/cli/provider-catalog.generated.ts` and
+`src/cli/provider-models.generated.ts`; the configured test command checks that
+both snapshots are reproducible and current. The model snapshot contains only
+IDs and names and is loaded lazily for interactive model selection. Generation
+makes no network requests or auth calls. `src/cli/provider-catalog.ts` consumes
+only the bundled data.
+Pi's SDK is absent from the installed runtime, and its existing package guard is
+unchanged. Catalog exports are data, not provider executors. They do not resolve
+auth, refresh catalogs, read credential stores or invoke models. Configuration maps compatible
+metadata to the existing Chat/Responses protocols. Unsupported native API entries
+remain visible but disabled. The model-driver implementation, contracts, binding
+selection and Effect composition are unchanged. Engine selection, including any
+future evaluation of Effect's AI packages, is outside this configuration task.
+
+Local remains the default choice and prompts for its endpoint; explicit flags
+may override catalog defaults without endpoint discovery. Provider and model
+pickers use case-insensitive name/ID filters. Unknown/local models use a custom
+ID; `--model` bypasses interactive model selection. Credential-variable names
+are requested after model selection, without reading their values. Guided
+selection, text and confirmation use `@clack/prompts` on stderr. Cancellation returns without
+saving, and an owned abort signal reaches prompts on SIGTERM. Neither catalog
+nor prompt dependencies own model execution or MCP work.
+`configurationPath` in `src/application/configuration.ts` selects the same explicit
+or default file for these commands and review. `parseConfiguration` applies shared
+defaults and validation without resolving credentials. Only `loadConfiguration`,
+called during review, resolves selected references and enforces the reviewed
+repository's canonical exclusion boundary.
+
+`src/application/configuration-file.ts` reads bounded captured text, validates
+stored data, and excludes runtime credential state from the effective projection.
+Initialization writes a private complete temporary file before publishing with
+an exclusive hard link. Existing targets and concurrent creators cannot be
+clobbered. Explicit edits validate the full sparse result and atomically rename
+a private temporary file over the selected resolved path. File-operation failures
+propagate safe diagnostics rather than raw I/O errors or values. Initialization,
+inspection, editing, and help do not create an Effect review scope, connect MCPs,
+or invoke a model. These commands do not introduce a new schema or runtime.
+
 Tests prove deterministic native SDK loopback behavior, failure/byte/cancellation controls, and real installed Node/Bun calls. They do not prove live-provider support for a model profile, provider billing, review quality, complete review budgeting, mixed SDK families, Docker execution, RPC, publication, or Pi Durable recovery. Live/paid checks and broader runtime activation require separate approval.

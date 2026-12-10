@@ -7,7 +7,8 @@ private credential file to diagnose a schema.
 
 ## File selection and precedence
 
-1. `--config <absolute-path>` selects that file with no fallback on failure.
+1. `--config <absolute-path>` selects one complete file with no fallback on failure.
+   If repeated, its last value selects the file. Multiple files never merge.
 2. Without the flag, select `~/.config/redline/redline.json` using `HOME` on Unix
    or `USERPROFILE` on Windows. The selected home must be absolute.
 3. Merge the loaded JSON over internal defaults. Nested objects merge by field;
@@ -23,6 +24,54 @@ apply. Missing selected files exit `2` before any model/MCP work.
 
 Only `bindings` and `roles` are required at the root. Omission uses defaults;
 explicit invalid values, including `null`, and unknown settings fail.
+
+## Initialize, inspect, and edit
+
+`redline init` and `redline config init` create a minimal configuration through the
+same parser used by review. Guided setup starts with a provider menu, defaulting
+to Local model. Provider names and IDs can be filtered as you type. Hosted
+providers then offer a searchable bundled model list or a custom-ID option;
+local models use an installed model ID entered directly. The credential-variable
+prompt follows model selection. No account-specific model discovery occurs.
+Required fields and confirmation complete setup. Hosted provider
+metadata comes from a bundled snapshot of Pi's API-key/token catalog. The SDK
+is used only during development-time generation and is absent from the installed
+runtime. Only Local asks for a
+generic endpoint; hosted templates collect required account-specific fields.
+Credential-variable references remain editable and owned by Redline, not resolved
+by Pi. The library is a metadata source only: generated files still select the
+existing `openai` driver and implemented Chat/Responses protocols. Catalog entries
+for other native APIs remain visible but unavailable, not silently mapped to a
+new engine. Cancellation saves nothing. Menu choices and confirmations use
+`@clack/prompts`, not free-form provider or yes/no strings.
+
+For unattended setup, use `--non-interactive --provider openai --model <id>`, or
+`--provider openrouter` for OpenRouter. Local setup instead needs
+`--non-interactive --endpoint <url> --model <id>`. An explicit `--endpoint` can
+override a hosted preset for a trusted proxy. Neither form calls a model, starts
+MCPs, downloads software, or resolves credentials. Local defaults to no-auth Chat;
+hosted presets default to named API-key references. Both roles share the selected
+binding. Capability declarations are conservative unless explicitly selected. Initialization success
+does not establish model availability, compatibility, context size, or quality.
+
+Every existing initialization target is left unchanged, with a warning and exit
+`0`. The rule covers explicit and default paths, malformed files, directories,
+and symlinks. Publication uses a complete private temporary file and an exclusive
+hard link, so a concurrent initializer cannot overwrite the winning file. If the
+filesystem does not support this operation, initialization fails safely.
+
+`redline config get [key]` prints JSON with effective defaults; `--stored` selects
+only persisted settings. `redline config set <key> <value>` explicitly edits a
+setting after full validation. Keys use dots and numeric array indices, such as
+`bindings.0.model`. Values are JSON, or text when they are not valid JSON. Unknown
+settings and invalid edits fail without changing the existing file. Successful
+edits atomically replace the selected resolved file without writing unrelated
+defaults. Credential references can be inspected without their values being set;
+resolved credential values never appear in this output.
+
+All configuration commands use the same default path or explicit `--config`.
+Reviews never initialize a missing default automatically. See the
+[CLI reference](./cli.md#configuration-commands) for options and exit behavior.
 
 ## Root settings
 

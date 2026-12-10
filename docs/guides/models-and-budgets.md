@@ -35,6 +35,26 @@ the selected model supports. Responses requests use `store: false` and retain
 native encrypted reasoning in memory for continuation. That request setting is
 not an independent provider-retention guarantee.
 
+## Use a local model without a paid key
+
+`redline init` starts with a provider-selection menu, defaulting to Local model.
+Hosted choices use bundled API-key/token provider data generated from Pi's
+pinned development library, rather than a hand-maintained subset. This reuses metadata only. It does not replace the
+model engine or implement additional native APIs. Unsupported entries remain
+visible but disabled. The `openai` driver names the SDK/wire protocol, not a
+requirement for an OpenAI account.
+Use your installed server's API root and exact model ID. No-auth servers use
+`credential.kind: "none"`, without a dummy key. Authenticated local or private
+servers can instead select an explicit environment-variable reference.
+
+Initialization does not download a model, discover its effective context window,
+or test compatibility. Check the server's actual configured context, leave output
+headroom, and size the run controls below accordingly. Chat compatibility alone
+does not establish native tools, Responses, reasoning, or structured-output support.
+Generated defaults leave these capabilities undeclared unless explicitly chosen.
+The two roles initially use the same binding, with no silent cloud fallback.
+Configured MCPs can still access networks separately from model inference.
+
 ## Declare controls truthfully
 
 A capability is your assertion of model support, not a live probe. Match

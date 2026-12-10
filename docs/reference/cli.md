@@ -8,20 +8,100 @@ TypeScript through an already installed Bun; recorded acceptance used Bun 1.4.4.
 
 ## Commands
 
-| Command                                   | Behavior                                                                                  |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `redline --help`, `redline review --help` | Show syntax without model work                                                            |
-| `redline --version`                       | Print package metadata; version alone does not establish capabilities                     |
-| `redline status`                          | Show implemented/unavailable capabilities and local-execution warning                     |
-| `redline status --json`                   | Emit machine-readable capability status without reading review input or calling a model   |
-| `redline review`                          | Capture local Git changes, run configured model/tool review and write validated artifacts |
-| `redline-review`                          | Alternate executable; accepts the same review arguments without `review`                  |
+| Command                                   | Behavior                                                                                      |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `redline --help`, `redline review --help` | Show syntax without model work                                                                |
+| `redline init`, `redline config init`     | Initialize a minimal private config, guided or unattended; never overwrite an existing target |
+| `redline config get [key]`                | Print effective settings, or stored settings with `--stored`; no credential resolution        |
+| `redline config set <key> <value>`        | Validate and atomically edit an existing config; values are JSON or non-JSON text             |
+| `redline --version`                       | Print package metadata; version alone does not establish capabilities                         |
+| `redline status`                          | Show implemented/unavailable capabilities and local-execution warning                         |
+| `redline status --json`                   | Emit machine-readable capability status without reading review input or calling a model       |
+| `redline review`                          | Capture local Git changes, run configured model/tool review and write validated artifacts     |
+| `redline-review`                          | Alternate executable; accepts the same review arguments without `review`                      |
 
 Status includes `phase: "local-review"`, `review: "local-git"`,
 `docker: "local-review-candidate"` and `publication: "not-implemented"`.
 It does not load private review configuration, check a key or probe a provider.
 Other interfaces listed as unavailable in [Support](./support.md) have no runnable
 workflow here.
+
+Every command and nested command supports its own `--help` without a config,
+credentials, model calls, or MCP startup.
+
+## Configuration commands
+
+```text
+redline init [--config <absolute-path>] [--non-interactive]
+  [--provider <catalog-id|local>] [--endpoint <url>] [--model <id>]
+  [--protocol <openai-chat-completions|openai-responses>]
+  [--auth <none|api-key>] [--credential-env <name>] [--supports-tools]
+redline config init [same options]
+redline config get [key] [--stored] [--config <absolute-path>]
+redline config set <key> <value> [--config <absolute-path>]
+```
+
+All three operations select the default `~/.config/redline/redline.json` unless
+`--config` selects another complete file. Repeated `--config` uses its last value;
+files never merge. Initialization warns and exits `0` for any existing target,
+including a malformed file or dangling symlink. It never replaces that target.
+Successful initialization exits `0`; invalid input or I/O failure exits `2`.
+Without a terminal, missing required arguments fail instead of prompting.
+Declining confirmation or cancelling a guided prompt exits `0` without creating
+a file. Guided choices use Clack selection menus and confirmations on stderr.
+
+`--provider` defaults to `local`. In a terminal, the provider menu appears first
+unless the flag already selected it. Type in the picker to filter names and IDs;
+matching ignores case and surrounding spaces. Empty input shows all choices.
+Unavailable entries remain disabled, and cancelling saves nothing.
+Hosted IDs, names, API metadata and URLs
+come from bundled metadata generated from the pinned `@earendil-works/pi-ai`
+development dependency. The SDK is not part of the installed runtime. All API-key/token provider
+entries are listed; OAuth-only login entries are excluded. Entries requiring an
+API that the existing runtime does not implement remain visible but disabled.
+Catalog metadata does not replace the engine or certify live-provider support.
+Use `init --help` for the complete current list.
+
+`local` asks for the server's API root, suggesting `http://127.0.0.1:11434/v1`.
+Hosted providers use catalog URLs. Account-specific templates ask for their
+connection fields, such as an account ID or Azure resource name, not a generic
+hosted URL. An explicit `--endpoint` and `--protocol` can configure a trusted
+compatible proxy without adding an engine API.
+
+When `--model` is omitted in an interactive terminal, hosted providers offer a
+searchable bundled model picker. It matches names and IDs and includes **Enter a
+custom model ID** for unlisted models and private deployments. Local or empty
+catalogs use direct model-ID input. The credential-variable prompt appears after
+model selection. This is static metadata only, not authenticated account discovery;
+no key values are read and no endpoint is queried. `--model` bypasses the picker.
+
+`--non-interactive` disables prompts and requires `--model`. Local setup also
+requires `--endpoint`; hosted providers already supply their API URL.
+`--protocol` defaults to `openai-chat-completions`, which calls `/chat/completions`.
+`openai-responses` calls `/responses` and requires actual Responses compatibility.
+`--auth none` sends no authorization and is the local default. `api-key` is the
+hosted default. `--credential-env` selects the variable's name, never its value.
+OpenAI defaults to `OPENAI_API_KEY`; OpenRouter defaults to `OPENROUTER_API_KEY`.
+Other providers suggest the Redline-owned reference `REDLINE_MODEL_KEY`, not an
+implicitly discovered SDK credential. These names are editable in the wizard
+or through the flag. Local `api-key`
+authentication needs an explicit reference. Values are resolved only during
+review, not during configuration management.
+`--supports-tools` declares native tool support; it defaults to false. Other
+capabilities remain undeclared until explicitly edited. No option probes a model.
+
+`get` prints JSON and expands defaults. Without a key, it prints the configuration.
+`--stored` selects only the persisted representation. Dotted keys address objects
+and numeric array indices, for example `bindings.0.model`. An absent stored key
+fails with exit `2` even if an effective default exists. `set` parses JSON first;
+if that fails, it uses the literal string. For example, `2` is a number, `false`
+is a boolean, and `'"2"'` is a JSON string containing `2`. Arrays preserve the
+supplied order and replace the selected value; field validation determines
+whether duplicates are legal. Unknown, prototype-sensitive, or invalid paths
+and values fail without changing file bytes. `set` is explicit editing, so the
+initialization no-overwrite rule does not prevent validated edits.
+
+See [Connect a model](../get-started/configuration.md) for a local-first walkthrough.
 
 ## Review syntax
 
@@ -43,18 +123,18 @@ redline review --repository <absolute-path> --base <revision>
   [--verbose] [--progress]
 ```
 
-| Option                               | Required/default               | Meaning                                                                          |
-| ------------------------------------ | ------------------------------ | -------------------------------------------------------------------------------- |
-| `--repository <absolute-path>`       | Required                       | Non-bare Git worktree to capture                                                 |
-| `--base <revision>`                  | Required, no default           | Base revision available locally                                                  |
-| `--head <revision>`                  | Required for committed mode    | Committed head revision available locally                                        |
-| `--comparison <direct\|merge-base>`  | Required for committed mode    | Exact tree comparison or resolved common-ancestor comparison                     |
-| `--worktree <staged\|unstaged\|all>` | Alternative to head/comparison | Index, working-tree/index difference, or combined snapshot                       |
-| `--untracked`                        | Off                            | Include eligible untracked files with `unstaged` or `all` only                   |
-| `--config <absolute-path>`           | Optional flag, required file   | Override `~/.config/redline/redline.json` without fallback                       |
-| `--output <absolute-path>`           | Required                       | New directory outside the canonical reviewed repository, with an existing parent |
-| `--verbose`                          | Off                            | Expand final terminal inventories, attempts and full model context               |
-| `--progress`                         | Off, no alias                  | Show live stderr lifecycle/progress display                                      |
+| Option                               | Required/default                           | Meaning                                                                                           |
+| ------------------------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `--repository <absolute-path>`       | Required                                   | Non-bare Git worktree to capture                                                                  |
+| `--base <revision>`                  | Required, no default                       | Base revision available locally                                                                   |
+| `--head <revision>`                  | Required for committed mode                | Committed head revision available locally                                                         |
+| `--comparison <direct\|merge-base>`  | Required for committed mode, no default    | `direct` compares base/head trees; `merge-base` compares their common ancestor to head            |
+| `--worktree <staged\|unstaged\|all>` | Alternative to head/comparison, no default | `staged` snapshots the index; `unstaged` compares working tree against index; `all` combines both |
+| `--untracked`                        | Off                                        | Include eligible untracked files with `unstaged` or `all` only                                    |
+| `--config <absolute-path>`           | Optional flag, required file               | Override `~/.config/redline/redline.json` without fallback                                        |
+| `--output <absolute-path>`           | Required                                   | New directory outside the canonical reviewed repository, with an existing parent                  |
+| `--verbose`                          | Off                                        | Expand final terminal inventories, attempts and full model context                                |
+| `--progress`                         | Off, no alias                              | Show live stderr lifecycle/progress display                                                       |
 
 `--head` or `--comparison` combined with `--worktree` fails. `--untracked` fails
 with committed or staged selection. Relative repository/output paths fail

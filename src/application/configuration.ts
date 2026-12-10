@@ -416,18 +416,21 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
   }
 }
 
+export function configurationPath(path: string | undefined, environment: NodeJS.ProcessEnv): string {
+  if (path !== undefined) {
+    if (!isAbsolute(path)) throw new ConfigurationFailure('config-absolute-path-required', 'configuration.path');
+    return path;
+  }
+  const home = process.platform === 'win32' ? environment.USERPROFILE : environment.HOME;
+  if (typeof home !== 'string' || !isAbsolute(home))
+    throw new ConfigurationFailure('config-home-unavailable', 'configuration.path');
+  return join(home, '.config', 'redline', 'redline.json');
+}
+
 export function loadConfiguration(inputs: ConfigurationInputs): Effect.Effect<ReviewConfiguration, Error> {
   return Effect.tryPromise({
     try: async (signal) => {
-      let selectedPath = inputs.path;
-      if (selectedPath === undefined) {
-        const home = process.platform === 'win32' ? inputs.environment.USERPROFILE : inputs.environment.HOME;
-        if (typeof home !== 'string' || !isAbsolute(home))
-          throw new ConfigurationFailure('config-home-unavailable', 'configuration.path');
-        selectedPath = join(home, '.config', 'redline', 'redline.json');
-      }
-      if (!isAbsolute(selectedPath))
-        throw new ConfigurationFailure('config-absolute-path-required', 'configuration.path');
+      const selectedPath = configurationPath(inputs.path, inputs.environment);
       if (!isAbsolute(inputs.repository)) throw new ConfigurationFailure('config-absolute-path-required', 'repository');
       const repository = await repositoryRoot(inputs.repository, inputs.environment, signal).catch(() => {
         throw new ConfigurationFailure('config-repository-unavailable', 'repository');

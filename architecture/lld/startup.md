@@ -1,0 +1,92 @@
+---
+docId: L01
+verified: "94ab8fc87e14a15e27388b25c4b9fdbe86ea7ce4"
+status: implemented
+---
+
+# Startup and trusted configuration
+
+Owner: [H01 application control](../hld/application.md).
+
+## Calls and decisions
+
+`bin/redline.mjs` calls `runtime.mjs::run`. `REDLINE_ENV` selects Node by default or Bun explicitly. A mismatched running runtime is re-executed without a shell or silent fallback. Node requires version 24+ and compiled `dist/cli/main.js`; Bun uses `src/cli/main.ts`. The launcher removes its selector before passing the environment to `main`.
+
+`main` uses Commander for help, status, configuration commands, local review and unavailable RPC. Only review calls `reviewRequest` to validate the target and `loadConfiguration` to resolve its trusted configuration:
+
+1. Selects `--config`, or `~/.config/redline/redline.json` using the supported home environment.
+2. Requires absolute paths and resolves the reviewed Git root.
+3. Rejects configuration inside that repository, unreadable/oversized data and unknown/invalid settings.
+4. Applies defaults, validates local OpenAI bindings/capabilities and selected tool configuration.
+5. Resolves only referenced environment credentials. Configured stdio executable/cwd must resolve outside reviewed content.
+
+There is no repository configuration discovery or XDG fallback. Never inspect a credential file to infer this interface.
+
+## Configuration commands without review
+
+Configuration management under issue #305 is separate from model execution.
+`src/cli/config.ts` registers `init`, `config init`, `config get`, and `config set`.
+`scripts/generate-provider-catalog.js` reads provider names, API-key/token
+availability, API metadata and URLs from the exactly pinned Pi development
+library. `mise run config:catalog` regenerates
+`src/cli/provider-catalog.generated.ts` and
+`src/cli/provider-models.generated.ts`; the configured test command checks that
+both snapshots are reproducible and current. The model snapshot contains only
+IDs and names and is loaded lazily for interactive model selection. Generation
+makes no network requests or auth calls. `src/cli/provider-catalog.ts` consumes
+only the bundled data.
+Pi's SDK is absent from the installed runtime, and its existing package guard is
+unchanged. Catalog exports are data, not provider executors. They do not resolve
+auth, refresh catalogs, read credential stores or invoke models. Configuration maps compatible
+metadata to the existing Chat/Responses protocols. Unsupported native API entries
+remain visible but disabled. The model-driver implementation, contracts, binding
+selection and Effect composition are unchanged. Engine selection, including any
+future evaluation of Effect's AI packages, is outside this configuration task.
+
+Local remains the default choice and prompts for its endpoint; explicit flags
+may override catalog defaults without endpoint discovery. Provider and model
+pickers use case-insensitive name/ID filters. Unknown/local models use a custom
+ID; `--model` bypasses interactive model selection. Credential-variable names
+are requested after model selection, without reading their values. Guided
+selection, text and confirmation use `@clack/prompts` on stderr. Cancellation returns without
+saving, and an owned abort signal reaches prompts on SIGTERM. Neither catalog
+nor prompt dependencies own model execution or MCP work.
+`configurationPath` in `src/application/configuration.ts` selects the same explicit
+or default file for these commands and review. `parseConfiguration` applies shared
+defaults and validation without resolving credentials. Only `loadConfiguration`,
+called during review, resolves selected references and enforces the reviewed
+repository's canonical exclusion boundary.
+
+`src/application/configuration-file.ts` reads bounded captured text, validates
+stored data, and excludes runtime credential state from the effective projection.
+Initialization writes a private complete temporary file before publishing with
+an exclusive hard link. Existing targets and concurrent creators cannot be
+clobbered. Explicit edits validate the full sparse result and atomically rename
+a private temporary file over the selected resolved path. File-operation failures
+propagate safe diagnostics rather than raw I/O errors or values. Initialization,
+inspection, editing, and help do not create an Effect review scope, connect MCPs,
+or invoke a model. These commands do not introduce a new schema or runtime.
+
+CI-backed terminals stay unattended even when stdin is a TTY. Unresolved account templates fail before saving; unattended setup needs a complete endpoint override. `CI=false` preserves normal terminal interaction.
+
+## Handoff and failure
+
+After preflight, the CLI prints the unsandboxed-execution warning, attaches signal handlers and provides `createLocalReviewLayer`. Configuration failures exit 2 before review. Runtime failures exit 1; cancellation exits 130. [R04](../reference/statuses.md) owns the full mapping.
+
+The configuration schema/defaults remain canonical in source and the [user configuration reference](https://github.com/dragoscirjan/redline/blob/main/docs/reference/configuration.md). Next: [capture](./capture.md).
+
+## Source and checks
+
+The configuration-command update is verified at `94ab8fc`; the review runtime retains the catalog's `95b4c2d` baseline. Additional sources:
+
+- [`src/cli/config.ts`](https://github.com/dragoscirjan/redline/blob/94ab8fc87e14a15e27388b25c4b9fdbe86ea7ce4/src/cli/config.ts)
+- [`src/application/configuration-file.ts`](https://github.com/dragoscirjan/redline/blob/94ab8fc87e14a15e27388b25c4b9fdbe86ea7ce4/src/application/configuration-file.ts)
+- [`src/cli/provider-catalog.ts`](https://github.com/dragoscirjan/redline/blob/94ab8fc87e14a15e27388b25c4b9fdbe86ea7ce4/src/cli/provider-catalog.ts)
+- [`scripts/generate-provider-catalog.js`](https://github.com/dragoscirjan/redline/blob/94ab8fc87e14a15e27388b25c4b9fdbe86ea7ce4/scripts/generate-provider-catalog.js)
+- [`src/cli/config.integration.test.ts`](https://github.com/dragoscirjan/redline/blob/94ab8fc87e14a15e27388b25c4b9fdbe86ea7ce4/src/cli/config.integration.test.ts)
+- [`src/cli/init.integration.test.ts`](https://github.com/dragoscirjan/redline/blob/94ab8fc87e14a15e27388b25c4b9fdbe86ea7ce4/src/cli/init.integration.test.ts)
+
+- [`bin/runtime.mjs`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/bin/runtime.mjs)
+- [`src/cli/main.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/cli/main.ts)
+- [`src/application/configuration.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/application/configuration.ts)
+- [`src/application/configuration.test.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/application/configuration.test.ts)

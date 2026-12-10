@@ -23,12 +23,14 @@ provider, forge/editor integration or production readiness.
 
 ## Understand the implementation
 
-The [architecture](./architecture.md) maps current modules and remaining adapter
-declarations. Module guides retain API examples, lifecycle details and focused
-fixture commands for [capture](./capture.md), [MCP](./mcp.md),
-[native model drivers](./model-drivers.md), [conversations](./conversations.md)
-and [warmup](./warmup.md). These are repository-relative composition APIs, not
-stable package exports.
+Use the separate [engineering catalog](https://github.com/dragoscirjan/redline/blob/main/architecture/index.md)
+and [execution overview](https://github.com/dragoscirjan/redline/blob/main/architecture/overview.md).
+From the repository root, `mise run architecture:serve` starts that site on port 5174;
+`mise run docs` builds both sites. Hosting is not selected.
+
+Earlier module URLs preserve their anchors as compatibility links. The
+[historical architecture page](./architecture.md) retains pinned diagrams and
+older evidence. Module APIs are not stable package exports.
 
 For distribution work, the [package and Docker acceptance record](./cli-docker-candidate.md)
 retains build/pack instructions and historical deterministic evidence. It does
@@ -40,8 +42,8 @@ commands belong in those records, not in runnable user guides.
 
 [DOCUMENTATION.md](https://github.com/dragoscirjan/redline/blob/main/DOCUMENTATION.md)
 owns the task map and toolchain. Keep installation, configuration, first review
-and results in that order. Keep internals here, outside user navigation and
-local search. Compatibility pages preserve old links without competing with
+and results in that order. Keep engineering explanations in `architecture/`,
+outside user navigation and local search. Compatibility pages preserve old links without competing with
 canonical pages.
 
 The site separates learning steps, task guides and lookup material, following the

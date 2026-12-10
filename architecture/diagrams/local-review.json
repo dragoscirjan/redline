@@ -1,0 +1,240 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Local Git review responsibilities",
+    "locale": "en",
+    "output": ".archify/architecture-engineering-20261210-022405/local-review.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "git@github.com:dragoscirjan/redline.git",
+      "revision": "95b4c2d30a4f1211aff79074358dda4201be4960",
+      "link_mode": "local-only"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "startup",
+      "type": "frontend",
+      "label": "CLI + application",
+      "sublabel": "Configuration and lifecycle",
+      "sources": [
+        {
+          "path": "src/cli/main.ts",
+          "line": 137,
+          "end_line": 239
+        },
+        {
+          "path": "src/application/composition.ts",
+          "line": 41,
+          "end_line": 240
+        }
+      ]
+    },
+    {
+      "id": "capture",
+      "type": "backend",
+      "label": "Immutable capture",
+      "sublabel": "Git source and bundle",
+      "sources": [
+        {
+          "path": "src/revision-source/git.ts",
+          "line": 195,
+          "end_line": 490
+        },
+        {
+          "path": "src/review/bundle.ts",
+          "line": 265,
+          "end_line": 350
+        }
+      ]
+    },
+    {
+      "id": "warmup",
+      "type": "backend",
+      "label": "Warmup diagnostics",
+      "sublabel": "Conversation and gate",
+      "sources": [
+        {
+          "path": "src/application/warmup.ts",
+          "line": 68,
+          "end_line": 254
+        },
+        {
+          "path": "src/application/warmup-tools.ts",
+          "line": 70,
+          "end_line": 246
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "type": "backend",
+      "label": "Per-file review",
+      "sublabel": "Conversations and validation",
+      "sources": [
+        {
+          "path": "src/review/engine.ts",
+          "line": 200,
+          "end_line": 793
+        },
+        {
+          "path": "src/model-runtime/conversation.ts",
+          "line": 53,
+          "end_line": 223
+        }
+      ]
+    },
+    {
+      "id": "model",
+      "type": "external",
+      "label": "Selected model API",
+      "sublabel": "Native OpenAI Chat/Responses",
+      "sources": [
+        {
+          "path": "src/model-runtime/drivers/openai.ts",
+          "line": 170,
+          "end_line": 298
+        },
+        {
+          "path": "src/model-runtime/drivers/openai/transport.ts",
+          "line": 34,
+          "end_line": 105
+        }
+      ]
+    },
+    {
+      "id": "tools",
+      "type": "external",
+      "label": "Configured tools",
+      "sublabel": "MCP and captured-source reads",
+      "sources": [
+        {
+          "path": "src/mcp/tools.ts",
+          "line": 1,
+          "end_line": 53
+        },
+        {
+          "path": "src/application/review-tools.ts",
+          "line": 14,
+          "end_line": 80
+        }
+      ]
+    },
+    {
+      "id": "writer",
+      "type": "backend",
+      "label": "Validate + write",
+      "sublabel": "Recheck source and results",
+      "sources": [
+        {
+          "path": "src/review/writer.ts",
+          "line": 46,
+          "end_line": 110
+        },
+        {
+          "path": "src/review/validated-report.ts",
+          "line": 56,
+          "end_line": 188
+        }
+      ]
+    },
+    {
+      "id": "files",
+      "type": "database",
+      "label": "Saved artifacts",
+      "sublabel": "JSON, Markdown and provenance",
+      "sources": [
+        {
+          "path": "src/review/writer.ts",
+          "line": 59,
+          "end_line": 103
+        },
+        {
+          "path": "src/review/provenance.ts",
+          "line": 56,
+          "end_line": 113
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "request-capture",
+      "from": "startup",
+      "to": "capture",
+      "label": "capture inputs"
+    },
+    {
+      "id": "request-warmup",
+      "from": "startup",
+      "to": "warmup",
+      "label": "diagnose tools"
+    },
+    {
+      "id": "request-review",
+      "from": "startup",
+      "to": "review",
+      "label": "gate + inputs"
+    },
+    {
+      "id": "request-output",
+      "from": "startup",
+      "to": "writer",
+      "label": "finalize result"
+    },
+    {
+      "id": "warmup-model",
+      "from": "warmup",
+      "to": "model",
+      "label": "native turns"
+    },
+    {
+      "id": "warmup-tools",
+      "from": "warmup",
+      "to": "tools",
+      "label": "observed probes"
+    },
+    {
+      "id": "review-model",
+      "from": "review",
+      "to": "model",
+      "label": "native turns"
+    },
+    {
+      "id": "review-tools",
+      "from": "review",
+      "to": "tools",
+      "label": "offered calls"
+    },
+    {
+      "id": "write-files",
+      "from": "writer",
+      "to": "files",
+      "label": "checked output"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Control ownership",
+      "items": [
+        "The application calls capture, warmup, review and finalization in order.",
+        "The gate chooses normal review or blocked file records.",
+        "Conversation/driver dispatch is grouped inside warmup and file review."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Trust and limits",
+      "items": [
+        "Local execution is unsandboxed. This is not a process-isolation diagram.",
+        "Configured indexing is optional warmup work, not training.",
+        "Only captured bytes can support accepted source citations."
+      ]
+    }
+  ]
+}

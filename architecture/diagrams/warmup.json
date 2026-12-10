@@ -1,0 +1,221 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Selected indexing inside warmup",
+    "locale": "en",
+    "output": ".archify/architecture-engineering-20261210-022405/warmup.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "git@github.com:dragoscirjan/redline.git",
+      "revision": "95b4c2d30a4f1211aff79074358dda4201be4960",
+      "link_mode": "local-only"
+    }
+  },
+  "participants": [
+    {
+      "id": "model",
+      "type": "external",
+      "label": "Model",
+      "sublabel": "diagnostic claims",
+      "sources": [
+        {
+          "path": "src/model-runtime/drivers/openai.ts",
+          "line": 170,
+          "end_line": 298
+        }
+      ]
+    },
+    {
+      "id": "runtime",
+      "type": "backend",
+      "label": "Warmup runtime",
+      "sublabel": "conversation + routes",
+      "sources": [
+        {
+          "path": "src/application/warmup.ts",
+          "line": 68,
+          "end_line": 254
+        },
+        {
+          "path": "src/application/warmup-tools.ts",
+          "line": 70,
+          "end_line": 246
+        },
+        {
+          "path": "src/review/warmup-report.ts",
+          "line": 113,
+          "end_line": 121
+        }
+      ]
+    },
+    {
+      "id": "provider",
+      "type": "external",
+      "label": "Selected MCP",
+      "sublabel": "trusted operations",
+      "sources": [
+        {
+          "path": "src/mcp/client.ts",
+          "line": 115,
+          "end_line": 244
+        }
+      ]
+    },
+    {
+      "id": "capture",
+      "type": "database",
+      "label": "Captured source",
+      "sublabel": "query witness",
+      "sources": [
+        {
+          "path": "src/mcp/captured-source.ts",
+          "line": 104,
+          "end_line": 238
+        }
+      ]
+    }
+  ],
+  "messages": [
+    {
+      "id": "step-1",
+      "from": "runtime",
+      "to": "model",
+      "y": 160,
+      "label": "Diagnostic request"
+    },
+    {
+      "id": "step-2",
+      "from": "model",
+      "to": "runtime",
+      "y": 192,
+      "label": "Call index_probe"
+    },
+    {
+      "id": "step-3",
+      "from": "runtime",
+      "to": "provider",
+      "y": 234,
+      "label": "Configured probe"
+    },
+    {
+      "id": "step-4",
+      "from": "provider",
+      "to": "runtime",
+      "y": 276,
+      "label": "Validated result",
+      "variant": "return"
+    },
+    {
+      "id": "step-5",
+      "from": "runtime",
+      "to": "model",
+      "y": 318,
+      "label": "Probe result",
+      "variant": "return"
+    },
+    {
+      "id": "step-6",
+      "from": "model",
+      "to": "runtime",
+      "y": 360,
+      "label": "Call index_prepare"
+    },
+    {
+      "id": "step-7",
+      "from": "runtime",
+      "to": "provider",
+      "y": 402,
+      "label": "Index or reuse"
+    },
+    {
+      "id": "step-8",
+      "from": "provider",
+      "to": "runtime",
+      "y": 444,
+      "label": "Identity + action",
+      "variant": "return"
+    },
+    {
+      "id": "step-9",
+      "from": "runtime",
+      "to": "model",
+      "y": 486,
+      "label": "Prepare result",
+      "variant": "return"
+    },
+    {
+      "id": "step-10",
+      "from": "model",
+      "to": "runtime",
+      "y": 528,
+      "label": "Call index_query"
+    },
+    {
+      "id": "step-11",
+      "from": "runtime",
+      "to": "provider",
+      "y": 570,
+      "label": "Configured query"
+    },
+    {
+      "id": "step-12",
+      "from": "provider",
+      "to": "runtime",
+      "y": 612,
+      "label": "Identity + matches",
+      "variant": "return"
+    },
+    {
+      "id": "step-13",
+      "from": "runtime",
+      "to": "capture",
+      "y": 654,
+      "label": "Read first matched file"
+    },
+    {
+      "id": "step-14",
+      "from": "capture",
+      "to": "runtime",
+      "y": 696,
+      "label": "Captured witness",
+      "variant": "return"
+    },
+    {
+      "id": "step-15",
+      "from": "runtime",
+      "to": "model",
+      "y": 738,
+      "label": "Query result",
+      "variant": "return"
+    },
+    {
+      "id": "step-16",
+      "from": "model",
+      "to": "runtime",
+      "y": 780,
+      "label": "Diagnostic claims",
+      "variant": "return"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Readiness",
+      "items": [
+        "Prepare requires successful probe; query requires successful prepare.",
+        "Index identity and captured witness must validate.",
+        "Valid model claims plus required readiness determine the gate."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Scope",
+      "items": [
+        "This is the selected-indexing path. Disabled indexing makes none of these calls.",
+        "Additional diagnostic component probes are omitted here.",
+        "Operations run at most once and share the original run budget."
+      ]
+    }
+  ]
+}

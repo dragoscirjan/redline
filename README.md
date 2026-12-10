@@ -22,15 +22,11 @@ The status reports `phase: "local-review"`, `review: "local-git"`, `docker: "loc
 
 ## Understand the runtime
 
-- [Git capture](docs/contributing/capture.md) covers immutable revisions, working-tree modes, eligibility and capture bounds.
-- [MCP and captured-source tools](docs/contributing/mcp.md) covers selected connections, permissions, credentials and owned cleanup. Bare local execution is not a sandbox.
-- [Native OpenAI drivers](docs/contributing/model-drivers.md) covers reasoning, continuation and native API differences.
-- [Bounded conversations](docs/contributing/conversations.md) covers candidate execution and shared model/tool allowances. Candidate JSON is not a validated review.
-- [Warmup diagnostics](docs/contributing/warmup.md) distinguishes actual observations from model readiness claims.
-- [Local review contract](docs/contributing/design/local-review-contract.md) records the approved configuration, CLI and artifact migration for #262.
-- [Architecture and remaining work](docs/contributing/architecture.md) distinguishes implemented local review from later adapters and historical diagrams.
+Start with the [engineering overview](architecture/overview.md), follow [one local review](architecture/walkthroughs/committed.md), or use the [engineering catalog](architecture/index.md) for connected designs and references. The engineering VitePress site is separate from the user website. From the repository root, run `mise run architecture:serve`; `mise run docs` builds both sites. Hosting remains undecided.
 
-Review policy version 13 retains the preceding review criteria and updates only direct-runtime tool instructions. Findings require changed-line anchors and byte-identical captured-source evidence. Graph identities alone are not source authority. The local integration uses bounded static-head context and configured tools, without a new impact planner.
+The [local review contract](docs/contributing/design/local-review-contract.md) and [historical diagrams](docs/contributing/architecture.md) remain labeled records, not the current execution guide.
+
+The loader selects [review prompt v14](architecture/reference/prompts.md). Findings require changed-line anchors and byte-identical captured-source evidence. Graph identities alone are not source authority. The local integration uses bounded static-head context and configured tools, without a new impact planner.
 
 A completed review can contain findings and a blocked verdict. Missing required coverage is incomplete, not clean. Independent verification remains disabled, and unverified findings do not gain publication authority.
 

@@ -1,0 +1,42 @@
+---
+docId: L10
+verified: "95b4c2d30a4f1211aff79074358dda4201be4960"
+status: implemented
+---
+
+# Budgets, concurrency and cancellation
+
+Owner: [H01 application control](../hld/application.md), [H04 review execution](../hld/review.md).
+
+## One shared allowance
+
+`RunBudget` starts its clock at construction, after configuration preflight. Warmup discovery, model turns, tool calls, witnesses, retries and file reviews share it.
+
+`reserve` synchronously admits a call and charges model/tool counts, requested output tokens and request/conversation bytes. `record` settles response bytes and usage once. Known unused output tokens can be released; unknown usage remains unknown and retains the reservation. Cost is not estimated.
+
+The run limits cover elapsed time, call counts, output tokens, request/response totals and peak conversation bytes. Capture, prompts, schemas and artifacts have separate safety/admission bounds. MCP/captured tools have no separate default Redline quotas or operation timeouts.
+
+## Parallelism and recovery
+
+Files run at `review.concurrency`. Native calls within one model response dispatch sequentially. MCP sessions are reused across file conversations. Shared budget mutations are synchronous, preventing concurrent callers from independently spending the same allowance.
+
+The engine applies configured per-attempt timeout increments, still capped by remaining run time. Native SDK retries are disabled. Neither retry nor correction resets the run ledger.
+
+## Deadline and cleanup
+
+Composition reserves up to one second, or one tenth of the configured timeout when smaller, for finalization within the original deadline. Work timeout interrupts model/tool work and builds fallback records using completed observations.
+
+The outer timeout also covers capture and artifact writing. If it interrupts finalization, the result can be `deadline-exhausted` without a projection. Saved files are not proof that finalization completed.
+
+SIGINT/SIGTERM abort the CLI controller. Effect interruption reaches SDK requests and owned MCP work, marks the budget cancelled and releases scoped scratch metadata/sessions. Owned stdio cleanup terminates its process group, escalating when necessary.
+
+See [failure traces](../walkthroughs/failures.md) and [errors/statuses](../reference/errors.md).
+
+## Source and checks
+
+- [`src/application/budget.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/application/budget.ts)
+- [`src/application/composition.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/application/composition.ts)
+- [`src/model-runtime/conversation.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/model-runtime/conversation.ts)
+- [`src/mcp/transports.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/mcp/transports.ts)
+- [`src/application/budget.test.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/application/budget.test.ts)
+- [`src/application/local-review.integration.test.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/application/local-review.integration.test.ts)

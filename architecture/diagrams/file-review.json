@@ -1,0 +1,194 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "Per-file attempt and recovery",
+    "locale": "en",
+    "output": ".archify/architecture-engineering-20261210-022405/file-review.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "git@github.com:dragoscirjan/redline.git",
+      "revision": "95b4c2d30a4f1211aff79074358dda4201be4960",
+      "link_mode": "local-only"
+    }
+  },
+  "mainPath": [
+    "selected",
+    "attempt",
+    "validate",
+    "done"
+  ],
+  "states": [
+    {
+      "id": "selected",
+      "type": "start",
+      "label": "Selected file",
+      "sources": [
+        {
+          "path": "src/review/engine.ts",
+          "line": 523,
+          "end_line": 564
+        }
+      ]
+    },
+    {
+      "id": "attempt",
+      "type": "active",
+      "label": "Attempt",
+      "sources": [
+        {
+          "path": "src/review/engine.ts",
+          "line": 200,
+          "end_line": 365
+        }
+      ]
+    },
+    {
+      "id": "validate",
+      "type": "decision",
+      "label": "Validate",
+      "sources": [
+        {
+          "path": "src/review/engine.ts",
+          "line": 360,
+          "end_line": 475
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "type": "success",
+      "label": "Clean / findings",
+      "sources": [
+        {
+          "path": "src/review/engine.ts",
+          "line": 423,
+          "end_line": 475
+        }
+      ]
+    },
+    {
+      "id": "retry",
+      "type": "decision",
+      "label": "Recovery",
+      "sources": [
+        {
+          "path": "src/review/engine.ts",
+          "line": 630,
+          "end_line": 652
+        },
+        {
+          "path": "src/review/attempt.ts",
+          "line": 21,
+          "end_line": 64
+        }
+      ]
+    },
+    {
+      "id": "correction",
+      "type": "active",
+      "label": "One correction",
+      "sources": [
+        {
+          "path": "src/review/engine.ts",
+          "line": 552,
+          "end_line": 724
+        }
+      ]
+    },
+    {
+      "id": "omitted",
+      "type": "failure",
+      "label": "Omitted",
+      "sources": [
+        {
+          "path": "src/review/engine.ts",
+          "line": 552,
+          "end_line": 724
+        }
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "id": "transition-1",
+      "from": "selected",
+      "to": "attempt",
+      "label": "Unblocked"
+    },
+    {
+      "id": "transition-2",
+      "from": "selected",
+      "to": "omitted",
+      "label": "Gate blocked"
+    },
+    {
+      "id": "transition-3",
+      "from": "attempt",
+      "to": "validate",
+      "label": "Candidate"
+    },
+    {
+      "id": "transition-4",
+      "from": "validate",
+      "to": "done",
+      "label": "Complete"
+    },
+    {
+      "id": "transition-5",
+      "from": "attempt",
+      "to": "retry",
+      "label": "Attempt failed"
+    },
+    {
+      "id": "transition-6",
+      "from": "validate",
+      "to": "retry",
+      "label": "Incomplete"
+    },
+    {
+      "id": "transition-7",
+      "from": "retry",
+      "to": "attempt",
+      "label": "Retry allowed"
+    },
+    {
+      "id": "transition-8",
+      "from": "retry",
+      "to": "correction",
+      "label": "Correct once"
+    },
+    {
+      "id": "transition-9",
+      "from": "correction",
+      "to": "attempt",
+      "label": "Continue once"
+    },
+    {
+      "id": "transition-10",
+      "from": "retry",
+      "to": "omitted",
+      "label": "No recovery"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Two kinds of recovery",
+      "items": [
+        "A fresh retry starts without native correction history.",
+        "A correction needs a credential-safe checkpoint and can run only once.",
+        "Both count toward maxAttempts and share the original budget."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Coverage",
+      "items": [
+        "Invalid source, terminal failures or exhausted allowances leave an omission.",
+        "A corrected candidate still passes all evidence checks.",
+        "Completed files can contain findings; completion does not mean clean."
+      ]
+    }
+  ]
+}

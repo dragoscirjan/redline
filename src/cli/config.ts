@@ -59,7 +59,7 @@ function configurationError(error: unknown, fallback: string): void {
     missing
       ? 'redline: config-file-not-found; default is ~/.config/redline/redline.json; run redline init or select --config <absolute-path>\n'
       : error instanceof ProviderCatalogUnavailable
-        ? 'redline: config-provider-api-unavailable; catalog metadata does not add engine support; use a compatible endpoint/protocol or select another provider\n'
+        ? 'redline: config-provider-api-unavailable; no compatible connection for the selected provider and protocol; supply a compatible endpoint or select another provider\n'
         : `redline: ${error instanceof ConfigurationFailure ? error.code : fallback}\n`,
   );
 }
@@ -238,7 +238,7 @@ export function addConfigurationCommands(
       .addOption(
         new Option(
           '--provider <provider>',
-          'local uses your server URL; all hosted choices come from the offline Pi API-key provider/model catalog; OAuth login is excluded',
+          'local uses your server URL; known hosted providers supply preset URLs and model choices; browser login is unavailable',
         )
           .choices(['local', ...apiKeyProviders().map((entry) => entry.id)])
           .default('local'),
@@ -251,7 +251,7 @@ export function addConfigurationCommands(
       .addOption(
         new Option(
           '--protocol <protocol>',
-          'openai-chat-completions uses /chat/completions; openai-responses uses /responses. Catalog defaults never add new engine APIs',
+          'openai-chat-completions uses /chat/completions; openai-responses uses /responses. Select the protocol supported by your endpoint',
         ).choices(['openai-chat-completions', 'openai-responses']),
       )
       .addOption(
@@ -272,16 +272,16 @@ export function addConfigurationCommands(
       .addHelpText(
         'after',
         () =>
-          '\nProvider metadata from pi-ai. Listing is not a runtime-support claim:\n' +
+          '\nProviders, without a guarantee of account access or model compatibility:\n' +
           providerCatalog()
             .map(
               (entry) =>
-                `  ${entry.id}: ${entry.name}; APIs: ${entry.apis.join(', ') || 'none'}; ${
+                `  ${entry.id}: ${entry.name}; ${
                   entry.connections.some(
                     (model) => model.api === 'openai-completions' || model.api === 'openai-responses',
                   )
-                    ? 'maps to an existing configuration API'
-                    : 'unavailable in the existing runtime'
+                    ? 'available in setup'
+                    : 'unavailable'
                 }`,
             )
             .join('\n'),

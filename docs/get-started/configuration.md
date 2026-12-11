@@ -42,18 +42,11 @@ provider first. Local model is the default. Type to filter by provider name or I
 then use arrow keys and Enter. Matching ignores case and surrounding spaces.
 Tool support and the final save use confirmation prompts.
 
-Hosted provider names, API metadata, and default URLs come from a bundled snapshot
-generated from the pinned `@earendil-works/pi-ai` development library, not a
-manually selected list. The library is not installed with Redline's runtime;
-initialization reads only the generated data. The menu includes
-all of its API-key/token provider entries, including regional and token-plan
-variants. OAuth-only logins are excluded. Use `redline init --help` to see the
-current provider IDs.
-
-This is metadata reuse only. It does not replace Redline's model driver or add
-new native APIs. Entries whose APIs are not represented by the existing runtime
-remain visible but disabled. A catalog entry is not a live-provider compatibility
-or authentication guarantee.
+Choose a provider from the list. Known hosted providers supply their default
+API URL; some also need an account ID or resource name. Unavailable entries are
+disabled, and browser-based login is not supported. Use `redline init --help` to
+see the current provider IDs. A listed provider does not guarantee that your
+account or chosen model supports the requested configuration.
 
 Only local setup asks for an endpoint. Hosted setup next offers a searchable
 bundled model list. Filter by model name or ID, or select **Enter a custom model
@@ -90,11 +83,10 @@ redline init --non-interactive \
 ```
 
 Local setup defaults to `openai-chat-completions` and no authentication. Hosted
-setup translates compatible catalog APIs into the existing Chat or Responses
-configuration protocols. OpenAI and OpenRouter retain their named API-key
+setup chooses the protocol for your selected provider: OpenAI defaults to
+Responses, and OpenRouter defaults to Chat. OpenAI and OpenRouter retain their named API-key
 references; other providers suggest the editable reference `REDLINE_MODEL_KEY`.
-The OpenAI SDK driver can call a local compatible server without an
-OpenAI account or a dummy API key. Both warmup and review select the same binding.
+A compatible local server does not require an OpenAI account or a dummy API key. Both warmup and review select the same binding.
 Other capabilities are conservatively undeclared; initialization does not force
 a reasoning parameter off. See [Models and budgets](../guides/models-and-budgets.md)
 before enabling controls or sizing a review for the server's actual context window.
@@ -148,7 +140,7 @@ printf '\n'
 
 The key must be nonempty and contain no newline. Do not put it in config JSON,
 CLI arguments, a report, a URL, or a help request. Redline does not discover
-ambient SDK credentials or silently switch to a cloud model.
+unselected credentials or silently switch to a cloud model.
 
 ## Manual configuration alternative
 

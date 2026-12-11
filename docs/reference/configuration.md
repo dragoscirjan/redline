@@ -17,7 +17,7 @@ private credential file to diagnose a schema.
 
 The loader does not search the current directory, repository, parents or
 `XDG_CONFIG_HOME`. It does not create missing files, rename old configuration,
-map legacy flags or discover ambient SDK credentials. Both explicit and default
+map legacy flags or read credentials you have not explicitly selected. Both explicit and default
 files must resolve outside the canonical reviewed repository. Configuration must
 be readable bounded text, at most 1 MiB. Symlink/path containment checks still
 apply. Missing selected files exit `2` before any model/MCP work.
@@ -27,23 +27,17 @@ explicit invalid values, including `null`, and unknown settings fail.
 
 ## Initialize, inspect, and edit
 
-`redline init` and `redline config init` create a minimal configuration through the
-same parser used by review. Guided setup starts with a provider menu, defaulting
+`redline init` and `redline config init` validate and create a minimal
+configuration. Guided setup starts with a provider menu, defaulting
 to Local model. Provider names and IDs can be filtered as you type. Hosted
-providers then offer a searchable bundled model list or a custom-ID option;
+providers then offer a searchable model list or a custom-ID option;
 local models use an installed model ID entered directly. The credential-variable
 prompt follows model selection. No account-specific model discovery occurs.
-Required fields and confirmation complete setup. Hosted provider
-metadata comes from a bundled snapshot of Pi's API-key/token catalog. The SDK
-is used only during development-time generation and is absent from the installed
-runtime. Only Local asks for a
-generic endpoint; hosted templates collect required account-specific fields.
-Credential-variable references remain editable and owned by Redline, not resolved
-by Pi. The library is a metadata source only: generated files still select the
-existing `openai` driver and implemented Chat/Responses protocols. Catalog entries
-for other native APIs remain visible but unavailable, not silently mapped to a
-new engine. Cancellation saves nothing. Menu choices and confirmations use
-`@clack/prompts`, not free-form provider or yes/no strings.
+Required fields and confirmation complete setup. Known hosted providers supply
+their default URLs; some also need account-specific connection fields. Local
+setup asks for your server's endpoint. Unsupported provider entries are disabled,
+and a listed model is not a check of account access or compatibility.
+Credential-variable names remain editable. Cancellation saves nothing.
 
 For unattended setup, use `--non-interactive --provider openai --model <id>`, or
 `--provider openrouter` for OpenRouter. Local setup instead needs
@@ -56,9 +50,9 @@ does not establish model availability, compatibility, context size, or quality.
 
 Every existing initialization target is left unchanged, with a warning and exit
 `0`. The rule covers explicit and default paths, malformed files, directories,
-and symlinks. Publication uses a complete private temporary file and an exclusive
-hard link, so a concurrent initializer cannot overwrite the winning file. If the
-filesystem does not support this operation, initialization fails safely.
+and symlinks. Concurrent initialization cannot overwrite a file created by
+another initializer. If the filesystem cannot safely create the file,
+initialization fails without replacing an existing target.
 
 `redline config get [key]` prints JSON with effective defaults; `--stored` selects
 only persisted settings. `redline config set <key> <value>` explicitly edits a
@@ -110,8 +104,8 @@ and configured MCP connections. Referenced values must be nonempty, at most
 A no-credential binding sends no authorization header. API-key bindings send
 Bearer authentication to the selected destination only. Redirects fail.
 
-Credentials are isolated per binding/connection; no global swapping or ambient
-SDK lookup occurs. Publication credentials must not be used. Selected
+Credentials stay separate for each model and tool connection. Only explicitly
+selected references are read. Publication credentials must not be used. Selected
 credentials whose representations collide with fixed artifact field names,
 literals or the redaction marker fail startup as
 `config-credential-metadata-conflict`. This preserves schema-safe redaction, not
@@ -122,7 +116,7 @@ an exemption from it.
 | Field                | Required     | Meaning                                                                                       |
 | -------------------- | ------------ | --------------------------------------------------------------------------------------------- |
 | `tools`              | Yes, boolean | Declared function-tool support                                                                |
-| `strictJson`         | Yes, boolean | Declared module-level native strict-schema support; not selected by this profile              |
+| `strictJson`         | Yes, boolean | Required support declaration; does not enable strict-schema output for reviews                |
 | `jsonObject`         | No, boolean  | Declared Chat JSON-object support; absent means unsupported                                   |
 | `temperature`        | Yes, boolean | Whether an explicit temperature control is supported                                          |
 | `reasoningEfforts`   | Yes, array   | Supported values drawn from `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`        |
@@ -189,7 +183,7 @@ a complete configuration. Other defaults and explicit selected controls remain.
 
 All `run` counters are positive safe integers except `maxToolCalls`, which can be
 zero. All configured timeouts/call/token/byte budgets accept values up to
-`Number.MAX_SAFE_INTEGER`; there is no separate Redline spending-policy ceiling.
+`9007199254740991`; there is no separate Redline spending-policy ceiling.
 They are not monetary or input-token caps. Capture, schema and source-validation
 bounds remain separate.
 
@@ -198,7 +192,7 @@ failed work remains charged. Each model call reserves its full selected output
 cap and refunds only known unused tokens. Unknown usage keeps the reservation.
 Request/response totals count serialized model/tool envelopes, including repeated
 history, not exact network bytes or billing. `maxConversationBytes` bounds
-serialized live conversation growth, not JavaScript heap use. No compaction or
+conversation size, not total process memory. No compaction or
 history truncation grants more work.
 
 | `review` field       | Contract                                                                                                  |

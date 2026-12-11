@@ -122,7 +122,8 @@ server can consume host resources until the review stops.
 Adding an MCP connection does not automatically configure optional warmup probes
 or indexing. Those require explicit operations and structured-result contracts
 in the [configuration reference](../reference/configuration.md#warmup-settings).
-No live cgc/GitNexus compatibility or exhaustive graph coverage is implied.
+Configuring an operation does not guarantee server compatibility or exhaustive
+analysis coverage.
 
 After approving access, run a small [review](../get-started/first-review.md) with a
 new output path. Read [coverage and warnings](./results.md) before relying on

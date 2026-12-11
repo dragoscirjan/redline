@@ -221,6 +221,25 @@ it.each([
   }
 });
 
+it.each([['init'], ['config', 'init']])(
+  'describes user choices without implementation-library details in %j help',
+  async (...command: string[]) => {
+    const home = await mkdtemp(join(tmpdir(), 'redline-user-help-'));
+    try {
+      const result = await run(home, [...command, '--help']);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('--provider');
+      expect(result.stdout).toContain('--protocol');
+      expect(result.stdout).toContain('openai-chat-completions');
+      expect(result.stdout).toContain('cloudflare-workers-ai');
+      expect(result.stdout).toContain('unavailable');
+      expect(result.stdout).not.toMatch(/pi-ai|earendil|\bSDK\b|\bengine\b|openai-completions|anthropic-messages/iu);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  },
+);
+
 it('explains every comparison and worktree choice in review help', async () => {
   const home = await mkdtemp(join(tmpdir(), 'redline-choice-help-'));
   try {

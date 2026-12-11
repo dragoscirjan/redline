@@ -3,8 +3,8 @@
 This reference follows the site's next-release interface. Use the `redline`
 command established by [installation](../get-started/index.md), not a different
 executable selected accidentally from PATH.
-The default launcher uses Node 24 or later. `REDLINE_ENV=bun` selects packaged
-TypeScript through an already installed Bun; recorded acceptance used Bun 1.4.4.
+The command uses Node 24 or later by default. To use an already installed
+Bun 1.4.4 instead, set `REDLINE_ENV=bun`.
 
 ## Commands
 
@@ -48,31 +48,28 @@ including a malformed file or dangling symlink. It never replaces that target.
 Successful initialization exits `0`; invalid input or I/O failure exits `2`.
 Without a terminal, missing required arguments fail instead of prompting.
 Declining confirmation or cancelling a guided prompt exits `0` without creating
-a file. Guided choices use Clack selection menus and confirmations on stderr.
+a file. Guided choices use searchable menus and confirmations on stderr.
 
 `--provider` defaults to `local`. In a terminal, the provider menu appears first
 unless the flag already selected it. Type in the picker to filter names and IDs;
 matching ignores case and surrounding spaces. Empty input shows all choices.
 Unavailable entries remain disabled, and cancelling saves nothing.
-Hosted IDs, names, API metadata and URLs
-come from bundled metadata generated from the pinned `@earendil-works/pi-ai`
-development dependency. The SDK is not part of the installed runtime. All API-key/token provider
-entries are listed; OAuth-only login entries are excluded. Entries requiring an
-API that the existing runtime does not implement remain visible but disabled.
-Catalog metadata does not replace the engine or certify live-provider support.
-Use `init --help` for the complete current list.
+Known hosted providers supply their default URLs. Entries that require an
+unsupported protocol remain visible but disabled. Browser-based provider login
+is unavailable. A listed provider is not a guarantee of model compatibility or
+account access. Use `redline init --help` for the current provider IDs.
 
 `local` asks for the server's API root, suggesting `http://127.0.0.1:11434/v1`.
 Hosted providers use catalog URLs. Account-specific templates ask for their
 connection fields, such as an account ID or Azure resource name, not a generic
 hosted URL. An explicit `--endpoint` and `--protocol` can configure a trusted
-compatible proxy without adding an engine API.
+compatible proxy. The proxy must support the selected protocol.
 
 When `--model` is omitted in an interactive terminal, hosted providers offer a
-searchable bundled model picker. It matches names and IDs and includes **Enter a
+searchable model picker. It matches names and IDs and includes **Enter a
 custom model ID** for unlisted models and private deployments. Local or empty
 catalogs use direct model-ID input. The credential-variable prompt appears after
-model selection. This is static metadata only, not authenticated account discovery;
+model selection. The list does not check your account's available models;
 no key values are read and no endpoint is queried. `--model` bypasses the picker.
 
 `--non-interactive` disables prompts and requires `--model`. A nonempty `CI`
@@ -81,8 +78,8 @@ setup requires `--endpoint`. Hosted providers supply their API URL, but
 account-specific templates require a complete explicit `--endpoint` during
 unattended setup. Unresolved templates fail without creating a file.
 
-`--protocol` follows compatible catalog metadata for hosted providers. OpenAI's
-bundled entry defaults to `openai-responses`, not Chat. Local or explicit endpoint
+For hosted providers, the default `--protocol` depends on the selected provider.
+OpenAI defaults to `openai-responses`, not Chat. Local or explicit endpoint
 overrides default to `openai-chat-completions`, which calls `/chat/completions`.
 To select OpenAI Chat explicitly, provide both `--endpoint https://api.openai.com/v1`
 and `--protocol openai-chat-completions`. `openai-responses` calls `/responses` and
@@ -90,8 +87,8 @@ requires actual Responses compatibility.
 `--auth none` sends no authorization and is the local default. `api-key` is the
 hosted default. `--credential-env` selects the variable's name, never its value.
 OpenAI defaults to `OPENAI_API_KEY`; OpenRouter defaults to `OPENROUTER_API_KEY`.
-Other providers suggest the Redline-owned reference `REDLINE_MODEL_KEY`, not an
-implicitly discovered SDK credential. These names are editable in the wizard
+Other providers suggest `REDLINE_MODEL_KEY`. Redline reads only the reference
+you select. These names are editable in the wizard
 or through the flag. Local `api-key`
 authentication needs an explicit reference. Values are resolved only during
 review, not during configuration management.
@@ -155,7 +152,7 @@ and eligibility limits.
 The selected private file must be outside the canonical reviewed repository.
 The default uses `HOME` on Unix or `USERPROFILE` on Windows. The loader does not
 use `XDG_CONFIG_HOME`, repository/parent discovery, legacy flag migration or
-ambient SDK credentials. A failed explicit file has no fallback. See
+credentials from unselected environment variables. A failed explicit file has no fallback. See
 [Configuration](./configuration.md) for precedence and defaults.
 
 After argument/configuration validation, the CLI prints the unsandboxed local

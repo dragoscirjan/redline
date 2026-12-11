@@ -56,9 +56,9 @@ Open `reviews/review.md` and `reviews/review.json` inside the output directory.
 A completed review can still contain findings or omissions. Check
 [coverage and omissions](./guides/results.md) before acting on findings.
 
-Native OpenAI Chat Completions and Responses, supported compatible endpoints,
+OpenAI Chat Completions and Responses, supported compatible endpoints,
 trusted MCP tools and immutable local Git capture are available. Publication,
-RPC/editors and other SDK families are not. See the
+editor integrations and other model protocols are not. See the
 [support reference](./reference/support.md) for the full boundary.
 
 <details>

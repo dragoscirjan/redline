@@ -11,6 +11,13 @@ user journey. Distinguish usable behavior on the documented revision from plans.
 Name the documented distribution and revision. Do not present an unreleased
 candidate as the published npm package or advertise gated integrations as usable.
 
+User instructions MUST be agnostic of the tools, libraries, frameworks, and
+data sources used to build or implement Redline. Mention one only when users
+need that knowledge to install, configure, use, or troubleshoot Redline.
+Explain user-visible behavior, options, requirements, and limits instead of
+internal mechanics. Keep implementation choices and their rationale in
+`architecture/`.
+
 ## Website structure and presentation
 
 Keep these user-facing sections as the canonical topic map. Add task pages

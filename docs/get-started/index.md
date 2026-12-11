@@ -72,8 +72,8 @@ alone does not establish that the documented capabilities are installed.
 
 All following guides use `redline` on PATH. `redline-review` accepts review
 arguments without the `review` subcommand. If you already have the supported Bun
-runtime on PATH, `REDLINE_ENV=bun redline status --json` selects the packaged
-TypeScript path. It does not install Bun or select a second review engine.
+runtime on PATH, `REDLINE_ENV=bun redline status --json` uses it instead of Node.
+This does not install Bun or change your model configuration.
 
 ## Next
 

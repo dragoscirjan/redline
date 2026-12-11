@@ -36,23 +36,25 @@ Choose consistent values in private configuration. Redline does not clamp the
 request, infer a provider maximum or disable reasoning. Raising tokens does not
 raise call counts, bytes or deadlines. See [Models and budgets](./models-and-budgets.md).
 
-| Code                                                      | Recovery                                                                                                                                               |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `config-file-not-found`                                   | Create `~/.config/redline/redline.json` yourself, or pass `--config` with an existing absolute path. There is no fallback from a failed explicit path. |
-| `config-home-unavailable`                                 | Supply an absolute `HOME` on Unix or `USERPROFILE` on Windows, or select an explicit configuration path.                                               |
-| `config-absolute-path-required`                           | Use an absolute configuration path.                                                                                                                    |
-| `config-location-denied`                                  | Move private configuration outside the canonical reviewed repository, including symlink resolution.                                                    |
-| `config-file-unreadable`                                  | Check regular-file readability and the 1 MiB configuration limit without sharing its contents.                                                         |
-| `config-json-invalid`                                     | Correct JSON syntax in the selected file.                                                                                                              |
-| `config-invalid-value`                                    | Correct the named field, structure or unknown key. Explicit `null` does not mean use the default.                                                      |
-| `config-value-out-of-range`                               | Use the reported safe-integer range. Most counts are positive; only documented zero values are allowed.                                                |
-| `config-credential-unavailable`                           | Set the exact selected environment reference privately. Ambient SDK credentials are not discovered.                                                    |
-| `config-credential-metadata-conflict`                     | A credential conflicts with fixed artifact metadata/redaction literals. Use an appropriate separately selected credential, not weakened redaction.     |
-| `config-driver-unavailable`                               | Use an implemented OpenAI native protocol. Other SDK families are not active.                                                                          |
-| `config-unsupported-control`                              | Match the selected protocol, capability declarations and controls. JSON-object profile output requires Chat plus declared `jsonObject` on both roles.  |
-| `config-repository-unavailable`                           | Check that the selected repository is an accessible non-bare Git worktree.                                                                             |
-| `config-path-unavailable`, `config-tool-execution-denied` | Check an approved stdio executable/cwd exists outside the reviewed repository. Do not point it at contributed scripts.                                 |
-| `argument-*`                                              | Read `review --help`; provide absolute repository/output paths and a compatible target selection.                                                      |
+| Code                                                      | Recovery                                                                                                                                                    |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config-file-not-found`                                   | Run `redline init`, or pass `--config` with an existing absolute path. There is no fallback from a failed explicit path.                                    |
+| `config-init-input-required`                              | Supply `--model` and a local `--endpoint` for unattended setup. Account-specific hosted providers need a complete endpoint with no unresolved placeholders. |
+| `config-provider-api-unavailable`                         | Choose an available provider or explicitly configure a compatible endpoint and protocol. Unsupported protocols are not enabled by selecting a provider.     |
+| `config-home-unavailable`                                 | Supply an absolute `HOME` on Unix or `USERPROFILE` on Windows, or select an explicit configuration path.                                                    |
+| `config-absolute-path-required`                           | Use an absolute configuration path.                                                                                                                         |
+| `config-location-denied`                                  | Move private configuration outside the canonical reviewed repository, including symlink resolution.                                                         |
+| `config-file-unreadable`                                  | Check regular-file readability and the 1 MiB configuration limit without sharing its contents.                                                              |
+| `config-json-invalid`                                     | Correct JSON syntax in the selected file.                                                                                                                   |
+| `config-invalid-value`                                    | Correct the named field, structure or unknown key. Explicit `null` does not mean use the default.                                                           |
+| `config-value-out-of-range`                               | Use the reported safe-integer range. Most counts are positive; only documented zero values are allowed.                                                     |
+| `config-credential-unavailable`                           | Set the exact selected environment reference privately. Other credential variables are not read automatically.                                              |
+| `config-credential-metadata-conflict`                     | A credential conflicts with fixed artifact metadata/redaction literals. Use an appropriate separately selected credential, not weakened redaction.          |
+| `config-driver-unavailable`                               | Use `driver: "openai"` with the documented Chat Completions or Responses protocol.                                                                          |
+| `config-unsupported-control`                              | Match the selected protocol, capability declarations and controls. JSON-object profile output requires Chat plus declared `jsonObject` on both roles.       |
+| `config-repository-unavailable`                           | Check that the selected repository is an accessible non-bare Git worktree.                                                                                  |
+| `config-path-unavailable`, `config-tool-execution-denied` | Check an approved stdio executable/cwd exists outside the reviewed repository. Do not point it at contributed scripts.                                      |
+| `argument-*`                                              | Read `review --help`; provide absolute repository/output paths and a compatible target selection.                                                           |
 
 These diagnostics need neither `--verbose` nor `--progress`. They do not print
 raw filesystem messages, stack traces or arbitrary configuration values.

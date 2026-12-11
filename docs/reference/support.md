@@ -1,7 +1,8 @@
 # Support and limits
 
-This is next-release documentation for the implementation at `24fe6a50`, with
-the documentation update for issue #300. The registry currently provides
+These guides describe the next-release candidate at
+[`94ab8fc`](https://github.com/dragoscirjan/redline/tree/94ab8fc87e14a15e27388b25c4b9fdbe86ea7ce4),
+including initialization and configuration commands. The registry currently provides
 `@dragoscirjan/redline@1.2.2`, which does not include this local-review runtime.
 The package metadata in this checkout also remains `1.2.2`; that number does not
 establish runtime availability. The normal release installation is
@@ -11,44 +12,41 @@ the behavior documented here. No current published image is claimed.
 
 ## Available behavior
 
-| Capability              | Current scope                                                                                                                   |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Help and status         | Installed CLI, no model call or review-input inspection                                                                         |
-| Local Git review        | Committed direct/merge-base selections, staged/unstaged/all snapshots and opt-in eligible untracked files                       |
-| Immutable capture       | Non-bare Git worktree, locally available history, bounded authoritative source/diffs without changing the source index/worktree |
-| Native models           | OpenAI SDK Chat Completions and Responses; supported compatible endpoint shapes through the same SDK                            |
-| Trusted configuration   | Private external JSON, explicit bindings/roles/capabilities/credentials, defaultable budgets and controls                       |
-| Tools                   | Read-only captured-source tools and explicitly trusted stdio/Streamable HTTP MCP connections                                    |
-| Execution               | Shared run budgets, bounded attempts/concurrency, cancellation and owned cleanup                                                |
-| Results                 | Source-validated, selected-credential-redacted JSON and Markdown, coverage/omissions, proposed unapplied/unverified fixes       |
-| Delivery implementation | Installed Node/Bun CLI and Linux amd64 Docker definition with deterministic fixture evidence                                    |
-| Provenance foundation   | Manifest emission and CLI digest handoff only, not artifact replay or target authorization                                      |
+| Capability            | Current scope                                                                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Help and status       | Installed CLI, no model call or review-input inspection                                                                         |
+| Local Git review      | Committed direct/merge-base selections, staged/unstaged/all snapshots and opt-in eligible untracked files                       |
+| Immutable capture     | Non-bare Git worktree, locally available history, bounded authoritative source/diffs without changing the source index/worktree |
+| Model connections     | OpenAI Chat Completions and Responses, including supported compatible local and hosted endpoints                                |
+| Private configuration | Guided or unattended init, inspection/editing, explicit models and credentials, budgets and controls                            |
+| Tools                 | Read-only captured-source tools and explicitly trusted stdio/Streamable HTTP MCP connections                                    |
+| Execution             | Shared run budgets, bounded attempts/concurrency, cancellation and owned cleanup                                                |
+| Results               | Source-validated, selected-credential-redacted JSON and Markdown, coverage/omissions, proposed unapplied/unverified fixes       |
+| Supported ways to run | Node/Bun CLI and a Linux amd64 Docker candidate; see platform limits below                                                      |
 
 Compatible endpoint support is not a blanket claim about every model/provider.
-For example, the Chat driver accepts supported OpenRouter tool-call `index` and
-reasoning metadata shapes, but a selected model can still fail schema or control
-checks. Capabilities are declarations, not discovery. There is no automatic
+For example, OpenRouter can use the Chat protocol, but a selected model can still
+reject requested capabilities or return unsupported data. Capabilities are declarations, not discovery. There is no automatic
 fallback, model switching or reasoning downgrade.
 
 ## Unavailable or gated behavior
 
 The following are not runnable product workflows in this revision:
 
-- Artifact replay and GitHub/other-forge publication. Provenance emission and pure
-  GitHub body formatting do not implement transport or authorization.
+- Resuming a review from saved artifacts, or publishing findings to GitHub or other
+  hosting services. Saved reports are not automatically posted.
 - Stdio RPC and editor integrations. VS Code/VSCodium, Zed, Neovim/LazyVim and
   IntelliJ remain planned, not installed or supported adapters.
 - Isolated untrusted-CI review and production review/release/publication Actions.
   The development validation workflow is not review automation.
-- Native Anthropic Messages, Gemini and other SDK families. Two OpenAI protocols
-  or endpoints do not satisfy mixed-SDK acceptance.
-- Independent finding/fix verification, result-cache reuse and Pi Durable
-  execution/recovery. Prototype types or explicit unfinished methods are not
-  available features.
+- Model protocols other than the documented Chat Completions and Responses
+  options. A provider listed in setup may still be unavailable through these protocols.
+- Independent finding/fix verification, reuse of cached review results, and
+  automatic recovery of an interrupted review.
 - Forgejo/Gitea, GitLab, Bitbucket Cloud, Azure DevOps and other forge adapters;
   Jujutsu/Mercurial capture.
-- Model streaming, multimodal input, hosted tools, arbitrary SDK options,
-  background/deferred polling and automatic endpoint/model discovery.
+- Model streaming, multimodal input, provider-hosted tools, undocumented provider
+  options, background polling, and live endpoint or account-model discovery.
 
 Do not use old harness/indexing flags or preceding-runtime commands as a fallback.
 They describe a different implementation. The parked archives are not installation
@@ -64,9 +62,8 @@ runtime users remain untested. Windows stdio MCP process-tree cleanup fails
 explicitly; Windows-specific capture/process behavior is not established by the
 POSIX fixtures.
 
-Deterministic tests use temporary Git repositories, actual SDK/MCP loopbacks and
-offline-installed packages. Historical Docker acceptance used synthetic endpoints
-with no external network. These checks do not prove live-provider quality,
+Development checks use controlled inputs; container checks have not established
+real-provider use. These checks do not prove live-provider quality,
 billing accuracy, arbitrary MCP compatibility, a real provider in Docker,
 exhaustive coverage, security against hostile hosts, real forge/editor use or
 production readiness. A docs build does not prove usability or successful human

@@ -1,47 +1,60 @@
 # Redline
 
-Redline reviews immutable Git changes through native model SDKs, MCP and Effect. This checkout now runs local reviews and writes source-validated JSON and Markdown artifacts. It supports OpenAI Chat Completions and Responses through one SDK family.
+Redline reviews local Git changes and saves findings, coverage, and limitations
+as JSON and Markdown reports. Configure an approved local or hosted model
+endpoint using OpenAI Chat Completions or Responses. The endpoint must support
+the protocol and capabilities you select.
 
-This revision is unreleased. Production review/release automation remains parked. RPC, publication, other native SDK families, result-cache reuse, independent verification and Pi Durable are not active. Two OpenAI protocols do not establish the initiative's mixed-SDK acceptance requirement.
+This revision is unreleased. The published npm package
+`@dragoscirjan/redline@1.2.2` does not include the workflow described here.
+See [availability and limits](docs/reference/support.md) before installing.
+Automatic pull-request publication and editor integrations are not available.
 
 ## Run your first local review
 
-Start with [installation](docs/get-started/index.md), [private model configuration](docs/get-started/configuration.md), then [your first review](docs/get-started/first-review.md) and [the results](docs/guides/results.md). Use `--config <absolute-path>` to select a different trusted file. These guides explain source disclosure, unsandboxed MCP tools, artifact locations, exit codes and limitations.
+Start with [installation](docs/get-started/index.md),
+[private model configuration](docs/get-started/configuration.md), then
+[your first review](docs/get-started/first-review.md) and
+[the results](docs/guides/results.md).
 
-For container use and its tested Linux amd64 limits, use [Run with Docker](docs/guides/docker.md). Development setup and packaging evidence are separate [contributor documentation](docs/contributing/index.md).
-
-From an approved contributor checkout:
-
-```sh
-mise run build
-node bin/redline.mjs --help
-node bin/redline.mjs status --json
-```
-
-The status reports `phase: "local-review"`, `review: "local-git"`, `docker: "local-review-candidate"`, and `publication: "not-implemented"`. These commands do not call a model or read review inputs. Bun can run the packaged TypeScript path with `REDLINE_ENV=bun mise exec -- bun bin/redline.mjs status --json`.
-
-## Understand the runtime
-
-Start with the [engineering overview](architecture/overview.md), follow [one local review](architecture/walkthroughs/committed.md), or use the [engineering catalog](architecture/index.md) for connected designs and references. The engineering VitePress site is separate from the user website. From the repository root, run `mise run architecture:serve`; `mise run docs` builds both sites. Hosting remains undecided.
-
-The [local review contract](docs/contributing/design/local-review-contract.md) and [historical diagrams](docs/contributing/architecture.md) remain labeled records, not the current execution guide.
-
-The loader selects [review prompt v14](architecture/reference/prompts.md). Findings require changed-line anchors and byte-identical captured-source evidence. Graph identities alone are not source authority. The local integration uses bounded static-head context and configured tools, without a new impact planner.
-
-A completed review can contain findings and a blocked verdict. Missing required coverage is incomplete, not clean. Independent verification remains disabled, and unverified findings do not gain publication authority.
-
-## Validate a change
-
-Use the approved setup in [CONTRIBUTING.md](CONTRIBUTING.md), then run:
+After installing a distribution that includes this workflow, use:
 
 ```sh
-mise run validate
+redline --help
+redline status --json
+redline init
 ```
 
-The gate checks formatting, types, lint, active Vitest/Bats tests, documentation and commit messages. Tests use temporary repositories, synthetic MCP servers, native SDK loopbacks and offline-installed Node/Bun packages. They do not establish live-provider quality, billing behavior, mixed-SDK acceptance, Docker isolation, forge/editor use, or production automation.
+Help and status make no model calls. `init` guides you through provider and model
+selection and creates private configuration. Existing targets are left unchanged.
+Use `--config <absolute-path>` to select a different complete configuration file.
 
-See [VALIDATION.md](VALIDATION.md) and the [quality guide](docs/contributing/quality.md) for scope and reporting. Passing checks does not authorize a commit, publication, merge or release.
+A review sends source to the selected model and can incur charges. Approve that
+disclosure and any additional tool access first. Bare local tools are unsandboxed.
+The guides explain permissions, output locations, exit codes, and recovery.
+For container use and its Linux amd64 limits, see [Run with Docker](docs/guides/docker.md).
 
-## Historical implementation
+A completed review can contain findings and a blocked verdict. Missing required
+coverage is incomplete, not clean. Proposed fixes are unapplied and unverified;
+review and test them before use.
 
-The preceding runtime is parked under `src.pre-v4/` and `archive/pre-v4/`. Compatible pure review helpers have been adapted into active modules without production imports from those archives. Historical suites are reference material, not active coverage. Do not use the old coding-agent configuration as local-review setup.
+## Developer documentation
+
+Development setup and packaging are separate from user installation. Follow
+[CONTRIBUTING.md](CONTRIBUTING.md) and the
+[contributor guide](docs/contributing/index.md).
+
+Use the [engineering overview](architecture/overview.md),
+[local-review walkthrough](architecture/walkthroughs/committed.md), or
+[engineering catalog](architecture/index.md) for implementation details.
+The engineering site is separate from the user website. From an approved
+contributor checkout, `mise run architecture:serve` serves it locally;
+`mise run docs` builds both sites. Hosting is not selected.
+
+To validate a contributor change, run `mise run validate` after the approved
+setup. See [VALIDATION.md](VALIDATION.md) for the checks, evidence limits, and
+required reporting. Passing checks does not authorize publication, merge, or release.
+
+Historical designs and diagrams remain labeled records in the
+[contributor documentation](docs/contributing/architecture.md). Old configuration
+and command examples are not alternatives to the current setup guide.

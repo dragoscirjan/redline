@@ -147,8 +147,8 @@ A rejection's fixed `subcode` identifies a rule. `native-unexpected-field` at
 untrusted field name. `json-syntax` differs from `json-schema`. Schema failures
 can include `schemaPath`, `keyword`, instance `path` and a trusted-schema
 `missingProperty`. An empty path means the root. Arbitrary map keys become `*`;
-unsafe or oversized paths are omitted. Raw Zod messages, unrestricted provider
-payloads and raw errors are not persisted.
+unsafe or oversized paths are omitted. Unfiltered validation messages, provider
+payloads, and raw errors are not saved.
 
 Corrections continue the same binding-local native history with bounded feedback
 and the same controls. Each file gets at most one correction within the existing
@@ -166,7 +166,7 @@ actual connection/tool discovery and calls, indexing observations, timing,
 unknowns, warnings and safe failure codes. It contains no raw invalid model
 output or tool-result bodies.
 
-`ready` permits downstream local review in the same live scope and run budget.
+`ready` permits file reviews to continue within the same run and budget.
 It does not prove coverage. Required tool/index failures or invalid model
 responses block. `model.failure: "invalid-response"` differs from
 `"output-schema"`; older `invalid-output` cannot identify which check failed.

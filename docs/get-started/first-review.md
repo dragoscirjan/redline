@@ -61,8 +61,8 @@ off by default. Progress changes display only, not the budget or review outcome.
 ## Recognize the result
 
 The terminal shows execution status, reviewed and omitted totals, findings,
-verdict and a `Reports` footer. For illustration, a deterministic clean fixture
-produces the following summary, not a guarantee about your change:
+verdict and a `Reports` footer. A completed review with no findings can look like
+this example. It is not a prediction about your change:
 
 ```text
 REDLINE  COMPLETED

@@ -38,8 +38,8 @@ own eligibility. That selection is not permission to execute source.
 ::: danger Unsandboxed local execution
 A configured MCP subprocess can execute commands and read files/networks under
 its host permissions. A remote MCP can receive disclosed data and perform its
-own operations. An SDK, Effect scope, schema or `readOnly` assertion is not a
-sandbox. Approve actual access before connecting.
+own operations. Redline does not sandbox these tools; a `readOnly` assertion
+does not restrict a process's actual permissions. Approve access before connecting.
 :::
 
 Stdio uses an explicit executable, argument array, working directory and separate
@@ -56,7 +56,7 @@ transport protection. Model redirects are rejected rather than forwarding keys.
 ## Isolate credentials
 
 Use exact selected environment references, not secrets in JSON, command arguments,
-URLs or repository files. Redline does not discover ambient SDK credentials.
+URLs or repository files. Redline reads only the credential references you select.
 Credentials remain isolated per binding/connection, including concurrent work.
 No global credential swapping is needed.
 
@@ -66,7 +66,7 @@ mount credential directories. Keep private configuration permissions narrow.
 
 Selected credentials are redacted before persistence, including diagnostics,
 suggestions and fix prompts. Model data containing the selected model key fails
-rather than modifying native history. Credential-bearing correction history is
+rather than being reused in another request. Credential-bearing correction history is
 not replayed. A suggestion diff is omitted if redaction would change its bytes;
 it must not masquerade as an exact replacement.
 

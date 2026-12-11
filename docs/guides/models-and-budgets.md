@@ -12,18 +12,19 @@ budgets allows more work; it does not guarantee completion, quality or price.
 
 ## Choose a supported protocol
 
-The active driver is `openai`. Select one native API explicitly:
+Set `driver: "openai"` in each model binding, including compatible local
+servers. Select the protocol that your endpoint supports:
 
-| Protocol                  | Use                                                                                |
-| ------------------------- | ---------------------------------------------------------------------------------- |
-| `openai-chat-completions` | Non-streaming Chat Completions, including supported compatible endpoints           |
-| `openai-responses`        | Native Responses with binding-local continuation and supported reasoning summaries |
+| Protocol                  | Use                                                                        |
+| ------------------------- | -------------------------------------------------------------------------- |
+| `openai-chat-completions` | Non-streaming Chat Completions, including supported compatible endpoints   |
+| `openai-responses`        | Responses with conversation continuation and supported reasoning summaries |
 
 Keep the endpoint's API root in `baseURL`, not a full Chat/Responses resource URL.
 For example, OpenAI uses `https://api.openai.com/v1`. OpenRouter Chat uses
 `https://openrouter.ai/api/v1` with `provider: "openrouter"` and the Chat protocol.
 Choose that service's actual model ID and credential reference. A provider label
-does not select another SDK, discover a model or enable automatic fallback.
+does not change the selected protocol, check model availability, or enable automatic fallback.
 
 Explicit trusted local/private HTTP or HTTPS endpoints are allowed. Approve
 source and credential placement for that endpoint yourself; HTTP is not encrypted.
@@ -38,11 +39,9 @@ not an independent provider-retention guarantee.
 ## Use a local model without a paid key
 
 `redline init` starts with a provider-selection menu, defaulting to Local model.
-Hosted choices use bundled API-key/token provider data generated from Pi's
-pinned development library, rather than a hand-maintained subset. This reuses metadata only. It does not replace the
-model engine or implement additional native APIs. Unsupported entries remain
-visible but disabled. The `openai` driver names the SDK/wire protocol, not a
-requirement for an OpenAI account.
+Hosted providers supply their default URLs, while unsupported entries remain
+disabled. The `openai` setting does not require an OpenAI account: compatible
+local servers can use it too.
 Use your installed server's API root and exact model ID. No-auth servers use
 `credential.kind: "none"`, without a dummy key. Authenticated local or private
 servers can instead select an explicit environment-variable reference.
@@ -75,8 +74,8 @@ Redline does not switch models or silently disable reasoning.
   [permission and disclosure approval](./mcp.md).
 
 The `warmup` and `review` roles can select different explicitly configured
-bindings, but a conversation never silently migrates between them. Two protocols
-or endpoints behind this driver still constitute one SDK family.
+bindings. Redline does not switch between them unless your configuration selects
+them for those roles.
 
 ## Select native JSON-object output
 
@@ -94,7 +93,7 @@ This selects `response_format: { "type": "json_object" }` for every warmup and
 file-review turn. It enforces requested JSON syntax, not the complete local
 schema or source checks. Responses is not supported for this profile mode.
 `strictJson: true` alone does not select strict output; native strict-schema
-output is a module capability, not a local-review profile option.
+output is not available through the review configuration.
 
 If `model-output-schema` reports missing fields such as `impactAnalysis`, inspect
 saved rejections. More tokens do not enforce field presence. At most one
@@ -126,8 +125,8 @@ configuration. This example replaces three run limits and keeps other defaults:
 ```
 
 This is a fragment to merge into your existing file, not a complete
-configuration. A deterministic 25-file fixture completes under this profile;
-that is not a live cost, timing or worst-case token guarantee.
+configuration. These settings are not a guarantee of completion, price, elapsed
+time, or worst-case token use.
 
 `run.timeoutMs` covers setup, capture, warmup, reviews and finalization. A binding's
 `controls.limits.timeoutMs` covers each model request. For a slow model, change
@@ -143,8 +142,8 @@ the reservation. This is not an input-token or monetary cap. A binding's selecte
 request cap must not exceed the whole-run output-token limit.
 
 Configured time/call/token/byte budgets, concurrency and attempts have no extra
-Redline policy ceiling beyond safe-integer representation. Positive integers up
-to `Number.MAX_SAFE_INTEGER` are accepted; `run.maxToolCalls` and
+Redline policy ceiling below `9007199254740991`. Positive integers up
+to that value are accepted; `run.maxToolCalls` and
 `review.timeoutIncrementMs` also permit zero. Capture, schema, path and evidence
 bounds remain separate. Higher token caps do not increase byte limits, call
 limits or deadlines.

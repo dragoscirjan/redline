@@ -11,7 +11,8 @@ next:
 
 Use the terminal report and saved `reviews/review.md` to decide what to inspect.
 `reviews/review.json` is the authoritative aggregate. This guide applies to the
-output directory chosen when you [ran the review](../get-started/first-review.md).
+output directory shown when you [ran the review](../get-started/first-review.md),
+whether Redline generated it or you selected it with `--output`.
 You do not need another model call to read those files.
 
 ## Check coverage before findings

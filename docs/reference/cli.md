@@ -115,7 +115,7 @@ A committed review requires both `--head` and `--comparison`:
 ```text
 redline review --repository <absolute-path> --base <revision>
   --head <revision> --comparison <direct|merge-base>
-  --output <new-absolute-path> [--config <absolute-path>]
+  [--output <new-absolute-path>] [--config <absolute-path>]
   [--verbose] [--progress]
 ```
 
@@ -124,28 +124,38 @@ A working-tree review replaces head/comparison:
 ```text
 redline review --repository <absolute-path> --base <revision>
   --worktree <staged|unstaged|all> [--untracked]
-  --output <new-absolute-path> [--config <absolute-path>]
+  [--output <new-absolute-path>] [--config <absolute-path>]
   [--verbose] [--progress]
 ```
 
-| Option                               | Required/default                           | Meaning                                                                                           |
-| ------------------------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `--repository <absolute-path>`       | Required                                   | Non-bare Git worktree to capture                                                                  |
-| `--base <revision>`                  | Required, no default                       | Base revision available locally                                                                   |
-| `--head <revision>`                  | Required for committed mode                | Committed head revision available locally                                                         |
-| `--comparison <direct\|merge-base>`  | Required for committed mode, no default    | `direct` compares base/head trees; `merge-base` compares their common ancestor to head            |
-| `--worktree <staged\|unstaged\|all>` | Alternative to head/comparison, no default | `staged` snapshots the index; `unstaged` compares working tree against index; `all` combines both |
-| `--untracked`                        | Off                                        | Include eligible untracked files with `unstaged` or `all` only                                    |
-| `--config <absolute-path>`           | Optional flag, required file               | Override `~/.config/redline/redline.json` without fallback                                        |
-| `--output <absolute-path>`           | Required                                   | New directory outside the canonical reviewed repository, with an existing parent                  |
-| `--verbose`                          | Off                                        | Expand final terminal inventories, attempts and full model context                                |
-| `--progress`                         | Off, no alias                              | Show live stderr lifecycle/progress display                                                       |
+| Option                               | Required/default                           | Meaning                                                                                                         |
+| ------------------------------------ | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `--repository <absolute-path>`       | Required                                   | Non-bare Git worktree to capture                                                                                |
+| `--base <revision>`                  | Required, no default                       | Base revision available locally                                                                                 |
+| `--head <revision>`                  | Required for committed mode                | Committed head revision available locally                                                                       |
+| `--comparison <direct\|merge-base>`  | Required for committed mode, no default    | `direct` compares base/head trees; `merge-base` compares their common ancestor to head                          |
+| `--worktree <staged\|unstaged\|all>` | Alternative to head/comparison, no default | `staged` snapshots the index; `unstaged` compares working tree against index; `all` combines both               |
+| `--untracked`                        | Off                                        | Include eligible untracked files with `unstaged` or `all` only                                                  |
+| `--config <absolute-path>`           | Optional flag, required file               | Override `~/.config/redline/redline.json` without fallback                                                      |
+| `--output <absolute-path>`           | Optional, unique home-state directory      | Override the generated destination with a new directory outside the canonical repository; its parent must exist |
+| `--verbose`                          | Off                                        | Expand final terminal inventories, attempts and full model context                                              |
+| `--progress`                         | Off, no alias                              | Show live stderr lifecycle/progress display                                                                     |
 
 `--head` or `--comparison` combined with `--worktree` fails. `--untracked` fails
 with committed or staged selection. Relative repository/output paths fail
-preflight. No target, base, output or comparison is guessed. No history is
+preflight. No target, base or comparison is guessed. No history is
 fetched. See [Select changes](../guides/select-changes.md) for executable examples
 and eligibility limits.
+
+Without `--output`, each invocation selects
+`~/.local/state/redline/reviews/review-<timestamp>-<unique-id>`. The timestamp is
+UTC and the unique ID keeps repeated runs separate. Redline creates missing
+parents with private permissions where supported. Home selection uses `HOME` on
+Unix or `USERPROFILE` on Windows, not `XDG_STATE_HOME`; an absent or relative home
+fails preflight with exit `2`. An explicit `--output` does not require a home
+when an explicit configuration path is also supplied. Repository-owned output,
+including a parent symlink into the repository, is rejected. The terminal report
+shows the selected output directory.
 
 ## Configuration and disclosure
 

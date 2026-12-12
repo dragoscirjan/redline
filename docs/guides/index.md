@@ -6,7 +6,8 @@ review, not a hosted review service.
 
 ## Review the right input
 
-A review needs a local Git worktree, available history and a new output directory.
+A review needs a local Git worktree and available history. Redline generates a
+new output directory unless you select one with `--output`.
 Use [Select changes](./select-changes.md) to compare commits or snapshot the index
 and working tree. Untracked files are opt-in. The selection becomes immutable
 before model review; Redline does not fetch history or change your source files.

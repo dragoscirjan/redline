@@ -30,15 +30,15 @@ it('initializes a minimal no-auth default configuration without a running model'
     ]);
     expect(result.exitCode).toBe(0);
     const stored = JSON.parse(await readFile(join(home, '.config/redline/redline.json'), 'utf8'));
-    expect(Object.keys(stored).sort()).toEqual(['bindings', 'roles']);
-    expect(stored.bindings[0]).toMatchObject({
+    expect(Object.keys(stored)).toEqual(['model']);
+    expect(stored.model).toMatchObject({
       driver: 'openai',
       protocol: 'openai-chat-completions',
       baseURL: 'http://127.0.0.1:1/v1',
       model: 'installed-local-model',
       credential: { kind: 'none' },
     });
-    expect(parseConfiguration(stored).roles).toEqual({ warmup: 'review', review: 'review' });
+    expect(parseConfiguration(stored).model.model).toBe('installed-local-model');
     const effective = await run(home, ['config', 'get', 'review.concurrency']);
     expect(effective.exitCode).toBe(0);
     expect(JSON.parse(effective.stdout)).toBe(1);
@@ -100,9 +100,7 @@ it('publishes only one complete configuration when initialization races', async 
     expect(results.map((result) => result.exitCode)).toEqual([0, 0]);
     expect(results.filter((result) => result.stdout.includes('configuration created'))).toHaveLength(1);
     expect(results.filter((result) => result.stderr.includes('unchanged'))).toHaveLength(1);
-    expect(['first', 'second']).toContain(
-      parseConfiguration(JSON.parse(await readFile(path, 'utf8'))).bindings[0]!.model,
-    );
+    expect(['first', 'second']).toContain(parseConfiguration(JSON.parse(await readFile(path, 'utf8'))).model.model);
     expect((await readdir(home)).filter((name) => name.startsWith('.redline-'))).toEqual([]);
   } finally {
     await rm(home, { recursive: true, force: true });
@@ -126,10 +124,10 @@ it('inspects and edits credential references without resolving their values', as
       'UNAVAILABLE_SELECTED_KEY',
     ]);
     expect(init.exitCode).toBe(0);
-    const read = await run(home, ['config', 'get', 'bindings.0.credential']);
+    const read = await run(home, ['config', 'get', 'model.credential']);
     expect(read.exitCode).toBe(0);
     expect(JSON.parse(read.stdout)).toEqual({ kind: 'api-key', reference: 'UNAVAILABLE_SELECTED_KEY' });
-    expect((await run(home, ['config', 'set', 'bindings.0.model', 'another-model'])).exitCode).toBe(0);
+    expect((await run(home, ['config', 'set', 'model.model', 'another-model'])).exitCode).toBe(0);
   } finally {
     await rm(home, { recursive: true, force: true });
   }
@@ -139,9 +137,9 @@ it.each([
   ['review.concurrency', '0'],
   ['unknown', 'true'],
   ['__proto__.polluted', 'true'],
-  ['bindings.0.credential.value', 'synthetic-sensitive-input'],
+  ['model.credential.value', 'synthetic-sensitive-input'],
   ['bindings.999.model', 'no'],
-  ['bindings.0.controls.reasoning.effort', 'high'],
+  ['model.controls.reasoning.effort', 'high'],
 ])('rejects invalid %s edits without changing bytes or echoing values', async (key, value) => {
   const home = await mkdtemp(join(tmpdir(), 'redline-config-invalid-'));
   try {
@@ -186,7 +184,7 @@ it('uses an explicitly selected file without creating or changing the default', 
       '--model',
       'local',
     ]);
-    const result = await run(home, ['config', 'get', 'bindings.0.model', '--config', path]);
+    const result = await run(home, ['config', 'get', 'model.model', '--config', path]);
     expect(JSON.parse(result.stdout)).toBe('local');
     const missing = await run(home, ['config', 'get']);
     expect(missing.exitCode).toBe(2);
@@ -269,13 +267,13 @@ it.each([
       const result = await run(home, ['init', '--provider', provider, '--model', 'chosen-model', '--non-interactive']);
       expect(result.exitCode).toBe(0);
       const stored = JSON.parse(await readFile(join(home, '.config/redline/redline.json'), 'utf8'));
-      expect(stored.bindings[0]).toMatchObject({
+      expect(stored.model).toMatchObject({
         provider,
         baseURL: endpoint,
         model: 'chosen-model',
         credential: { kind: 'api-key', reference },
       });
-      expect(stored.roles).toEqual({ warmup: 'review', review: 'review' });
+      expect(stored).not.toHaveProperty('roles');
     } finally {
       await rm(home, { recursive: true, force: true });
     }
@@ -291,7 +289,7 @@ it.each([
     const result = await run(home, ['init', '--provider', provider, '--model', model, '--non-interactive']);
     expect(result.exitCode).toBe(0);
     const stored = JSON.parse(await readFile(join(home, '.config/redline/redline.json'), 'utf8'));
-    expect(stored.bindings[0]).toMatchObject({
+    expect(stored.model).toMatchObject({
       driver: 'openai',
       provider,
       model,
@@ -339,7 +337,7 @@ it('preserves explicit hosted proxy and credential reference overrides', async (
     ]);
     expect(result.exitCode).toBe(0);
     const stored = JSON.parse(await readFile(join(home, '.config/redline/redline.json'), 'utf8'));
-    expect(stored.bindings[0]).toMatchObject({
+    expect(stored.model).toMatchObject({
       provider: 'openrouter',
       baseURL: 'http://127.0.0.1:1/v1',
       credential: { kind: 'api-key', reference: 'TRUSTED_GATEWAY_KEY' },
@@ -384,7 +382,7 @@ it('accepts a complete endpoint override for an account-specific catalog connect
     ]);
     expect(result.exitCode).toBe(0);
     const stored = JSON.parse(await readFile(join(home, '.config/redline/redline.json'), 'utf8'));
-    expect(stored.bindings[0].baseURL).toBe(endpoint);
+    expect(stored.model.baseURL).toBe(endpoint);
   } finally {
     await rm(home, { recursive: true, force: true });
   }
@@ -410,11 +408,9 @@ it('leaves the default unchanged while editing another complete configuration', 
     const before = await readFile(defaultPath);
     const path = join(home, 'another.json');
     await run(home, [...args, 'another-model', '--config', path]);
-    expect((await run(home, ['config', 'set', 'bindings.0.model', 'changed-model', '--config', path])).exitCode).toBe(
-      0,
-    );
+    expect((await run(home, ['config', 'set', 'model.model', 'changed-model', '--config', path])).exitCode).toBe(0);
     expect(await readFile(defaultPath)).toEqual(before);
-    const selected = await run(home, ['config', 'get', 'bindings.0.model', '--config', defaultPath, '--config', path]);
+    const selected = await run(home, ['config', 'get', 'model.model', '--config', defaultPath, '--config', path]);
     expect(JSON.parse(selected.stdout)).toBe('changed-model');
   } finally {
     await rm(home, { recursive: true, force: true });
@@ -425,7 +421,7 @@ it('reviews through an initialized no-auth file using only its selected loopback
   const fixture = await reviewFixture();
   try {
     const path = join(fixture.root, 'initialized.json');
-    const binding = fixture.configuration.bindings[0]!;
+    const binding = fixture.configuration.model;
     const init = await run(fixture.root, [
       'init',
       '--config',

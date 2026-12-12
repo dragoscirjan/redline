@@ -69,7 +69,7 @@ it.each([
         throw error;
       },
     );
-    const binding = stored?.bindings[0] ?? null;
+    const binding = stored?.model ?? null;
     expect(binding?.provider ?? null).toBe(choice.confirm ? choice.provider : null);
     expect(binding?.baseURL ?? null).toBe(choice.confirm ? choice.endpoint : null);
     expect(binding?.model ?? null).toBe(choice.confirm ? 'selected-model' : null);
@@ -149,8 +149,8 @@ it.each(['deepseek', 'groq'])(
     try {
       expect(await terminal(home)).toBe(0);
       const stored = JSON.parse(await readFile(join(home, '.config/redline/redline.json'), 'utf8'));
-      expect(stored.bindings[0].model).toBe(expected.id);
-      expect(stored.bindings[0].driver).toBe('openai');
+      expect(stored.model.model).toBe(expected.id);
+      expect(stored.model.driver).toBe('openai');
       expect(order).toEqual(['provider', 'model', 'credential']);
       const prompt = ui.autocomplete.mock.calls[1]?.[0];
       const option = prompt?.options.find((entry) => entry.hint === expected.id);
@@ -206,7 +206,7 @@ it.each(['true', '1'])('does not prompt on a TTY when CI=%s', async (ci) => {
     expect(ui.text).not.toHaveBeenCalled();
     expect(ui.confirm).not.toHaveBeenCalled();
     const stored = JSON.parse(await readFile(join(home, '.config/redline/redline.json'), 'utf8'));
-    expect(stored.bindings[0].model).toBe('installed-model');
+    expect(stored.model.model).toBe('installed-model');
   } finally {
     await rm(home, { recursive: true, force: true });
   }

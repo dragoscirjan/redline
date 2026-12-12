@@ -97,7 +97,7 @@ capabilities remain undeclared until explicitly edited. No option probes a model
 
 `get` prints JSON and expands defaults. Without a key, it prints the configuration.
 `--stored` selects only the persisted representation. Dotted keys address objects
-and numeric array indices, for example `bindings.0.model`. An absent stored key
+and numeric array indices, for example `model.model` or `mcp.0.id`. An absent stored key
 fails with exit `2` even if an effective default exists. `set` parses JSON first;
 if that fails, it uses the literal string. For example, `2` is a number, `false`
 is a boolean, and `'"2"'` is a JSON string containing `2`. Arrays preserve the

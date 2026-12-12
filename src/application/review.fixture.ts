@@ -8,7 +8,7 @@ import { CodeContextProvider } from '../code-context/provider.ts';
 import { McpClient } from '../mcp/client.ts';
 import { fixtureHttp } from '../mcp/http.fixture.ts';
 import { ToolDispatcher } from '../mcp/tools.ts';
-import { ModelBindings } from '../model-runtime/bindings.ts';
+import { ModelBindingResolver } from '../model-runtime/bindings.ts';
 import { ModelConversation } from '../model-runtime/conversation.ts';
 import { responsesReply } from '../model-runtime/drivers/openai/wire.fixture.ts';
 import { OpenAiDriver } from '../model-runtime/drivers/openai.ts';
@@ -294,7 +294,7 @@ export async function runReviewFixture(
       : createReviewLayer(configuration, {
           source: new GitRevisionSource(request, fixture.environment),
           drivers: [new OpenAiDriver()],
-          bindings: new ModelBindings(configuration.selectedCredentials),
+          modelBinding: new ModelBindingResolver(configuration.selectedCredentials),
           conversation: new ModelConversation(),
           mcp,
           tools: new ToolDispatcher(),

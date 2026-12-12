@@ -30,25 +30,29 @@ A capture bundle or warmup report alone is not a completed review.
 
 `reviews/review.json` has `version: 4` and `kind: "local-review"`.
 
-| Field                   | Meaning                                                                                       |
-| ----------------------- | --------------------------------------------------------------------------------------------- |
-| `status`                | `completed`, `incomplete`, `failed`, `cancelled` or `deadline-exhausted` execution            |
-| `identity`              | Captured `repository`, `base` and `head`; working-tree targets can use synthetic commits      |
-| `runtime`               | `kind: "direct-sdk-effect"` and selected binding/driver/protocol/provider/model identities    |
-| `policy`                | Active policy ID and digest, not a publication authorization                                  |
-| `findingScope`          | Selected existing `defects` or `defects-and-risks` scope                                      |
-| `records`               | Full file records, including attempts and rejected candidates                                 |
-| `findings`              | Aggregate source-validated findings with trigger file IDs and paths                           |
-| `files`                 | File IDs, paths, outcomes and finding IDs                                                     |
-| `coverage`              | Completion, manifest/reviewed/omitted totals, exclusions and detailed facets below            |
-| `limitations`           | Safe `code`, `required` and `message` records                                                 |
-| `rejectedCandidates`    | Rejections with stage, code, reason and file identity                                         |
-| `verdict`               | Derived status and reasons; distinct from execution status                                    |
-| `warmup`                | Validated warmup report or `null`                                                             |
-| `usage`                 | Shared run-budget snapshot, reservations and known/unknown usage                              |
-| `synthesis`             | Cross-file root-cause groups, representative findings and budget/duplicate/conflict decisions |
-| `cache`, `verification` | `status: "disabled"` for result reuse; verification `"disabled"`                              |
-| `base`, `head`          | Aggregate captured revision fields                                                            |
+| Field                   | Meaning                                                                                         |
+| ----------------------- | ----------------------------------------------------------------------------------------------- |
+| `status`                | `completed`, `incomplete`, `failed`, `cancelled` or `deadline-exhausted` execution              |
+| `identity`              | Captured `repository`, `base` and `head`; working-tree targets can use synthetic commits        |
+| `runtime`               | `kind: "direct-sdk-effect"` and the one model's binding/driver/protocol/provider/model identity |
+| `policy`                | Active policy ID and digest, not a publication authorization                                    |
+| `findingScope`          | Selected existing `defects` or `defects-and-risks` scope                                        |
+| `records`               | Full file records, including attempts and rejected candidates                                   |
+| `findings`              | Aggregate source-validated findings with trigger file IDs and paths                             |
+| `files`                 | File IDs, paths, outcomes and finding IDs                                                       |
+| `coverage`              | Completion, manifest/reviewed/omitted totals, exclusions and detailed facets below              |
+| `limitations`           | Safe `code`, `required` and `message` records                                                   |
+| `rejectedCandidates`    | Rejections with stage, code, reason and file identity                                           |
+| `verdict`               | Derived status and reasons; distinct from execution status                                      |
+| `warmup`                | Validated warmup report or `null`                                                               |
+| `usage`                 | Shared run-budget snapshot, reservations and known/unknown usage                                |
+| `synthesis`             | Cross-file root-cause groups, representative findings and budget/duplicate/conflict decisions   |
+| `cache`, `verification` | `status: "disabled"` for result reuse; verification `"disabled"`                                |
+| `base`, `head`          | Aggregate captured revision fields                                                              |
+
+New runs keep the version-4 `runtime.bindings` array shape, but it contains exactly
+one model identity. It is report metadata, not a multi-model configuration setting.
+Warmup and all file attempts use that same model.
 
 The verdict vocabulary includes `mergeable`, `mergeable-after-verified-fixes`,
 `human-decision-required`, `inconclusive` and `blocked`. The vocabulary does not

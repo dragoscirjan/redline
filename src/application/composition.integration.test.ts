@@ -4,7 +4,7 @@ import { CodeContextProvider, type CodeContextResult } from '../code-context/pro
 import { EditorClient } from '../editor/client.ts';
 import { McpClient } from '../mcp/client.ts';
 import { ToolDispatcher, type ReviewToolResult } from '../mcp/tools.ts';
-import { ModelBindings } from '../model-runtime/bindings.ts';
+import { ModelBindingResolver } from '../model-runtime/bindings.ts';
 import { ModelConversation, type ConversationRunner } from '../model-runtime/conversation.ts';
 import { AnthropicDriver } from '../model-runtime/drivers/anthropic.ts';
 import { GeminiDriver } from '../model-runtime/drivers/gemini.ts';
@@ -217,10 +217,10 @@ describe('architecture prototypes', () => {
       Effect.runPromise(loadConfiguration({ path: 'relative', repository: '/unused', environment: {} })),
     ).rejects.toThrow('configuration');
     await expect(Effect.runPromise(validateOfflineProfile(configuration))).rejects.toThrow('Not implemented');
-    await expect(Effect.runPromise(new ModelBindings().resolve('review', configuration, []))).rejects.toThrow(
+    await expect(Effect.runPromise(new ModelBindingResolver().resolve(configuration, []))).rejects.toThrow(
       'credential',
     );
-    await expect(Effect.runPromise(new ModelBindings().resolveCredential({ kind: 'none' }))).resolves.toEqual({
+    await expect(Effect.runPromise(new ModelBindingResolver().resolveCredential({ kind: 'none' }))).resolves.toEqual({
       kind: 'none',
     });
   });

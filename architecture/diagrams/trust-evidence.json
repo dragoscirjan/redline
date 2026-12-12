@@ -20,7 +20,7 @@
       "label": "Trusted startup",
       "sublabel": "Policy + permissions",
       "sources": [
-        { "path": "src/application/configuration.ts", "line": 419, "end_line": 497 },
+        { "path": "src/application/configuration.ts", "line": 419, "end_line": 471 },
         { "path": "src/review/policy.ts", "line": 31, "end_line": 39 },
         { "path": "src/application/composition.ts", "line": 41, "end_line": 99 }
       ]

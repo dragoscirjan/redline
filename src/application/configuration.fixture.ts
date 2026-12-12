@@ -12,8 +12,7 @@ export function localConfiguration(baseURL = 'http://127.0.0.1:1/v1') {
   return {
     version: 1,
     profile: 'local',
-    bindings: [{ ...binding, credential: { kind: 'api-key', reference: 'SELECTED_MODEL_KEY' }, controls }],
-    roles: { warmup: binding.id, review: binding.id },
+    model: { ...binding, credential: { kind: 'api-key', reference: 'SELECTED_MODEL_KEY' }, controls },
     run: { ...conversationLimits, maxModelCalls: 20, maxToolCalls: 20, maxOutputTokens: 2000 },
     review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrementMs: 100 },
     mcp: [],

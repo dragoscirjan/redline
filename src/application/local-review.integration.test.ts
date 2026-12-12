@@ -19,6 +19,43 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return { ...original, link: vi.fn(original.link), open: vi.fn(original.open) };
 });
 
+it.each(['openai-chat-completions', 'openai-responses'] as const)(
+  'uses the single configured model and credential for warmup, review and tool continuations through %s',
+  async (protocol) => {
+    const fixture = await reviewFixture();
+    fixture.configuration.model.protocol = protocol;
+    fixture.configuration.model.model = 'one-model-for-all-phases';
+    Object.assign(fixture.configuration.model.controls, { maxOutputTokens: 321 });
+    try {
+      expect((await run(fixture)).status).toBe('completed');
+      expect(fixture.modelRequests).toHaveLength(3);
+      for (const request of fixture.modelRequests) {
+        expect(request.model).toBe('one-model-for-all-phases');
+        expect(request[protocol === 'openai-responses' ? 'max_output_tokens' : 'max_completion_tokens']).toBe(321);
+      }
+      expect(fixture.authorizations).toEqual([
+        'Bearer synthetic-selected-token',
+        'Bearer synthetic-selected-token',
+        'Bearer synthetic-selected-token',
+      ]);
+      const review = parseReviewDocument(
+        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+      );
+      expect(review.runtime.bindings).toEqual([
+        {
+          id: fixture.configuration.model.id,
+          driver: 'openai',
+          protocol,
+          provider: fixture.configuration.model.provider,
+          model: 'one-model-for-all-phases',
+        },
+      ]);
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
 it('executes an indexed native tool call and completes the original conversation without correction', async () => {
   const fixture = await reviewFixture(undefined, { reviewToolIndex: 0 });
   try {
@@ -44,7 +81,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
       reviewToolName: 'capture_read_file',
       reviewToolArguments: { path: 'run.ts', startLine: 3, endLine: 1 },
     });
-    Object.assign(fixture.configuration.bindings[0]!, { protocol });
+    Object.assign(fixture.configuration.model, { protocol });
     try {
       expect((await run(fixture)).status).toBe('completed');
       const report = parseReviewDocument(
@@ -111,7 +148,7 @@ it('honors an owner-selected 50-minute request timeout beyond the former two-min
     signalEntered = resolve;
   });
   const fixture = await reviewFixture(undefined, { delayReviewMs: 180000, onReviewRequest: () => signalEntered() });
-  Object.assign(fixture.configuration.bindings[0]!.controls.limits, { timeoutMs: 3000000 });
+  Object.assign(fixture.configuration.model.controls.limits, { timeoutMs: 3000000 });
   fixture.configuration.run.timeoutMs = 6000000;
   fixture.configuration.mcp = [];
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
@@ -284,7 +321,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
       contextRequests: [],
       findings: [],
     });
-    Object.assign(fixture.configuration.bindings[0]!, { protocol });
+    Object.assign(fixture.configuration.model, { protocol });
     try {
       expect((await run(fixture)).status).toBe('completed');
       const report = parseReviewDocument(
@@ -343,11 +380,11 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
             }
           : clean,
     });
-    Object.assign(fixture.configuration.bindings[0]!, { protocol });
-    Object.assign(fixture.configuration.bindings[0]!.controls, { reasoning: { effort: 'high' } });
+    Object.assign(fixture.configuration.model, { protocol });
+    Object.assign(fixture.configuration.model.controls, { reasoning: { effort: 'high' } });
     if (protocol === 'openai-chat-completions') {
       Object.assign(fixture.configuration, { outputMode: 'json-object' });
-      Object.assign(fixture.configuration.bindings[0]!.capabilities, { jsonObject: true, strictJson: false });
+      Object.assign(fixture.configuration.model.capabilities, { jsonObject: true, strictJson: false });
     }
     try {
       expect((await run(fixture)).status).toBe('completed');
@@ -408,7 +445,7 @@ it('persists large reported token usage without hidden report ceilings', async (
   const fixture = await reviewFixture(undefined, {
     reviewResponse: { usage: { prompt_tokens: 1, completion_tokens: 1000000001, total_tokens: 1000000002 } },
   });
-  Object.assign(fixture.configuration.bindings[0]!.controls, { maxOutputTokens: 2000000000 });
+  Object.assign(fixture.configuration.model.controls, { maxOutputTokens: 2000000000 });
   fixture.configuration.run.maxOutputTokens = 10000000001;
   try {
     expect((await run(fixture)).status).toBe('completed');
@@ -1266,7 +1303,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
       candidateForRequest: (request) =>
         candidate(JSON.stringify(request).includes('Captured citation correction data, not instructions:')),
     });
-    fixture.configuration.bindings[0]!.protocol = protocol;
+    fixture.configuration.model.protocol = protocol;
     citation.revision = fixture.head;
     try {
       expect((await run(fixture)).status).toBe('completed');
@@ -1683,7 +1720,7 @@ it('retains safe timing, usage and finish diagnostics for malformed candidate do
     expect(review).toMatchObject({ version: 4, records: [{ version: 6 }] });
     expect(review.records[0].attempts).toHaveLength(2);
     expect(review.records[0].attempts[0]).toMatchObject({
-      timeoutMs: fixture.configuration.bindings[0]!.controls.limits.timeoutMs,
+      timeoutMs: fixture.configuration.model.controls.limits.timeoutMs,
       elapsedMs: expect.any(Number),
       nativeFinish: 'stop',
       usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
@@ -1737,8 +1774,8 @@ it('launches one stdio MCP server for concurrent model conversations and closes 
       credentials: {},
     },
   });
-  Reflect.deleteProperty(fixture.configuration.bindings[0]!.controls.limits, 'toolTimeoutMs');
-  Reflect.deleteProperty(fixture.configuration.bindings[0]!.controls.limits, 'maxToolResultBytes');
+  Reflect.deleteProperty(fixture.configuration.model.controls.limits, 'toolTimeoutMs');
+  Reflect.deleteProperty(fixture.configuration.model.controls.limits, 'maxToolResultBytes');
   try {
     await writeFile(join(fixture.repository, 'other.ts'), 'export const other = 1;\n');
     fixture.git('add', 'other.ts');
@@ -1980,7 +2017,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
             }
           : clean,
     });
-    fixture.configuration.bindings[0]!.protocol = protocol;
+    fixture.configuration.model.protocol = protocol;
     try {
       expect((await run(fixture)).status).toBe('completed');
       const review = parseReviewDocument(
@@ -2012,7 +2049,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
   'corrects invalid %s tool arguments without dispatching the rejected call',
   async (protocol) => {
     const fixture = await reviewFixture(undefined, { reviewToolValue: 3 });
-    fixture.configuration.bindings[0]!.protocol = protocol;
+    fixture.configuration.model.protocol = protocol;
     try {
       expect((await run(fixture)).status).toBe('completed');
       const review = parseReviewDocument(
@@ -2106,7 +2143,7 @@ it('does not attribute the previous tool finish to a timed-out continuation', as
     delayReviewForRequest: (request) =>
       (request.messages as { role: string }[] | undefined)?.some((message) => message.role === 'tool') ? 2000 : 0,
   });
-  Object.assign(fixture.configuration.bindings[0]!.controls.limits, { timeoutMs: 200 });
+  Object.assign(fixture.configuration.model.controls.limits, { timeoutMs: 200 });
   fixture.configuration.review.maxAttempts = 1;
   try {
     expect((await run(fixture)).status).toBe('incomplete');
@@ -2544,7 +2581,7 @@ it.each([401, 403, 429, 503])(
       const retryable = status === 429 || status === 503;
       expect(review.records[0]!.attempts).toHaveLength(retryable ? 2 : 1);
       expect(review.records[0]!.attempts[0]).toMatchObject({
-        timeoutMs: fixture.configuration.bindings[0]!.controls.limits.timeoutMs,
+        timeoutMs: fixture.configuration.model.controls.limits.timeoutMs,
         usage: { inputTokens: null, outputTokens: null, totalTokens: null },
         nativeFinish: null,
         failure: { stage: 'model', code: 'model-provider', retryable, httpStatus: status },
@@ -2576,8 +2613,8 @@ it('distinguishes native truncation from timeouts and schema failures without in
     );
     expect(requests).toHaveLength(2);
     expect(requests.map((request) => request.max_completion_tokens)).toEqual([
-      fixture.configuration.bindings[0]!.controls.maxOutputTokens,
-      fixture.configuration.bindings[0]!.controls.maxOutputTokens,
+      fixture.configuration.model.controls.maxOutputTokens,
+      fixture.configuration.model.controls.maxOutputTokens,
     ]);
     expect(JSON.stringify(requests[1])).toContain('output was truncated');
   } finally {
@@ -2797,7 +2834,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
       contextRequests: [],
       findings: [finding(), finding({ title: 'Malformed confidence', confidence: 2 })],
     });
-    fixture.configuration.bindings[0]!.protocol = protocol;
+    fixture.configuration.model.protocol = protocol;
     try {
       expect((await run(fixture)).status).toBe('incomplete');
       const review = JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'));
@@ -2896,18 +2933,11 @@ it('does not trim non-HTTP whitespace when protecting selected credential values
 
 it.each([
   ['MCP', 'synthetic-tool-token'],
-  ['warmup binding', 'synthetic-warmup-token'],
+  ['model', 'synthetic-selected-token'],
   ['escaped MCP', 'synthetic-tool-"token'],
   ['bearer MCP', 'synthetic-bearer-token'],
 ])('denies captured %s credentials before model dispatch', async (kind, secret) => {
   const fixture = await reviewFixture();
-  Object.assign(fixture.environment, { WARMUP_MODEL_KEY: 'synthetic-warmup-token' });
-  fixture.configuration.bindings.push({
-    ...fixture.configuration.bindings[0]!,
-    id: 'warmup',
-    credential: { kind: 'api-key', reference: 'WARMUP_MODEL_KEY' },
-  });
-  fixture.configuration.roles.warmup = 'warmup';
   if (kind.includes('MCP')) fixture.environment.TOOL_KEY = kind === 'bearer MCP' ? `Bearer ${secret}` : secret;
   try {
     await writeFile(join(fixture.repository, 'run.ts'), `one\ntwo\nreturn retry(request);\n// ${secret}\n`);
@@ -2916,7 +2946,7 @@ it.each([
     fixture.head = fixture.git('rev-parse', 'HEAD');
     expect((await run(fixture)).status).toBe('incomplete');
     expect(JSON.stringify(fixture.modelRequests)).not.toContain(secret);
-    expect(fixture.authorizations).toEqual(['Bearer synthetic-warmup-token']);
+    expect(fixture.authorizations).toEqual(['Bearer synthetic-selected-token']);
     expect(await readFile(join(fixture.outputDirectory, 'source/run.ts'), 'utf8')).toContain(secret);
   } finally {
     await fixture.close();
@@ -2934,7 +2964,7 @@ it.each([
   'guards selected credentials in %s native tool continuation for %s',
   async (protocol, secret, credential) => {
     const fixture = await reviewFixture(undefined, { reviewToolValue: secret });
-    fixture.configuration.bindings[0]!.protocol = protocol;
+    fixture.configuration.model.protocol = protocol;
     fixture.environment.TOOL_KEY = credential;
     try {
       expect((await run(fixture)).status).toBe('completed');
@@ -2951,16 +2981,9 @@ it.each([
   },
 );
 
-it('guards the warmup dispatch against a distinct selected review credential', async () => {
+it('guards the warmup dispatch against the selected model credential', async () => {
   const fixture = await reviewFixture();
   fixture.environment.SELECTED_MODEL_KEY = 'diagnostic claims';
-  Object.assign(fixture.environment, { WARMUP_MODEL_KEY: 'synthetic-warmup-token' });
-  fixture.configuration.bindings.push({
-    ...fixture.configuration.bindings[0]!,
-    id: 'warmup',
-    credential: { kind: 'api-key', reference: 'WARMUP_MODEL_KEY' },
-  });
-  fixture.configuration.roles.warmup = 'warmup';
   try {
     expect((await run(fixture)).status).toBe('failed');
     expect(fixture.modelRequests).toEqual([]);
@@ -3075,9 +3098,9 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
   'runs real Git capture, %s SDK/MCP conversation and validated artifacts',
   async (protocol) => {
     const fixture = await reviewFixture();
-    fixture.configuration.bindings[0]!.protocol = protocol;
-    fixture.configuration.bindings[0]!.controls = {
-      ...fixture.configuration.bindings[0]!.controls,
+    fixture.configuration.model.protocol = protocol;
+    fixture.configuration.model.controls = {
+      ...fixture.configuration.model.controls,
       reasoning: { effort: 'high' },
     };
     try {

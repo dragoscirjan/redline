@@ -13,7 +13,7 @@ a mergeability verdict. Paths are absolute, and each review needs a new output
 directory outside the reviewed repository.
 
 The [configuration reference](./configuration.md) defines private file selection,
-required bindings/roles, defaults, capability checks, credentials, MCP and warmup.
+the required model configuration, defaults, capability checks, credentials, MCP and warmup.
 Unknown keys and invalid explicit values fail; there is no automatic credential
 discovery or repository configuration search.
 

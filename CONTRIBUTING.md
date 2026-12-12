@@ -129,9 +129,9 @@ No universal registry, speculative plugin framework, duplicate schemas,
 extra scheduler/agent loop, new production harness, or silent legacy fallback.
 
 - Target OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, and Gemini.
-  Acceptance requires two real SDK families concurrently in one validated review;
-  two endpoints/providers sharing an SDK do not qualify. Never silently move
-  conversations between bindings.
+  Each review uses one configured model for every phase, with no phase-specific
+  model selection or fallback. Acceptance requires separate validated reviews
+  using two real SDK families; two endpoints/providers sharing an SDK do not qualify.
 - Warmup reports required configured-tool observations, not model readiness claims.
   Distinguish optional absence from required-capability failure. Explicitly
   resolve warmup-only stopping; diagnostics are not completed reviews.
@@ -180,7 +180,7 @@ Exclude tests and fixtures from production builds, packages, and Docker contexts
   finding checks, and output writing.
 - Vitest integration: delivered runtime end to end, CLI entrypoints, actual selected
   SDK/MCP loopback paths, native API differences, selected credentials, bounds,
-  cancellation, cleanup, and the concurrent mixed-SDK proof above.
+  cancellation, cleanup, and the separate-review mixed-SDK proof above.
 - Bats, beside the CLI or configuration under test: source TypeScript CLIs with real bundles, Node/Bun,
   GitHub Action manifests, and the validation gate.
 

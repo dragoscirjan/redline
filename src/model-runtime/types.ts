@@ -5,7 +5,6 @@ import type { ReviewToolCall } from '../mcp/tools.ts';
 export type ModelProtocol =
   'openai-chat-completions' | 'openai-responses' | 'anthropic-messages' | 'gemini-generate-content';
 export type DriverIdentity = 'openai' | 'anthropic' | 'gemini';
-export type ModelRole = unknown;
 export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type ReasoningSummary = 'auto' | 'concise' | 'detailed';
 export interface BindingCapabilities {

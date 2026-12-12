@@ -1,6 +1,7 @@
 ---
 docId: L07
 verified: "95b4c2d30a4f1211aff79074358dda4201be4960"
+updatedFor: "issue-311 based on b1b4469"
 status: implemented
 ---
 
@@ -12,7 +13,7 @@ Owner: [H04 review execution](../hld/review.md).
 
 ## One attempt
 
-`attempt` resolves the review binding, loads authoritative source, selects captured/related context and builds the prompt. Its timeout is the smaller of remaining run time and the configured model timeout plus the attempt increment. It calls the conversation, parses impact/file output, reloads evidence and validates candidates.
+`attempt` uses the run's already resolved model binding, loads authoritative source, selects captured/related context and builds the prompt. Its timeout is the smaller of remaining run time and the configured model timeout plus the attempt increment. It calls the conversation, parses impact/file output, reloads evidence and validates candidates.
 
 A valid file record contains accepted findings, rejected candidates, impact/context limits and attempt diagnostics. Context requests have no action-owned follow-up implementation; unresolved requests omit the file.
 
@@ -31,6 +32,8 @@ An unrepairable response, exhausted attempts, missing source or budget failure l
 After all records, the engine derives coverage, findings, synthesis and verdict. See [validation](./validation.md), [error classification](../reference/errors.md) and [concurrency/deadlines](./execution.md).
 
 ## Source and checks
+
+The single-model changes in issue #311 are based on `b1b4469`. The fixed source links below identify the preceding baseline.
 
 - [`src/review/engine.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/review/engine.ts)
 - [`src/review/attempt.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/review/attempt.ts)

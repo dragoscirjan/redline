@@ -3,7 +3,7 @@ import { CodeContextProvider } from '../code-context/provider.ts';
 import { McpClient } from '../mcp/client.ts';
 import type { McpSession } from '../mcp/contracts.ts';
 import { ToolDispatcher } from '../mcp/tools.ts';
-import { ModelBindings } from '../model-runtime/bindings.ts';
+import { ModelBindingResolver } from '../model-runtime/bindings.ts';
 import { ModelConversation, type ConversationRunner } from '../model-runtime/conversation.ts';
 import { OpenAiDriver } from '../model-runtime/drivers/openai.ts';
 import type { ModelDriver } from '../model-runtime/types.ts';
@@ -26,7 +26,7 @@ import { WarmupService } from './warmup.ts';
 export interface ReviewDependencies {
   readonly source: RevisionSource;
   readonly drivers: readonly ModelDriver[];
-  readonly bindings: ModelBindings;
+  readonly modelBinding: ModelBindingResolver;
   readonly conversation: ConversationRunner;
   readonly mcp: McpClient;
   readonly tools: ToolDispatcher;
@@ -62,7 +62,7 @@ export function createReviewLayer(
         const initial = yield* deps.budget.snapshot();
         return yield* Effect.scoped(
           Effect.gen(function* () {
-            const warmupBinding = yield* deps.bindings.resolve('warmup', configuration, deps.drivers);
+            const binding = yield* deps.modelBinding.resolve(configuration, deps.drivers);
             const driver = deps.drivers[0];
             if (driver === undefined) return yield* Effect.fail(new Error('No selected driver'));
             yield* deps.budget.check();
@@ -100,8 +100,7 @@ export function createReviewLayer(
             let tools: readonly import('../model-runtime/types.ts').ConversationTool[] = [];
             const engineContext = (blockedReason?: string) => ({
               configuration,
-              drivers: deps.drivers,
-              bindings: deps.bindings,
+              binding,
               conversation: deps.conversation,
               conversationContext: { driver, tools: deps.tools, toolContext, budget: deps.budget },
               codeContext: deps.codeContext,
@@ -144,12 +143,11 @@ export function createReviewLayer(
                   .pipe(Effect.catch(() => Effect.succeed(undefined)));
                 if (session !== undefined) sessions.set(server.id, session);
               }
-              const selected = configuration.bindings.find((binding) => binding.id === warmupBinding.id);
-              if (selected === undefined) return yield* Effect.fail(new Error('Warmup selection missing'));
+              const selected = configuration.model;
               warmup = yield* deps.warmup
                 .run(
                   {
-                    binding: warmupBinding,
+                    binding,
                     controls: selected.controls,
                     outputMode: configuration.outputMode,
                     ...configuration.warmup,
@@ -256,7 +254,7 @@ export function createLocalReviewLayer(
         { PATH: environment.PATH, SystemRoot: environment.SystemRoot },
       ),
       drivers: [new OpenAiDriver()],
-      bindings: new ModelBindings(configuration.selectedCredentials),
+      modelBinding: new ModelBindingResolver(configuration.selectedCredentials),
       conversation: new ModelConversation(),
       mcp: new McpClient({ profile: 'local' }),
       tools: new ToolDispatcher(),

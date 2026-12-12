@@ -1,6 +1,7 @@
 ---
 docId: L01
 verified: "94ab8fc87e14a15e27388b25c4b9fdbe86ea7ce4"
+updatedFor: "issue-311 based on b1b4469"
 status: implemented
 ---
 
@@ -17,7 +18,7 @@ Owner: [H01 application control](../hld/application.md).
 1. Selects `--config`, or `~/.config/redline/redline.json` using the supported home environment.
 2. Requires absolute paths and resolves the reviewed Git root.
 3. Rejects configuration inside that repository, unreadable/oversized data and unknown/invalid settings.
-4. Applies defaults, validates local OpenAI bindings/capabilities and selected tool configuration.
+4. Applies defaults, validates the single local OpenAI model and its capabilities and selected tool configuration.
 5. Resolves only referenced environment credentials. Configured stdio executable/cwd must resolve outside reviewed content.
 
 There is no repository configuration discovery or XDG fallback. Never inspect a credential file to infer this interface.
@@ -39,8 +40,9 @@ Pi's SDK is absent from the installed runtime, and its existing package guard is
 unchanged. Catalog exports are data, not provider executors. They do not resolve
 auth, refresh catalogs, read credential stores or invoke models. Configuration maps compatible
 metadata to the existing Chat/Responses protocols. Unsupported native API entries
-remain visible but disabled. The model-driver implementation, contracts, binding
-selection and Effect composition are unchanged. Engine selection, including any
+remain visible but disabled. The provider catalog does not select a runtime driver. Each review resolves its one
+configured model once in application composition, before capture, and reuses it
+for warmup and every file-review conversation. Engine selection, including any
 future evaluation of Effect's AI packages, is outside this configuration task.
 
 Local remains the default choice and prompts for its endpoint; explicit flags
@@ -65,7 +67,8 @@ clobbered. Explicit edits validate the full sparse result and atomically rename
 a private temporary file over the selected resolved path. File-operation failures
 propagate safe diagnostics rather than raw I/O errors or values. Initialization,
 inspection, editing, and help do not create an Effect review scope, connect MCPs,
-or invoke a model. These commands do not introduce a new schema or runtime.
+or invoke a model. Initialization emits one root `model` object. The parser rejects the old `bindings`
+and `roles` settings; inspection and editing use dotted paths such as `model.model`.
 
 CI-backed terminals stay unattended even when stdin is a TTY. Unresolved account templates fail before saving; unattended setup needs a complete endpoint override. `CI=false` preserves normal terminal interaction.
 
@@ -76,6 +79,8 @@ After preflight, the CLI prints the unsandboxed-execution warning, attaches sign
 The configuration schema/defaults remain canonical in source and the [user configuration reference](https://github.com/dragoscirjan/redline/blob/main/docs/reference/configuration.md). Next: [capture](./capture.md).
 
 ## Source and checks
+
+The single-model changes in issue #311 are based on `b1b4469`. The fixed source links below identify the preceding baseline.
 
 The configuration-command update is verified at `94ab8fc`; the review runtime retains the catalog's `95b4c2d` baseline. Additional sources:
 

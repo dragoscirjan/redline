@@ -54,6 +54,138 @@ it('runs the actual local command to validated artifacts with an unsandboxed war
   }
 });
 
+it.each([undefined, 'all'] as const)(
+  'creates unique home-state output without --output for target %s',
+  async (worktree) => {
+    const fixture = await reviewFixture();
+    try {
+      const request = await command(fixture, undefined, worktree);
+      const home = join(fixture.root, 'home-for-wrapped-report-paths-'.repeat(3));
+      await mkdir(home);
+      const options = { ...request.options, env: { ...request.options.env, HOME: home, USERPROFILE: home } };
+      const parent = join(home, '.local/state/redline/reviews');
+      for (let run = 0; run < 2; run++) {
+        const result = await execa('bun', request.args.slice(0, -2), options);
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('REDLINE  COMPLETED');
+        const directories = await readdir(parent);
+        expect(directories).toHaveLength(run + 1);
+        for (const directory of directories) {
+          expect(directory).toMatch(/^review-\d{8}T\d{9}Z-[\da-f-]{36}$/);
+          const output = join(parent, directory);
+          expect(result.stdout.replace(/\n[ \t]+/g, '')).toContain(parent);
+          expect(JSON.parse(await readFile(join(output, 'reviews/review.json'), 'utf8')).version).toBe(4);
+          expect(await readFile(join(output, 'reviews/review.md'), 'utf8')).toContain('# Redline review');
+        }
+      }
+      await expect(readdir(fixture.outputDirectory)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it('keeps explicit --output independent of the home directory', async () => {
+  const fixture = await reviewFixture();
+  try {
+    const request = await command(fixture);
+    const result = await execa('bun', request.args, {
+      ...request.options,
+      cwd: fixture.root,
+      env: { ...request.options.env, HOME: '', USERPROFILE: '' },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.replace(/\n[ \t]+/g, '')).toContain(fixture.outputDirectory);
+    expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).version).toBe(4);
+    await expect(readdir(join(fixture.root, '.local'))).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each([undefined, '', 'relative-home'])(
+  'rejects default output with unavailable home %j before review work',
+  async (home) => {
+    const fixture = await reviewFixture();
+    try {
+      const request = await command(fixture);
+      const result = await execa('bun', request.args.slice(0, -2), {
+        ...request.options,
+        cwd: fixture.root,
+        env: { ...request.options.env, HOME: home, USERPROFILE: home },
+      });
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr).toContain('argument-home-unavailable');
+      expect(result.stderr).toContain('field: --output');
+      expect(fixture.modelRequests).toEqual([]);
+      expect(fixture.calls).toEqual([]);
+      await expect(readdir(fixture.outputDirectory)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it('does not prepare default output parents when configuration preflight fails', async () => {
+  const fixture = await reviewFixture();
+  try {
+    const request = await command(fixture);
+    const home = join(fixture.root, 'home');
+    await mkdir(home);
+    await writeFile(join(fixture.root, 'configuration.json'), '{}');
+    const result = await execa('bun', request.args.slice(0, -2), {
+      ...request.options,
+      env: { ...request.options.env, HOME: home, USERPROFILE: home },
+    });
+    expect(result.exitCode).toBe(2);
+    expect(fixture.modelRequests).toEqual([]);
+    await expect(readdir(join(home, '.local'))).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('keeps the existing-parent requirement for explicit --output', async () => {
+  const fixture = await reviewFixture();
+  try {
+    const request = await command(fixture);
+    const parent = join(fixture.root, 'missing-parent');
+    request.args[request.args.length - 1] = join(parent, 'review');
+    const result = await execa('bun', request.args, request.options);
+    expect(result.exitCode).toBe(1);
+    expect(fixture.modelRequests).toEqual([]);
+    await expect(readdir(parent)).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each(['home', 'parent-link'] as const)(
+  'rejects repository-owned default output through %s without creating parents',
+  async (mode) => {
+    const fixture = await reviewFixture();
+    try {
+      const request = await command(fixture);
+      const home = mode === 'home' ? fixture.repository : join(fixture.root, 'home');
+      if (mode === 'parent-link') {
+        await mkdir(home);
+        await symlink(fixture.repository, join(home, '.local'));
+      }
+      const result = await execa('bun', request.args.slice(0, -2), {
+        ...request.options,
+        env: { ...request.options.env, HOME: home, USERPROFILE: home },
+      });
+      expect(result.exitCode).toBe(1);
+      expect(fixture.modelRequests).toEqual([]);
+      expect(fixture.calls).toEqual([]);
+      await expect(readdir(join(fixture.repository, '.local'))).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(readdir(join(fixture.repository, 'state'))).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
 it.each([{ roles: { warmup: 'review', review: 'review' } }, { bindings: [{ id: 'first' }, { id: 'second' }] }])(
   'rejects phase selection and multiple models before any review disclosure: %j',
   async (legacy) => {

@@ -8,8 +8,10 @@ worktree with a committed `HEAD`.
 ::: warning Before any review
 These commands export captured source to your selected model and can incur
 charges. Approve source access and budgets first. Bare local MCP execution is
-unsandboxed. Choose a new output directory outside the canonical repository;
-its parent must exist. Existing output is never overwritten.
+unsandboxed. Redline generates a unique output directory under
+`~/.local/state/redline/reviews/`. To override it, pass `--output` with a new
+absolute path outside the canonical repository and an existing parent.
+Existing output is never overwritten.
 :::
 
 Replace `/absolute/path/to/repository` in each example. The revision names are
@@ -23,8 +25,7 @@ review the most recent commit when at least two commits are available:
 ```sh
 redline review \
   --repository /absolute/path/to/repository \
-  --base HEAD~1 --head HEAD --comparison direct \
-  --output "$HOME/.local/state/redline/reviews/last-commit"
+  --base HEAD~1 --head HEAD --comparison direct
 ```
 
 Use `merge-base` to review changes from the common ancestor with another branch:
@@ -32,8 +33,7 @@ Use `merge-base` to review changes from the common ancestor with another branch:
 ```sh
 redline review \
   --repository /absolute/path/to/repository \
-  --base main --head HEAD --comparison merge-base \
-  --output "$HOME/.local/state/redline/reviews/branch-change"
+  --base main --head HEAD --comparison merge-base
 ```
 
 The local `main` ref must exist and point to the history you intend. Redline does
@@ -56,8 +56,7 @@ For staged changes:
 ```sh
 redline review \
   --repository /absolute/path/to/repository \
-  --base HEAD --worktree staged \
-  --output "$HOME/.local/state/redline/reviews/staged"
+  --base HEAD --worktree staged
 ```
 
 For staged, unstaged and eligible untracked changes:
@@ -65,8 +64,7 @@ For staged, unstaged and eligible untracked changes:
 ```sh
 redline review \
   --repository /absolute/path/to/repository \
-  --base HEAD --worktree all --untracked \
-  --output "$HOME/.local/state/redline/reviews/worktree"
+  --base HEAD --worktree all --untracked
 ```
 
 To review only unstaged differences, use `--worktree unstaged` in the same form.

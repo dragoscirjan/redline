@@ -1,6 +1,8 @@
 # Artifact reference
 
 Every review uses a new output directory outside the reviewed repository.
+Without `--output`, Redline generates one under `~/.local/state/redline/reviews/`
+and shows its path in the terminal report. See [CLI defaults](./cli.md#review-syntax).
 Artifacts can contain sensitive captured source and model context. Keep them
 private. Read [results](../guides/results.md) for interpretation and
 [security](./security.md) before sharing any content.

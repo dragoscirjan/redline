@@ -35,11 +35,11 @@ Before execution, warn that bare local execution is unsandboxed and configured M
 
 ## Invoke the command
 
-The repository, base and output arguments are required. Configuration is optional only as a command argument; a valid trusted file must exist at the selected default or explicit path. The output must be a new absolute directory outside the reviewed repository, with an existing parent.
+The repository and base arguments are required. Configuration is optional only as a command argument; a valid trusted file must exist at the selected default or explicit path. The owner-approved update in [#312](https://github.com/dragoscirjan/redline/issues/312) makes `--output` optional. Omission selects `~/.local/state/redline/reviews/review-<timestamp>-<unique-id>` using the supplied environment's `HOME` on Unix or `USERPROFILE` on Windows. The CLI creates missing parents with mode `0700` where supported, rejects canonical repository-owned paths before creating children there, and passes a new explicit absolute destination to the shared application. An explicit `--output` retains the existing-parent and no-overwrite requirements. Invalid default-home selection returns exit `2`; parent preparation and capture failures return exit `1`.
 
 ```text
 redline review --repository <absolute-path> --base <revision>
-  [--config <absolute-path>] --output <absolute-path>
+  [--config <absolute-path>] [--output <absolute-path>]
   --head <revision> --comparison <direct|merge-base>
 ```
 

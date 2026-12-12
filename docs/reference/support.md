@@ -1,8 +1,8 @@
 # Support and limits
 
 These guides describe the next-release candidate at
-[`94ab8fc`](https://github.com/dragoscirjan/redline/tree/94ab8fc87e14a15e27388b25c4b9fdbe86ea7ce4),
-including initialization and configuration commands. The registry currently provides
+[`cc57929`](https://github.com/dragoscirjan/redline/tree/cc579290917b161995bc521d310ca59f0d6b0c5a),
+including initialization, configuration commands and optional review output. The registry currently provides
 `@dragoscirjan/redline@1.2.2`, which does not include this local-review runtime.
 The package metadata in this checkout also remains `1.2.2`; that number does not
 establish runtime availability. The normal release installation is

@@ -21,14 +21,14 @@ Replace `/absolute/path/to/repository` below with the canonical repository path.
 history must already be available; Redline does not fetch it. For a different
 selection, use [Select changes](../guides/select-changes.md).
 
-Choose a new absolute output directory outside the reviewed repository. Its
-parent must exist and be writable. Redline refuses existing destinations rather
-than overwriting previous reports. Captured source and reports can contain
-sensitive repository content; keep them private.
+Without `--output`, Redline creates a unique review directory under
+`~/.local/state/redline/reviews/`, including missing parent directories.
+The terminal report shows the generated path. Captured source and reports can
+contain sensitive repository content; keep them private.
 
-```sh
-mkdir -p -m 700 "$HOME/.local/state/redline/reviews"
-```
+To choose a destination, add `--output /absolute/path/to/new-review`. Its parent
+must already exist and be writable, and the destination must be outside the
+reviewed repository. Existing destinations are never overwritten.
 
 ::: warning Before you run
 Approve exporting captured source to the configured model and spending within
@@ -44,8 +44,7 @@ From any directory, use the installed executable with absolute paths:
 ```sh
 redline review \
   --repository /absolute/path/to/repository \
-  --base HEAD~1 --head HEAD --comparison direct \
-  --output "$HOME/.local/state/redline/reviews/first-review"
+  --base HEAD~1 --head HEAD --comparison direct
 ```
 
 This selects the default private configuration file. Add
@@ -77,7 +76,7 @@ Zero findings with omitted required work is not a clean review.
 
 Open the files named in the footer:
 
-- `$HOME/.local/state/redline/reviews/first-review/reviews/review.md` is the saved
+- `reviews/review.md` under the generated output directory is the saved
   human-readable report.
 - `reviews/review.json` under that output directory is the authoritative aggregate.
 

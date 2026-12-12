@@ -10,6 +10,21 @@ Owner: [H02 immutable inputs](../hld/inputs.md).
 
 `createLocalReviewLayer` constructs `GitRevisionSource`. Its `capture(signal)` returns capture directories, coverage, resolved identity and a scratch-disposal function.
 
+## CLI output selection
+
+The working-tree change for [#312](https://github.com/dragoscirjan/redline/issues/312),
+based on revision `27eac78`, adds default-output preparation in `src/cli/main.ts`.
+`reviewRequest` generates a timestamp-and-UUID destination under
+`~/.local/state/redline/reviews/` when `--output` is omitted. After configuration
+validation, `prepareDefaultOutput` resolves the canonical repository and home,
+creates missing parent components with mode `0700`, and checks canonical
+repository exclusion at each component before proceeding. Parent symlinks into
+the repository fail without creating children there. The resolved destination
+is passed explicitly to `ReviewApplication` and `GitRevisionSource`; their
+output contracts do not change. Explicit CLI destinations retain their existing
+parent requirement. `src/cli/review.integration.test.ts` exercises both target
+modes, unique repeated runs, explicit overrides and unsafe default parents.
+
 ## Algorithm
 
 1. Resolve the real Git worktree, trusted Git executable, HEAD, refs and object directory.

@@ -24,36 +24,33 @@ const scenarios = [
 const configuration = (protocol = 'openai-chat-completions') => ({
   version: 1,
   profile: 'local',
-  bindings: [
-    {
-      id: 'candidate',
-      driver: 'openai',
-      protocol,
-      provider: 'loopback',
-      baseURL: 'http://127.0.0.1:43121/v1',
-      model: 'synthetic-model',
-      credential: { kind: 'api-key', reference: 'FIXTURE_MODEL_KEY' },
-      capabilities: {
-        tools: true,
-        strictJson: false,
-        temperature: false,
-        reasoningEfforts: ['high'],
-        reasoningSummaries: [],
-      },
-      controls: {
-        maxOutputTokens: 4096,
-        reasoning: { effort: 'high' },
-        limits: {
-          timeoutMs: 20000,
-          maxRequestBytes: 1048576,
-          maxResponseBytes: 1048576,
-          toolTimeoutMs: 5000,
-          maxToolResultBytes: 65536,
-        },
+  model: {
+    id: 'candidate',
+    driver: 'openai',
+    protocol,
+    provider: 'loopback',
+    baseURL: 'http://127.0.0.1:43121/v1',
+    model: 'synthetic-model',
+    credential: { kind: 'api-key', reference: 'FIXTURE_MODEL_KEY' },
+    capabilities: {
+      tools: true,
+      strictJson: false,
+      temperature: false,
+      reasoningEfforts: ['high'],
+      reasoningSummaries: [],
+    },
+    controls: {
+      maxOutputTokens: 4096,
+      reasoning: { effort: 'high' },
+      limits: {
+        timeoutMs: 20000,
+        maxRequestBytes: 1048576,
+        maxResponseBytes: 1048576,
+        toolTimeoutMs: 5000,
+        maxToolResultBytes: 65536,
       },
     },
-  ],
-  roles: { warmup: 'candidate', review: 'candidate' },
+  },
   run: {
     timeoutMs: 60000,
     maxModelCalls: 20,

@@ -1,6 +1,7 @@
-import { mkdtemp, mkdir, readFile, writeFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Effect } from 'effect';
 import { execaSync } from 'execa';
 import { describe, expect, it } from 'vitest';
@@ -16,6 +17,35 @@ describe('trusted local configuration', () => {
     expect(parsed).toMatchObject({ model });
     expect(parsed).not.toHaveProperty('bindings');
     expect(parsed).not.toHaveProperty('roles');
+  });
+
+  it('accepts configurations generated for every synthetic container scenario', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'redline-container-config-'));
+    try {
+      const fixture = fileURLToPath(new URL('../../containers/acceptance.fixture.mjs', import.meta.url));
+      execaSync(process.execPath, [fixture, 'prepare', root], {
+        env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot },
+        extendEnv: false,
+        timeout: 10000,
+      });
+      const directory = join(root, 'configuration');
+      const scenarios = (await readdir(directory)).filter((name) => name !== 'identity.json');
+      expect(scenarios).toHaveLength(10);
+      for (const scenario of scenarios) {
+        const input = JSON.parse(await readFile(join(directory, scenario), 'utf8'));
+        expect(parseConfiguration(input).model).toMatchObject({
+          id: 'candidate',
+          model: 'synthetic-model',
+          protocol: scenario === 'responses.json' ? 'openai-responses' : 'openai-chat-completions',
+          credential: { kind: 'api-key', reference: 'FIXTURE_MODEL_KEY' },
+          controls: { reasoning: { effort: 'high' }, maxOutputTokens: 4096 },
+        });
+        expect(input).not.toHaveProperty('bindings');
+        expect(input).not.toHaveProperty('roles');
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('fills omitted sections and binding controls with the documented defaults', () => {

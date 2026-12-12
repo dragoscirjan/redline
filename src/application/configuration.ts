@@ -3,7 +3,7 @@ import { dirname, basename, isAbsolute, join, relative, sep } from 'node:path';
 import { Effect } from 'effect';
 import type { McpServerConfiguration } from '../mcp/contracts.ts';
 import { configuration as parseMcpServer, credentialRedactionValues } from '../mcp/contracts.ts';
-import { integer, json, keys, object, parseModelBinding, parseModelRequest, text } from '../model-runtime/contracts.ts';
+import { integer, json, keys, object, parseModelBinding, parseModelRequest } from '../model-runtime/contracts.ts';
 import type { ModelBinding, ConversationRequest } from '../model-runtime/types.ts';
 import { REVIEW_DOCUMENT_SCHEMA } from '../review/document.ts';
 import type { FindingScope } from '../review/types.ts';
@@ -82,8 +82,7 @@ export interface ReviewConfiguration {
   readonly version: 1;
   readonly profile: 'local';
   readonly outputMode: 'portable-json' | 'json-object';
-  readonly bindings: readonly ConfiguredBinding[];
-  readonly roles: { readonly warmup: string; readonly review: string };
+  readonly model: ConfiguredBinding;
   readonly run: RunLimits;
   readonly review: {
     readonly findingScope: FindingScope;
@@ -177,24 +176,21 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
     const raw = object(value, code);
     counts(raw.run, DEFAULT_CONFIGURATION.run, 'run');
     counts(raw.review, DEFAULT_CONFIGURATION.review, 'review');
-    if (Array.isArray(raw.bindings) && raw.bindings.length <= 8)
-      for (const [index, binding] of raw.bindings.entries()) {
-        if (binding === null || typeof binding !== 'object' || Array.isArray(binding)) continue;
-        const controls: unknown = Reflect.get(binding, 'controls');
-        counts(controls, DEFAULT_BINDING_CONTROLS, `bindings[${index}].controls`);
-        if (controls !== null && typeof controls === 'object' && !Array.isArray(controls))
-          counts(
-            Reflect.get(controls, 'limits'),
-            { ...DEFAULT_BINDING_CONTROLS.limits, toolTimeoutMs: 1 },
-            `bindings[${index}].controls.limits`,
-          );
-      }
+    if (raw.model !== null && typeof raw.model === 'object' && !Array.isArray(raw.model)) {
+      const controls: unknown = Reflect.get(raw.model, 'controls');
+      counts(controls, DEFAULT_BINDING_CONTROLS, 'model.controls');
+      if (controls !== null && typeof controls === 'object' && !Array.isArray(controls))
+        counts(
+          Reflect.get(controls, 'limits'),
+          { ...DEFAULT_BINDING_CONTROLS.limits, toolTimeoutMs: 1 },
+          'model.controls.limits',
+        );
+    }
     const input = mergeDefaults(DEFAULT_CONFIGURATION, object(json(value, code), code));
-    keys(input, ['version', 'profile', 'outputMode', 'bindings', 'roles', 'run', 'review', 'mcp', 'warmup'], code, [
+    keys(input, ['version', 'profile', 'outputMode', 'model', 'run', 'review', 'mcp', 'warmup'], code, [
       'version',
       'profile',
-      'bindings',
-      'roles',
+      'model',
       'run',
       'review',
       'mcp',
@@ -205,56 +201,49 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
     if (outputMode !== 'portable-json' && outputMode !== 'json-object') throw new Error('Unsupported output mode');
     if (input.version !== 1) throw new ConfigurationFailure('config-invalid-value', 'version');
     if (input.profile !== 'local') throw new ConfigurationFailure('config-invalid-value', 'profile');
-    field = 'bindings';
-    if (!Array.isArray(input.bindings) || input.bindings.length < 1 || input.bindings.length > 8)
-      throw new Error('Invalid local configuration');
-    const bindings = input.bindings.map((value, index): ConfiguredBinding => {
-      field = `bindings[${index}]`;
-      const entry = mergeDefaults({ controls: DEFAULT_BINDING_CONTROLS }, object(value, code));
+    field = 'model';
+    const model: ConfiguredBinding = (() => {
+      const entry = mergeDefaults({ controls: DEFAULT_BINDING_CONTROLS }, object(input.model, code));
       keys(
         entry,
         ['id', 'driver', 'protocol', 'provider', 'baseURL', 'model', 'credential', 'capabilities', 'controls'],
         code,
       );
       const { controls: rawControls, credential: rawCredential, ...binding } = entry;
-      field = `bindings[${index}].credential`;
+      field = 'model.credential';
       const credential = credentialReference(rawCredential);
-      field = `bindings[${index}]`;
+      field = 'model';
       const parsed = parseModelBinding({ ...binding, credential: { kind: 'none' } });
       if (parsed.driver !== 'openai' || !['openai-chat-completions', 'openai-responses'].includes(parsed.protocol))
-        throw new ConfigurationFailure('config-driver-unavailable', `bindings[${index}].driver`);
-      field = `bindings[${index}].controls`;
+        throw new ConfigurationFailure('config-driver-unavailable', 'model.driver');
+      field = 'model.controls';
       const controls = object(rawControls, code);
       keys(controls, ['maxOutputTokens', 'limits', 'reasoning', 'temperature'], code, ['maxOutputTokens', 'limits']);
-      field = `bindings[${index}].controls.limits`;
+      field = 'model.controls.limits';
       const limits = object(controls.limits, code);
       keys(limits, ['timeoutMs', 'maxRequestBytes', 'maxResponseBytes', 'toolTimeoutMs', 'maxToolResultBytes'], code, [
         'timeoutMs',
         'maxRequestBytes',
         'maxResponseBytes',
       ]);
-      field = `bindings[${index}].controls`;
+      field = 'model.controls';
       const request = parseModelRequest({
         ...controls,
         maxOutputTokens: configurationInteger(
           controls.maxOutputTokens,
-          `bindings[${index}].controls.maxOutputTokens`,
+          'model.controls.maxOutputTokens',
           Number.MAX_SAFE_INTEGER,
         ),
         limits: {
-          timeoutMs: configurationInteger(
-            limits.timeoutMs,
-            `bindings[${index}].controls.limits.timeoutMs`,
-            Number.MAX_SAFE_INTEGER,
-          ),
+          timeoutMs: configurationInteger(limits.timeoutMs, 'model.controls.limits.timeoutMs', Number.MAX_SAFE_INTEGER),
           maxRequestBytes: configurationInteger(
             limits.maxRequestBytes,
-            `bindings[${index}].controls.limits.maxRequestBytes`,
+            'model.controls.limits.maxRequestBytes',
             Number.MAX_SAFE_INTEGER,
           ),
           maxResponseBytes: configurationInteger(
             limits.maxResponseBytes,
-            `bindings[${index}].controls.limits.maxResponseBytes`,
+            'model.controls.limits.maxResponseBytes',
             Number.MAX_SAFE_INTEGER,
           ),
         },
@@ -270,7 +259,7 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
           (parsed.protocol !== 'openai-responses' ||
             !parsed.capabilities.reasoningSummaries.includes(request.reasoning.summary)))
       )
-        throw new ConfigurationFailure('config-unsupported-control', `bindings[${index}].controls`);
+        throw new ConfigurationFailure('config-unsupported-control', 'model.controls');
       return {
         ...parsed,
         credential,
@@ -283,7 +272,7 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
               : {
                   toolTimeoutMs: configurationInteger(
                     limits.toolTimeoutMs,
-                    `bindings[${index}].controls.limits.toolTimeoutMs`,
+                    'model.controls.limits.toolTimeoutMs',
                     Number.MAX_SAFE_INTEGER,
                   ),
                 }),
@@ -292,7 +281,7 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
               : {
                   maxToolResultBytes: configurationInteger(
                     limits.maxToolResultBytes,
-                    `bindings[${index}].controls.limits.maxToolResultBytes`,
+                    'model.controls.limits.maxToolResultBytes',
                     Number.MAX_SAFE_INTEGER,
                   ),
                 }),
@@ -301,22 +290,10 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
           ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
         },
       };
-    });
-    field = 'bindings';
-    if (new Set(bindings.map((binding) => binding.id)).size !== bindings.length) throw new Error('Duplicate binding');
-    field = 'roles';
-    const roles = object(input.roles, code);
-    keys(roles, ['warmup', 'review'], code);
-    const selectedRoles = { warmup: text(roles.warmup, code), review: text(roles.review, code) };
-    if (Object.values(selectedRoles).some((id) => !bindings.some((binding) => binding.id === id)))
-      throw new Error('Unknown role binding');
+    })();
     if (
       outputMode === 'json-object' &&
-      bindings.some(
-        (binding) =>
-          Object.values(selectedRoles).includes(binding.id) &&
-          (binding.protocol !== 'openai-chat-completions' || binding.capabilities.jsonObject !== true),
-      )
+      (model.protocol !== 'openai-chat-completions' || model.capabilities.jsonObject !== true)
     )
       throw new ConfigurationFailure('config-unsupported-control', 'outputMode');
     field = 'run';
@@ -348,17 +325,12 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
       ),
     };
     new RunBudget(limits);
-    for (const [index, binding] of bindings.entries()) {
-      if (
-        Object.values(selectedRoles).includes(binding.id) &&
-        binding.controls.maxOutputTokens > limits.maxOutputTokens
-      )
-        throw new ConfigurationFailure('config-token-budget-conflict', `bindings[${index}].controls.maxOutputTokens`, {
-          minimum: 1,
-          maximum: limits.maxOutputTokens,
-          configured: binding.controls.maxOutputTokens,
-        });
-    }
+    if (model.controls.maxOutputTokens > limits.maxOutputTokens)
+      throw new ConfigurationFailure('config-token-budget-conflict', 'model.controls.maxOutputTokens', {
+        minimum: 1,
+        maximum: limits.maxOutputTokens,
+        configured: model.controls.maxOutputTokens,
+      });
     field = 'review';
     const review = object(input.review, code);
     keys(review, ['findingScope', 'concurrency', 'maxAttempts', 'timeoutIncrementMs'], code);
@@ -378,9 +350,7 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
     field = 'warmup';
     const warmup = object(input.warmup, code);
     keys(warmup, ['components', 'indexing'], code);
-    const selected = bindings.find((binding) => binding.id === selectedRoles.warmup);
-    if (selected === undefined) throw new Error('Unknown warmup binding');
-    const { controls: warmupControls, ...warmupBinding } = selected;
+    const { controls: warmupControls, ...warmupBinding } = model;
     const request = snapshotWarmupRequest({
       binding: { ...warmupBinding, credential: { kind: 'none' } },
       controls: warmupControls,
@@ -392,8 +362,7 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
       version: 1,
       profile: 'local',
       outputMode,
-      bindings,
-      roles: selectedRoles,
+      model,
       run: limits,
       review: {
         findingScope: review.findingScope,
@@ -455,9 +424,8 @@ export function loadConfiguration(inputs: ConfigurationInputs): Effect.Effect<Re
       }
       const parsed = parseConfiguration(value);
       const references = new Map<string, string>();
-      for (const [index, binding] of parsed.bindings.entries())
-        if (Object.values(parsed.roles).includes(binding.id) && binding.credential.kind === 'api-key')
-          references.set(binding.credential.reference, `bindings[${index}].credential.reference`);
+      if (parsed.model.credential.kind === 'api-key')
+        references.set(parsed.model.credential.reference, 'model.credential.reference');
       for (const [index, server] of parsed.mcp.entries()) {
         for (const reference of Object.values(server.transport.credentials))
           if (!references.has(reference)) references.set(reference, `mcp[${index}].transport.credentials`);

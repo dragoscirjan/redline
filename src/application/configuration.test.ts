@@ -4,16 +4,24 @@ import { join } from 'node:path';
 import { Effect } from 'effect';
 import { execaSync } from 'execa';
 import { describe, expect, it } from 'vitest';
-import { ModelBindings } from '../model-runtime/bindings.ts';
+import { ModelBindingResolver } from '../model-runtime/bindings.ts';
 import { OpenAiDriver } from '../model-runtime/drivers/openai.ts';
 import { localConfiguration } from './configuration.fixture.ts';
 import { parseConfiguration, loadConfiguration } from './configuration.ts';
 
 describe('trusted local configuration', () => {
+  it('accepts one model for every review phase without role selection', () => {
+    const model = localConfiguration().model;
+    const parsed = parseConfiguration({ model });
+    expect(parsed).toMatchObject({ model });
+    expect(parsed).not.toHaveProperty('bindings');
+    expect(parsed).not.toHaveProperty('roles');
+  });
+
   it('fills omitted sections and binding controls with the documented defaults', () => {
-    const binding = { ...localConfiguration().bindings[0]! };
+    const binding = { ...localConfiguration().model };
     Reflect.deleteProperty(binding, 'controls');
-    const parsed = parseConfiguration({ bindings: [binding], roles: { warmup: binding.id, review: binding.id } });
+    const parsed = parseConfiguration({ model: binding });
     expect(parsed).toMatchObject({
       version: 1,
       profile: 'local',
@@ -32,12 +40,12 @@ describe('trusted local configuration', () => {
       warmup: { components: {}, indexing: { mode: 'disabled' } },
       selectedCredentials: {},
     });
-    expect(parsed.bindings).toHaveLength(1);
-    expect(parsed.bindings[0]!.controls).toEqual({
+    expect(parsed.model.id).toBe(binding.id);
+    expect(parsed.model.controls).toEqual({
       maxOutputTokens: 4096,
       limits: { timeoutMs: 30000, maxRequestBytes: 1048576, maxResponseBytes: 1048576 },
     });
-    expect(parsed.bindings[0]!.credential).toEqual(binding.credential);
+    expect(parsed.model.credential).toEqual(binding.credential);
   });
 
   it('retains the field and numeric range for overflowing JSON counts', () => {
@@ -59,11 +67,10 @@ describe('trusted local configuration', () => {
   it('merges nested overrides while preserving zero values and selected reasoning', () => {
     const config = localConfiguration();
     const input = {
-      bindings: config.bindings.map((binding) => ({
-        ...binding,
+      model: {
+        ...config.model,
         controls: { limits: { timeoutMs: 3000000 }, reasoning: { effort: 'high' } },
-      })),
-      roles: config.roles,
+      },
       run: { maxToolCalls: 0 },
       review: { timeoutIncrementMs: 0 },
       warmup: { indexing: {} },
@@ -72,7 +79,7 @@ describe('trusted local configuration', () => {
     const parsed = parseConfiguration(input);
     expect(parsed.run).toMatchObject({ timeoutMs: 120000, maxToolCalls: 0, maxOutputTokens: 20000 });
     expect(parsed.review).toEqual({ findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrementMs: 0 });
-    expect(parsed.bindings[0]!.controls).toEqual({
+    expect(parsed.model.controls).toEqual({
       maxOutputTokens: 4096,
       limits: { timeoutMs: 3000000, maxRequestBytes: 1048576, maxResponseBytes: 1048576 },
       reasoning: { effort: 'high' },
@@ -99,42 +106,43 @@ describe('trusted local configuration', () => {
     JSON.parse('{"run":{"__proto__":{"timeoutMs":1}}}'),
     JSON.parse('{"warmup":{"constructor":{"prototype":{"polluted":true}}}}'),
   ])('does not replace invalid values or unknown settings with defaults: %j', (override) => {
-    const { bindings, roles } = localConfiguration();
-    expect(() => parseConfiguration({ bindings, roles, ...override })).toThrow('Invalid local review configuration');
+    const { model } = localConfiguration();
+    expect(() => parseConfiguration({ model, ...override })).toThrow('Invalid local review configuration');
   });
 
   it.each([
     {},
-    { bindings: localConfiguration().bindings },
-    { roles: localConfiguration().roles },
-    { ...localConfiguration(), bindings: [] },
-    { ...localConfiguration(), bindings: [{}] },
-    { ...localConfiguration(), bindings: [{ ...localConfiguration().bindings[0], credential: null }] },
-    { ...localConfiguration(), bindings: [{ ...localConfiguration().bindings[0], capabilities: null }] },
-    { ...localConfiguration(), bindings: [{ ...localConfiguration().bindings[0], controls: null }] },
-    { ...localConfiguration(), bindings: [{ ...localConfiguration().bindings[0], controls: { limits: null } }] },
-    { ...localConfiguration(), bindings: [{ ...localConfiguration().bindings[0], controls: { unknown: 1 } }] },
-    { ...localConfiguration(), bindings: [{ ...localConfiguration().bindings[0], controls: { maxOutputTokens: 0 } }] },
+    { ...localConfiguration(), model: undefined },
+    { ...localConfiguration(), model: null },
+    { ...localConfiguration(), model: [] },
+    { ...localConfiguration(), model: {} },
+    { ...localConfiguration(), model: [localConfiguration().model, localConfiguration().model] },
+    { ...localConfiguration(), model: { ...localConfiguration().model, credential: null } },
+    { ...localConfiguration(), model: { ...localConfiguration().model, capabilities: null } },
+    { ...localConfiguration(), model: { ...localConfiguration().model, controls: null } },
+    { ...localConfiguration(), model: { ...localConfiguration().model, controls: { limits: null } } },
+    { ...localConfiguration(), model: { ...localConfiguration().model, controls: { unknown: 1 } } },
+    { ...localConfiguration(), model: { ...localConfiguration().model, controls: { maxOutputTokens: 0 } } },
   ])('does not supply missing model authority or repair invalid binding controls, case %#', (input) => {
     expect(() => parseConfiguration(input)).toThrow('Invalid local review configuration');
   });
 
   it('does not share mutable defaults between parsed configurations', () => {
-    const { bindings, roles } = localConfiguration();
-    const minimal = { bindings: bindings.map((binding) => ({ ...binding, controls: {} })), roles };
+    const { model } = localConfiguration();
+    const minimal = { model: { ...model, controls: {} } };
     const parsed = parseConfiguration(minimal);
     Reflect.set(parsed.run, 'timeoutMs', 1);
-    Reflect.set(parsed.bindings[0]!.controls.limits, 'timeoutMs', 1);
+    Reflect.set(parsed.model.controls.limits, 'timeoutMs', 1);
     Reflect.set(parsed.warmup.components, 'unknown', {});
     const next = parseConfiguration(minimal);
     expect(next.run.timeoutMs).toBe(120000);
-    expect(next.bindings[0]!.controls.limits.timeoutMs).toBe(30000);
+    expect(next.model.controls.limits.timeoutMs).toBe(30000);
     expect(next.warmup.components).toEqual({});
   });
 
   it('preserves owner-selected execution limits above the former software ceilings', () => {
     const config = localConfiguration();
-    Object.assign(config.bindings[0]!.controls.limits, {
+    Object.assign(config.model.controls.limits, {
       timeoutMs: 3000000,
       maxRequestBytes: 2 ** 34,
       maxResponseBytes: 2 ** 34,
@@ -152,7 +160,7 @@ describe('trusted local configuration', () => {
     const parsed = parseConfiguration(config);
     expect(parsed.run).toEqual(config.run);
     expect(parsed.review).toEqual(config.review);
-    expect(parsed.bindings[0]!.controls.limits).toEqual(config.bindings[0]!.controls.limits);
+    expect(parsed.model.controls.limits).toEqual(config.model.controls.limits);
   });
 
   it('accepts the documented configuration example without credentials or network calls', async () => {
@@ -161,7 +169,7 @@ describe('trusted local configuration', () => {
     expect(example).toBeDefined();
     expect(parseConfiguration(JSON.parse(example ?? ''))).toMatchObject({
       profile: 'local',
-      roles: { review: 'local-review' },
+      model: { id: 'local-review' },
       review: { findingScope: 'defects' },
     });
   });
@@ -173,28 +181,30 @@ describe('trusted local configuration', () => {
       parseConfiguration({
         ...config,
         outputMode: 'json-object',
-        bindings: config.bindings.map((binding) => ({
-          ...binding,
-          capabilities: { ...binding.capabilities, jsonObject: true },
-        })),
+        model: {
+          ...config.model,
+          capabilities: { ...config.model.capabilities, jsonObject: true },
+        },
       }).outputMode,
     ).toBe('json-object');
   });
 
-  it.each(['warmup', 'review'] as const)('requires JSON-object support in the selected %s binding', (role) => {
+  it('requires JSON-object support in the single configured model', () => {
     const config = localConfiguration();
-    const binding = config.bindings[0]!;
-    expect(() =>
-      parseConfiguration({
-        ...config,
-        outputMode: 'json-object',
-        bindings: [
-          { ...binding, capabilities: { ...binding.capabilities, jsonObject: true } },
-          { ...binding, id: 'unsupported', capabilities: { ...binding.capabilities, jsonObject: false } },
-        ],
-        roles: { ...config.roles, [role]: 'unsupported' },
-      }),
-    ).toThrow('Invalid local review configuration');
+    expect(() => parseConfiguration({ ...config, outputMode: 'json-object' })).toThrow(
+      'Invalid local review configuration',
+    );
+  });
+
+  it.each([
+    { roles: { warmup: 'review', review: 'review' } },
+    { bindings: [localConfiguration().model] },
+    { bindings: [localConfiguration().model, { ...localConfiguration().model, id: 'other' }] },
+    { roles: { warmup: 'review', review: 'other' }, bindings: [localConfiguration().model] },
+  ])('rejects legacy model lists and phase selection without choosing a model: %j', (legacy) => {
+    expect(() => parseConfiguration({ ...localConfiguration(), ...legacy })).toThrow(
+      'Invalid local review configuration',
+    );
   });
 
   it.each([undefined, null, false, 'true', 'responses'])(
@@ -205,14 +215,14 @@ describe('trusted local configuration', () => {
         parseConfiguration({
           ...config,
           outputMode: 'json-object',
-          bindings: config.bindings.map((binding) => ({
-            ...binding,
-            protocol: capability === 'responses' ? 'openai-responses' : binding.protocol,
+          model: {
+            ...config.model,
+            protocol: capability === 'responses' ? 'openai-responses' : config.model.protocol,
             capabilities: {
-              ...binding.capabilities,
+              ...config.model.capabilities,
               ...(capability === undefined ? {} : { jsonObject: capability === 'responses' ? true : capability }),
             },
-          })),
+          },
         }),
       ).toThrow('Invalid local review configuration');
     },
@@ -235,11 +245,11 @@ describe('trusted local configuration', () => {
     (config: ReturnType<typeof localConfiguration>) => ({ ...config, roles: { warmup: 'review', review: 'missing' } }),
     (config: ReturnType<typeof localConfiguration>) => ({
       ...config,
-      bindings: [{ ...config.bindings[0], driver: 'anthropic', protocol: 'anthropic-messages' }],
+      model: { ...config.model, driver: 'anthropic', protocol: 'anthropic-messages' },
     }),
     (config: ReturnType<typeof localConfiguration>) => ({
       ...config,
-      bindings: [{ ...config.bindings[0], credential: { kind: 'api-key', value: 'literal' } }],
+      model: { ...config.model, credential: { kind: 'api-key', value: 'literal' } },
     }),
     (config: ReturnType<typeof localConfiguration>) => ({ ...config, review: { ...config.review, concurrency: 0 } }),
     (config: ReturnType<typeof localConfiguration>) => ({ ...config, run: { ...config.run, maxToolCalls: -1 } }),
@@ -263,8 +273,7 @@ describe('trusted local configuration', () => {
         JSON.stringify(
           minimal
             ? {
-                bindings: configuration.bindings.map((binding) => ({ ...binding, controls: {} })),
-                roles: configuration.roles,
+                model: { ...configuration.model, controls: {} },
               }
             : configuration,
         ),
@@ -282,9 +291,7 @@ describe('trusted local configuration', () => {
       );
       expect(loaded.selectedCredentials).toEqual({ SELECTED_MODEL_KEY: 'synthetic-selected-token' });
       expect(loaded.run.timeoutMs).toBe(minimal ? 120000 : configuration.run.timeoutMs);
-      expect(loaded.bindings[0]!.controls.maxOutputTokens).toBe(
-        minimal ? 4096 : configuration.bindings[0]!.controls.maxOutputTokens,
-      );
+      expect(loaded.model.controls.maxOutputTokens).toBe(minimal ? 4096 : configuration.model.controls.maxOutputTokens);
       const inside = join(repository, 'review.json');
       await writeFile(inside, JSON.stringify(localConfiguration()));
       await expect(Effect.runPromise(loadConfiguration({ path: inside, repository, environment: {} }))).rejects.toThrow(
@@ -596,8 +603,8 @@ describe('trusted local configuration', () => {
 
   it('validates explicit groups without discovering credentials or substituting providers', async () => {
     const configuration = parseConfiguration(localConfiguration());
-    const bindings = new ModelBindings({ SELECTED_MODEL_KEY: 'synthetic-selected-token' });
-    const binding = await Effect.runPromise(bindings.resolve('review', configuration, [new OpenAiDriver()]));
+    const bindings = new ModelBindingResolver({ SELECTED_MODEL_KEY: 'synthetic-selected-token' });
+    const binding = await Effect.runPromise(bindings.resolve(configuration, [new OpenAiDriver()]));
     expect(binding.credential).toEqual({ kind: 'api-key', value: 'synthetic-selected-token' });
     expect(binding.protocol).toBe('openai-chat-completions');
   });

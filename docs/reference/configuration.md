@@ -22,7 +22,7 @@ files must resolve outside the canonical reviewed repository. Configuration must
 be readable bounded text, at most 1 MiB. Symlink/path containment checks still
 apply. Missing selected files exit `2` before any model/MCP work.
 
-Only `bindings` and `roles` are required at the root. Omission uses defaults;
+Only `model` is required at the root. Omission uses defaults;
 explicit invalid values, including `null`, and unknown settings fail.
 
 ## Initialize, inspect, and edit
@@ -44,8 +44,8 @@ For unattended setup, use `--non-interactive --provider openai --model <id>`, or
 `--non-interactive --endpoint <url> --model <id>`. An explicit `--endpoint` can
 override a hosted preset for a trusted proxy. Neither form calls a model, starts
 MCPs, downloads software, or resolves credentials. Local defaults to no-auth Chat;
-hosted presets default to named API-key references. Both roles share the selected
-binding. Capability declarations are conservative unless explicitly selected. Initialization success
+hosted presets default to named API-key references. Every phase uses the selected
+model. Capability declarations are conservative unless explicitly selected. Initialization success
 does not establish model availability, compatibility, context size, or quality.
 
 Every existing initialization target is left unchanged, with a warning and exit
@@ -57,7 +57,7 @@ initialization fails without replacing an existing target.
 `redline config get [key]` prints JSON with effective defaults; `--stored` selects
 only persisted settings. `redline config set <key> <value>` explicitly edits a
 setting after full validation. Keys use dots and numeric array indices, such as
-`bindings.0.model`. Values are JSON, or text when they are not valid JSON. Unknown
+`model.model`. Values are JSON, or text when they are not valid JSON. Unknown
 settings and invalid edits fail without changing the existing file. Successful
 edits atomically replace the selected resolved file without writing unrelated
 defaults. Credential references can be inspected without their values being set;
@@ -69,25 +69,27 @@ Reviews never initialize a missing default automatically. See the
 
 ## Root settings
 
-| Key          | Accepted value                                                 |
-| ------------ | -------------------------------------------------------------- |
-| `version`    | `1`                                                            |
-| `profile`    | `"local"`; other CLI profiles unavailable                      |
-| `outputMode` | `"portable-json"` or explicitly supported `"json-object"`      |
-| `bindings`   | One to eight explicit bindings with unique IDs                 |
-| `roles`      | Exactly `warmup` and `review`, each naming an existing binding |
-| `run`        | Shared run limits listed below                                 |
-| `review`     | Finding scope, concurrency and attempt settings listed below   |
-| `mcp`        | Array of explicitly selected connections, default empty        |
-| `warmup`     | Component operations and indexing selection, default disabled  |
+| Key          | Accepted value                                                |
+| ------------ | ------------------------------------------------------------- |
+| `version`    | `1`                                                           |
+| `profile`    | `"local"`; other CLI profiles unavailable                     |
+| `outputMode` | `"portable-json"` or explicitly supported `"json-object"`     |
+| `model`      | One explicit model configuration for every review phase       |
+| `run`        | Shared run limits listed below                                |
+| `review`     | Finding scope, concurrency and attempt settings listed below  |
+| `mcp`        | Array of explicitly selected connections, default empty       |
+| `warmup`     | Component operations and indexing selection, default disabled |
 
-## Bindings and credentials
+## Model and credentials {#bindings-and-credentials}
 
-Every `bindings[]` entry needs these explicit identity fields:
+The root `model` object needs these explicit identity fields. Its model, endpoint,
+credentials, capabilities and controls apply to all phases; per-phase overrides
+and fallback models are unavailable. The old `bindings` and `roles` settings fail
+validation rather than selecting a model automatically.
 
 | Field          | Contract                                                                               |
 | -------------- | -------------------------------------------------------------------------------------- |
-| `id`           | Nonempty binding ID, at most 128 characters; unique in the file                        |
+| `id`           | Nonempty identifier used in review provenance, at most 128 characters                  |
 | `driver`       | `"openai"` in the active CLI                                                           |
 | `protocol`     | `"openai-chat-completions"` or `"openai-responses"`                                    |
 | `provider`     | Explicit nonempty service identifier, at most 128 characters; not an API selector      |
@@ -98,10 +100,10 @@ Every `bindings[]` entry needs these explicit identity fields:
 | `controls`     | Optional request controls; defaultable limits are merged                               |
 
 References must be environment identifiers matching
-`[A-Za-z_][A-Za-z0-9_]*`. Resolve credentials only for bindings selected by roles
+`[A-Za-z_][A-Za-z0-9_]*`. Resolve credentials only for the configured model
 and configured MCP connections. Referenced values must be nonempty, at most
 16,384 characters, with no CR, LF or NUL. The file names a reference, not a secret.
-A no-credential binding sends no authorization header. API-key bindings send
+A no-credential model sends no authorization header. API-key models send
 Bearer authentication to the selected destination only. Redirects fail.
 
 Credentials stay separate for each model and tool connection. Only explicitly
@@ -128,15 +130,15 @@ downgrade. A provider can still reject a declared capability.
 
 ### Control fields
 
-| Field                                               | Meaning                                                                                          |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `maxOutputTokens`                                   | Positive safe-integer per-request output cap; selected roles cannot exceed `run.maxOutputTokens` |
-| `limits.timeoutMs`                                  | Positive safe-integer model-request deadline in milliseconds                                     |
-| `limits.maxRequestBytes`, `limits.maxResponseBytes` | Positive safe-integer per-request/response byte bounds                                           |
-| `reasoning.effort`                                  | Optional explicitly declared effort                                                              |
-| `reasoning.summary`                                 | Optional explicitly declared Responses summary                                                   |
-| `temperature`                                       | Optional finite number from 0 to 2 with declared support                                         |
-| `limits.toolTimeoutMs`, `limits.maxToolResultBytes` | Optional positive safe-integer compatibility inputs; no longer impose tool-specific limits       |
+| Field                                               | Meaning                                                                                     |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `maxOutputTokens`                                   | Positive safe-integer per-request output cap; the model cannot exceed `run.maxOutputTokens` |
+| `limits.timeoutMs`                                  | Positive safe-integer model-request deadline in milliseconds                                |
+| `limits.maxRequestBytes`, `limits.maxResponseBytes` | Positive safe-integer per-request/response byte bounds                                      |
+| `reasoning.effort`                                  | Optional explicitly declared effort                                                         |
+| `reasoning.summary`                                 | Optional explicitly declared Responses summary                                              |
+| `temperature`                                       | Optional finite number from 0 to 2 with declared support                                    |
+| `limits.toolTimeoutMs`, `limits.maxToolResultBytes` | Optional positive safe-integer compatibility inputs; no longer impose tool-specific limits  |
 
 There is no implicit reasoning or temperature selection. Redline forwards the
 chosen output cap unchanged rather than guessing a model maximum. The remaining
@@ -158,21 +160,21 @@ alone does not select the mode. See the [selection guide](../guides/models-and-b
 
 ## Defaults
 
-| Setting                                                          | Default                           |
-| ---------------------------------------------------------------- | --------------------------------- |
-| `version`, `profile`, `outputMode`                               | `1`, `"local"`, `"portable-json"` |
-| `run.timeoutMs`                                                  | `120000`                          |
-| `run.maxModelCalls`, `run.maxToolCalls`                          | `20`, `50`                        |
-| `run.maxOutputTokens`                                            | `20000`                           |
-| `run.maxRequestBytes`, `run.maxResponseBytes`                    | `16777216` each                   |
-| `run.maxConversationBytes`                                       | `2097152`                         |
-| `bindings[].controls.maxOutputTokens`                            | `4096`                            |
-| `bindings[].controls.limits.timeoutMs`                           | `30000`                           |
-| `bindings[].controls.limits.maxRequestBytes`, `maxResponseBytes` | `1048576` each                    |
-| `review.findingScope`, `review.concurrency`                      | `"defects"`, `1`                  |
-| `review.maxAttempts`, `review.timeoutIncrementMs`                | `2`, `1000`                       |
-| `mcp`                                                            | `[]`                              |
-| `warmup.components`, `warmup.indexing`                           | `{}`, `{ "mode": "disabled" }`    |
+| Setting                                                     | Default                           |
+| ----------------------------------------------------------- | --------------------------------- |
+| `version`, `profile`, `outputMode`                          | `1`, `"local"`, `"portable-json"` |
+| `run.timeoutMs`                                             | `120000`                          |
+| `run.maxModelCalls`, `run.maxToolCalls`                     | `20`, `50`                        |
+| `run.maxOutputTokens`                                       | `20000`                           |
+| `run.maxRequestBytes`, `run.maxResponseBytes`               | `16777216` each                   |
+| `run.maxConversationBytes`                                  | `2097152`                         |
+| `model.controls.maxOutputTokens`                            | `4096`                            |
+| `model.controls.limits.timeoutMs`                           | `30000`                           |
+| `model.controls.limits.maxRequestBytes`, `maxResponseBytes` | `1048576` each                    |
+| `review.findingScope`, `review.concurrency`                 | `"defects"`, `1`                  |
+| `review.maxAttempts`, `review.timeoutIncrementMs`           | `2`, `1000`                       |
+| `mcp`                                                       | `[]`                              |
+| `warmup.components`, `warmup.indexing`                      | `{}`, `{ "mode": "disabled" }`    |
 
 For example, adding `"run": { "timeoutMs": 600000 }` changes only the whole-run
 deadline. Adding `"controls": { "limits": { "timeoutMs": 60000 } }` inside a

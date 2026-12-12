@@ -34,7 +34,7 @@ Capture does not execute reviewed code. This is not an operating-system sandbox 
 
 ```text
 trusted startup configuration
-  -> model bindings, execution profile and one shared run budget
+  -> one model configuration, execution profile and one shared run budget
   -> createReviewLayer(configuration, ReviewDependencies)
        revision source
        model-driven warmup -> tools / selected code-context provider
@@ -83,7 +83,7 @@ The source contains implemented local-review modules and remaining adapter decla
 | `application/warmup.ts`                                                                       | Implemented model-driven diagnostics and `ready`/`blocked` service gating. Report validation/persistence lives in `review/warmup-report.ts` and `review/warmup-artifact.ts`; CLI diagnostics/progress lives in `reporter/cli/warmup.ts`.                   |
 | `application/composition.ts`                                                                  | Explicit application dependencies and the shared Effect layer factory.                                                                                                                                                                                     |
 | `model-runtime/types.ts`, `contracts.ts`, `output.ts`                                         | Typed single-turn bindings, requests, responses, failures and bounded runtime/JSON validation.                                                                                                                                                             |
-| `model-runtime/bindings.ts`                                                                   | Implemented explicit warmup/review binding and selected credential-reference resolution without provider substitution.                                                                                                                                     |
+| `model-runtime/bindings.ts`                                                                   | Implemented single-model and selected credential-reference resolution without provider substitution.                                                                                                                                                       |
 | `model-runtime/conversation.ts`                                                               | Shared scoped `ConversationRunner` contract and implemented direct-SDK/Effect candidate executor. Its `conversation/` folder holds input/route preparation.                                                                                                |
 | `model-runtime/pi-durable.ts`                                                                 | Unfinished `PiDurableConversation` behind the same contract, not a native model driver or an installed durable runtime.                                                                                                                                    |
 | `model-runtime/drivers/openai.ts`, `model-runtime/drivers/openai/`                            | Native Chat/Responses entrypoint with provider-private transport, state, schema checks, tests and wire fixtures in its dependency folder.                                                                                                                  |

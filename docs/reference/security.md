@@ -18,8 +18,8 @@ Do not treat a completed review as permission to publish its source or findings.
 
 ## Trust configuration, not reviewed content
 
-Only trusted private configuration chooses drivers, protocols, endpoints, models,
-roles, credentials, capabilities, budgets and tool connections. Keep it outside
+Only trusted private configuration chooses the model and its driver, protocol,
+endpoint, credentials and capabilities, plus budgets and tool connections. Keep it outside
 the canonical reviewed repository. `--config` must be absolute and never falls
 back after failure; default selection does not search the repository.
 
@@ -50,7 +50,7 @@ these at contributed scripts. Windows stdio cleanup remains unsupported.
 HTTP MCP endpoints, headers and credentials are selected explicitly. Redirects,
 userinfo/fragments and invalid headers fail. Credential-bearing MCP HTTP requires
 HTTPS except on loopback; private LAN credentials also require HTTPS. Model
-bindings permit explicit trusted HTTP/private roots, so separately assess their
+configurations permit explicit trusted HTTP/private roots, so separately assess their
 transport protection. Model redirects are rejected rather than forwarding keys.
 
 ## Isolate credentials

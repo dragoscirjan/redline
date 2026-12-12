@@ -12,7 +12,7 @@ budgets allows more work; it does not guarantee completion, quality or price.
 
 ## Choose a supported protocol
 
-Set `driver: "openai"` in each model binding, including compatible local
+Set `driver: "openai"` in the root `model` object, including for compatible local
 servers. Select the protocol that your endpoint supports:
 
 | Protocol                  | Use                                                                        |
@@ -51,14 +51,14 @@ or test compatibility. Check the server's actual configured context, leave outpu
 headroom, and size the run controls below accordingly. Chat compatibility alone
 does not establish native tools, Responses, reasoning, or structured-output support.
 Generated defaults leave these capabilities undeclared unless explicitly chosen.
-The two roles initially use the same binding, with no silent cloud fallback.
+Every phase uses the one configured model, with no silent cloud fallback.
 Configured MCPs can still access networks separately from model inference.
 
 ## Declare controls truthfully
 
 A capability is your assertion of model support, not a live probe. Match
 `capabilities` to the chosen endpoint/model, then request optional controls in
-that binding's `controls` object. Unsupported declarations or controls fail;
+the model's `controls` object. Unsupported declarations or controls fail;
 Redline does not switch models or silently disable reasoning.
 
 - To select effort, include the value in `reasoningEfforts` and set
@@ -73,9 +73,9 @@ Redline does not switch models or silently disable reasoning.
   Capture tools read immutable source. Optional external MCP tools need their own
   [permission and disclosure approval](./mcp.md).
 
-The `warmup` and `review` roles can select different explicitly configured
-bindings. Redline does not switch between them unless your configuration selects
-them for those roles.
+Warmup, file reviews, tool continuations, retries and corrections use the same
+configured model, endpoint, credential, capabilities and controls. Redline does
+not accept `roles`, multiple model configurations, or per-phase model overrides.
 
 ## Select native JSON-object output
 
@@ -85,7 +85,7 @@ JSON with the full required structure. Fenced JSON is rejected, not stripped.
 
 For a Chat model/endpoint with native JSON-object support, set root
 `"outputMode": "json-object"` and add `"jsonObject": true` to the capabilities of
-every selected warmup/review binding. Both declarations are needed. Keep other
+the configured model. Both declarations are needed. Keep other
 capabilities and reasoning controls unchanged unless you explicitly choose new
 supported controls.
 
@@ -128,7 +128,7 @@ This is a fragment to merge into your existing file, not a complete
 configuration. These settings are not a guarantee of completion, price, elapsed
 time, or worst-case token use.
 
-`run.timeoutMs` covers setup, capture, warmup, reviews and finalization. A binding's
+`run.timeoutMs` covers setup, capture, warmup, reviews and finalization. The model's
 `controls.limits.timeoutMs` covers each model request. For a slow model, change
 both if needed. For example, a 3,000,000 ms request deadline and 6,000,000 ms run
 deadline permit 50-minute requests inside a 100-minute run. Networking and

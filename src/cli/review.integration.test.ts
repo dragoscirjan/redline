@@ -54,6 +54,29 @@ it('runs the actual local command to validated artifacts with an unsandboxed war
   }
 });
 
+it.each([{ roles: { warmup: 'review', review: 'review' } }, { bindings: [{ id: 'first' }, { id: 'second' }] }])(
+  'rejects phase selection and multiple models before any review disclosure: %j',
+  async (legacy) => {
+    const fixture = await reviewFixture();
+    try {
+      const request = await command(fixture);
+      await writeFile(
+        join(fixture.root, 'configuration.json'),
+        JSON.stringify({ ...fixture.configuration, ...legacy }),
+      );
+      const result = await execa('bun', request.args, request.options);
+      expect(result.exitCode).toBe(2);
+      expect(fixture.modelRequests).toEqual([]);
+      expect(fixture.calls).toEqual([]);
+      expect(fixture.authorizations).toEqual([]);
+      expect(fixture.toolAuthorizations).toEqual([]);
+      await expect(readdir(fixture.outputDirectory)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
 it('reviews through the CLI with omitted defaultable sections and no external tools', async () => {
   const fixture = await reviewFixture();
   try {
@@ -61,8 +84,7 @@ it('reviews through the CLI with omitted defaultable sections and no external to
     await writeFile(
       join(fixture.root, 'configuration.json'),
       JSON.stringify({
-        bindings: fixture.configuration.bindings.map((binding) => ({ ...binding, controls: {} })),
-        roles: fixture.configuration.roles,
+        model: { ...fixture.configuration.model, controls: {} },
       }),
     );
     const result = await execa('bun', request.args, request.options);
@@ -85,8 +107,8 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
   'forwards owner-selected token caps above old software ceilings unchanged through %s',
   async (protocol) => {
     const fixture = await reviewFixture();
-    fixture.configuration.bindings[0]!.protocol = protocol;
-    Object.assign(fixture.configuration.bindings[0]!.controls, {
+    fixture.configuration.model.protocol = protocol;
+    Object.assign(fixture.configuration.model.controls, {
       maxOutputTokens: 409600,
       reasoning: { effort: 'high' },
     });
@@ -113,7 +135,7 @@ it('reports provider rejection of a large selected cap without clamping, failove
   const fixture = await reviewFixture(undefined, {
     reviewFailure: { status: 400, message: 'synthetic-selected-token PRIVATE_PROVIDER_LIMIT' },
   });
-  Object.assign(fixture.configuration.bindings[0]!.controls, {
+  Object.assign(fixture.configuration.model.controls, {
     maxOutputTokens: 409600,
     reasoning: { effort: 'high' },
   });
@@ -263,10 +285,10 @@ it('uses an explicitly selected native JSON-object mode for warmup and every rev
       JSON.stringify({
         ...fixture.configuration,
         outputMode: 'json-object',
-        bindings: fixture.configuration.bindings.map((binding) => ({
-          ...binding,
-          capabilities: { ...binding.capabilities, jsonObject: true },
-        })),
+        model: {
+          ...fixture.configuration.model,
+          capabilities: { ...fixture.configuration.model.capabilities, jsonObject: true },
+        },
       }),
     );
     const result = await execa('bun', request.args, request.options);
@@ -320,10 +342,10 @@ it.each([20, 100])('runs the 25-file native JSON-object batch within a %s-call c
       JSON.stringify({
         ...fixture.configuration,
         outputMode: 'json-object',
-        bindings: fixture.configuration.bindings.map((binding) => ({
-          ...binding,
-          capabilities: { ...binding.capabilities, jsonObject: true },
-        })),
+        model: {
+          ...fixture.configuration.model,
+          capabilities: { ...fixture.configuration.model.capabilities, jsonObject: true },
+        },
         run: {
           ...fixture.configuration.run,
           maxModelCalls,
@@ -362,7 +384,7 @@ it('preserves OpenRouter reasoning through warmup, review and native tool contin
   };
   const fixture = await reviewFixture(undefined, { chatFields: metadata });
   try {
-    fixture.configuration.bindings[0]!.provider = 'openrouter';
+    fixture.configuration.model.provider = 'openrouter';
     const request = await command(fixture);
     const result = await execa('bun', request.args, request.options);
     expect(result.exitCode).toBe(0);
@@ -434,7 +456,7 @@ it('reports a guarded warmup request failure without persisting selected credent
 
 it('accepts a user-selected 3000000 ms model timeout through the actual Bun CLI', async () => {
   const fixture = await reviewFixture();
-  Object.assign(fixture.configuration.bindings[0]!.controls.limits, { timeoutMs: 3000000 });
+  Object.assign(fixture.configuration.model.controls.limits, { timeoutMs: 3000000 });
   fixture.configuration.run.timeoutMs = 6000000;
   try {
     const request = await command(fixture);
@@ -450,13 +472,13 @@ it('accepts a user-selected 3000000 ms model timeout through the actual Bun CLI'
 
 it('explains an out-of-range binding token limit before disclosure or model calls', async () => {
   const fixture = await reviewFixture();
-  Object.assign(fixture.configuration.bindings[0]!.controls, { maxOutputTokens: Number.MAX_SAFE_INTEGER + 1 });
+  Object.assign(fixture.configuration.model.controls, { maxOutputTokens: Number.MAX_SAFE_INTEGER + 1 });
   try {
     const request = await command(fixture);
     const result = await execa('bun', request.args, request.options);
     expect(result.exitCode).toBe(2);
     expect(result.stderr).toContain('config-value-out-of-range');
-    expect(result.stderr).toContain('field: bindings[0].controls.maxOutputTokens');
+    expect(result.stderr).toContain('field: model.controls.maxOutputTokens');
     expect(result.stderr).toContain('allowed: 1..9007199254740991');
     expect(result.stderr).toContain('configured: 9007199254740992');
     expect(result.stderr).not.toContain('UNSANDBOXED');
@@ -482,7 +504,7 @@ it.each([
     key: 'timeoutMs',
     value: 0.5,
     allowed: '1..9007199254740991',
-    field: 'bindings[0].controls.limits.timeoutMs',
+    field: 'model.controls.limits.timeoutMs',
   },
   { group: 'review', key: 'concurrency', value: 0, allowed: '1..9007199254740991', field: 'review.concurrency' },
 ])('reports the exact numeric configuration field $field', async ({ group, key, value, allowed, field }) => {
@@ -492,7 +514,7 @@ it.each([
       ? fixture.configuration.run
       : group === 'review'
         ? fixture.configuration.review
-        : fixture.configuration.bindings[0]!.controls.limits,
+        : fixture.configuration.model.controls.limits,
     { [key]: value },
   );
   try {
@@ -511,14 +533,14 @@ it.each([
 
 it('rejects selected request caps exceeding the owner run budget before any model or tool work', async () => {
   const fixture = await reviewFixture();
-  Object.assign(fixture.configuration.bindings[0]!.controls, { maxOutputTokens: 409600 });
+  Object.assign(fixture.configuration.model.controls, { maxOutputTokens: 409600 });
   fixture.configuration.run.maxOutputTokens = 409599;
   try {
     const request = await command(fixture);
     const result = await execa('bun', request.args, request.options);
     expect(result.exitCode).toBe(2);
     expect(result.stderr).toContain('config-token-budget-conflict');
-    expect(result.stderr).toContain('bindings[0].controls.maxOutputTokens');
+    expect(result.stderr).toContain('model.controls.maxOutputTokens');
     expect(result.stderr).toContain('run.maxOutputTokens');
     expect(result.stderr).toContain('allowed: 1..409599');
     expect(result.stderr).not.toContain('UNSANDBOXED');
@@ -531,14 +553,14 @@ it('rejects selected request caps exceeding the owner run budget before any mode
 
 it('never echoes a credential supplied as an invalid numeric setting', async () => {
   const fixture = await reviewFixture();
-  Object.assign(fixture.configuration.bindings[0]!.controls, {
+  Object.assign(fixture.configuration.model.controls, {
     maxOutputTokens: fixture.environment.SELECTED_MODEL_KEY,
   });
   try {
     const request = await command(fixture);
     const result = await execa('bun', request.args, request.options);
     expect(result.exitCode).toBe(2);
-    expect(result.stderr).toContain('bindings[0].controls.maxOutputTokens');
+    expect(result.stderr).toContain('model.controls.maxOutputTokens');
     expect(result.stderr).not.toContain('synthetic-selected-token');
     expect(result.stderr).not.toContain('configured:');
     expect(fixture.modelRequests).toEqual([]);
@@ -552,7 +574,7 @@ it.each(['malformed-json', 'unknown-control', 'missing-credential'] as const)(
   async (failure) => {
     const fixture = await reviewFixture();
     if (failure === 'unknown-control')
-      Object.assign(fixture.configuration.bindings[0]!.controls, { 'synthetic-selected-token': true });
+      Object.assign(fixture.configuration.model.controls, { 'synthetic-selected-token': true });
     try {
       const request = await command(fixture);
       if (failure === 'malformed-json')
@@ -573,8 +595,8 @@ it.each(['malformed-json', 'unknown-control', 'missing-credential'] as const)(
           (failure === 'malformed-json'
             ? 'configuration'
             : failure === 'missing-credential'
-              ? 'bindings[0].credential.reference'
-              : 'bindings[0].controls'),
+              ? 'model.credential.reference'
+              : 'model.controls'),
       );
       expect(result.stderr).not.toContain('synthetic-selected-token');
       expect(result.stderr).not.toContain('SELECTED_MODEL_KEY');

@@ -6,7 +6,7 @@ export type ReviewTarget =
   | { readonly kind: 'revision'; readonly head: string; readonly comparison: 'merge-base' | 'direct' }
   | { readonly kind: 'worktree'; readonly mode: 'staged' | 'unstaged' | 'all'; readonly untracked: boolean };
 
-/** Model bindings, credentials and tool permissions belong to trusted service configuration. */
+/** The model, credentials and tool permissions belong to trusted service configuration. */
 export interface ReviewRequest {
   readonly repository: string;
   readonly base: string;

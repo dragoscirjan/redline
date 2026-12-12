@@ -86,7 +86,7 @@ Local setup defaults to `openai-chat-completions` and no authentication. Hosted
 setup chooses the protocol for your selected provider: OpenAI defaults to
 Responses, and OpenRouter defaults to Chat. OpenAI and OpenRouter retain their named API-key
 references; other providers suggest the editable reference `REDLINE_MODEL_KEY`.
-A compatible local server does not require an OpenAI account or a dummy API key. Both warmup and review select the same binding.
+A compatible local server does not require an OpenAI account or a dummy API key. Every review phase uses the one configured model.
 Other capabilities are conservatively undeclared; initialization does not force
 a reasoning parameter off. See [Models and budgets](../guides/models-and-budgets.md)
 before enabling controls or sizing a review for the server's actual context window.
@@ -96,14 +96,14 @@ before enabling controls or sizing a review for the server's actual context wind
 These commands use the default file and make no model calls:
 
 ```sh
-redline config get roles
+redline config get model.model
 redline config get review.concurrency
 redline config get --stored
 redline config set review.concurrency 2
 ```
 
 `get` prints JSON with effective defaults. `--stored` shows only what the file
-contains. Dotted keys use numeric array indices, such as `bindings.0.model`.
+contains. Dotted keys select fields, such as `model.model`; numeric indices select array entries, such as `mcp.0.id`.
 `set` accepts JSON values, or plain text when the argument is not valid JSON.
 Quote a JSON string explicitly when its text would otherwise parse as a number,
 boolean, or null. Unknown keys and invalid values fail without changing the file.
@@ -149,32 +149,37 @@ that support, and replace `YOUR_INSTALLED_MODEL_ID` with the actual local model:
 
 ```json
 {
-  "bindings": [
-    {
-      "id": "local-review",
-      "driver": "openai",
-      "protocol": "openai-chat-completions",
-      "provider": "local",
-      "baseURL": "http://127.0.0.1:11434/v1",
-      "model": "YOUR_INSTALLED_MODEL_ID",
-      "credential": { "kind": "none" },
-      "capabilities": {
-        "tools": true,
-        "strictJson": false,
-        "temperature": false,
-        "reasoningEfforts": [],
-        "reasoningSummaries": []
-      }
+  "model": {
+    "id": "local-review",
+    "driver": "openai",
+    "protocol": "openai-chat-completions",
+    "provider": "local",
+    "baseURL": "http://127.0.0.1:11434/v1",
+    "model": "YOUR_INSTALLED_MODEL_ID",
+    "credential": {
+      "kind": "none"
+    },
+    "capabilities": {
+      "tools": true,
+      "strictJson": false,
+      "temperature": false,
+      "reasoningEfforts": [],
+      "reasoningSummaries": []
     }
-  ],
-  "roles": { "warmup": "local-review", "review": "local-review" }
+  }
 }
 ```
 
-Only `bindings` and `roles` are required at the root. Omitted settings use the
+Only `model` is required at the root. Omitted settings use the
 [configuration defaults](../reference/configuration.md#defaults). Keep manually
 created files private, for example with `chmod 600` on Unix. Initialization and
 explicit edits write private files without changing unrelated settings.
+
+The one `model` object applies to warmup, file reviews, tool continuations, retries,
+and corrections. There is no per-phase model selection or fallback model.
+Older files with `bindings` or `roles` are rejected. Move the one model object's
+fields into root `model` and remove both old settings. If the file contains
+multiple bindings, choose one explicitly rather than expecting automatic selection.
 
 ## Know which file will load
 

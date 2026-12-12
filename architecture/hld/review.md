@@ -1,6 +1,7 @@
 ---
 docId: H04
 verified: "95b4c2d30a4f1211aff79074358dda4201be4960"
+updatedFor: "issue-311 based on b1b4469"
 status: implemented
 ---
 
@@ -10,7 +11,7 @@ The review engine owns file attempts. The conversation executor owns model/tool 
 
 ## Control and data
 
-`reviewChange` selects manifest entries marked `reviewed` and runs them with configured file concurrency. For each file, `attempt` loads authoritative context, assembles the prompt, resolves the review binding and calls `ModelConversation.run`.
+`reviewChange` selects manifest entries marked `reviewed` and runs them with configured file concurrency. For each file, `attempt` loads authoritative context, assembles the prompt, uses the run's already resolved model binding and calls `ModelConversation.run`.
 
 The conversation sends a native model request. A tool response causes validated dispatch and another turn with native continuation. A final response becomes candidate JSON, not yet a finding. The engine validates it and decides whether to finish, retry or request one correction.
 
@@ -30,6 +31,8 @@ Only native OpenAI Chat and Responses are active. Two protocols through the same
 Read [native turns](../lld/conversation.md), [file attempts](../lld/file-review.md), [execution bounds](../lld/execution.md) and [prompt assembly](../reference/prompts.md). Candidate acceptance belongs to [validated results](./results.md).
 
 ## Source and checks
+
+The single-model changes in issue #311 are based on `b1b4469`. The fixed source links below identify the preceding baseline.
 
 - [`src/review/engine.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/review/engine.ts)
 - [`src/model-runtime/conversation.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/model-runtime/conversation.ts)

@@ -5,12 +5,11 @@ import type { ReviewConfiguration } from '../application/configuration.ts';
 import type { CodeContextProvider } from '../code-context/provider.ts';
 import { credentialRedactionValues, ToolAllowance } from '../mcp/contracts.ts';
 import type { ToolDispatcher } from '../mcp/tools.ts';
-import type { ModelBindings } from '../model-runtime/bindings.ts';
 import { json } from '../model-runtime/contracts.ts';
 import type { ConversationRunner, ConversationContext } from '../model-runtime/conversation.ts';
 import { exposesCredential } from '../model-runtime/credential.ts';
 import { compileModelSchema } from '../model-runtime/output.ts';
-import type { ConversationCheckpoint, ConversationTool, ModelDriver } from '../model-runtime/types.ts';
+import type { ConversationCheckpoint, ConversationTool, ResolvedModelBinding } from '../model-runtime/types.ts';
 import type { CapturedRevision } from '../revision-source/types.ts';
 import {
   attemptDiagnostic,
@@ -162,8 +161,7 @@ function credentialSafeCheckpoint(
 }
 export interface ReviewEngineContext {
   readonly configuration: ReviewConfiguration;
-  readonly drivers: readonly ModelDriver[];
-  readonly bindings: ModelBindings;
+  readonly binding: ResolvedModelBinding;
   readonly conversation: ConversationRunner;
   readonly conversationContext: ConversationContext;
   readonly codeContext: CodeContextProvider;
@@ -217,11 +215,8 @@ export class ReviewEngine {
       let modelResponded = false;
       const execute = Effect.gen(function* () {
         yield* context.budget.check();
-        const binding = yield* context.bindings
-          .resolve('review', context.configuration, context.drivers)
-          .pipe(Effect.mapError(() => boundary('binding', 'binding-unavailable')));
-        const selected = context.configuration.bindings.find((item) => item.id === binding.id);
-        if (selected === undefined) return yield* Effect.fail(boundary('binding', 'binding-unavailable'));
+        const binding = context.binding;
+        const selected = context.configuration.model;
         const authority = yield* Effect.tryPromise({
           try: (signal) =>
             loadAuthoritativeContext(
@@ -534,7 +529,7 @@ export class ReviewEngine {
         if (retainedBytes + bytes > 4 * 1024 * 1024) {
           reportExhausted = true;
           return {
-            ...omittedFile(file, context.configuration.roles.review, 'Review report byte limit'),
+            ...omittedFile(file, context.binding.id, 'Review report byte limit'),
             attempts: record.attempts,
           };
         }
@@ -545,11 +540,7 @@ export class ReviewEngine {
         files,
         (file) =>
           Effect.gen(function* () {
-            let record = omittedFile(
-              file,
-              context.configuration.roles.review,
-              context.blockedReason ?? 'Review did not start',
-            );
+            let record = omittedFile(file, context.binding.id, context.blockedReason ?? 'Review did not start');
             if (context.blockedReason !== undefined) return context.completedRecords?.get(file.id) ?? record;
             const attempts: FileReviewRecord['attempts'][number][] = [];
             let feedback: string | undefined;
@@ -684,9 +675,7 @@ export class ReviewEngine {
                 captureProtocolCorrection =
                   failed.failure.code === 'model-output-schema' &&
                   checkpoint !== undefined &&
-                  context.configuration.bindings.some(
-                    (binding) => binding.id === context.configuration.roles.review && binding.capabilities.tools,
-                  ) &&
+                  context.binding.capabilities.tools &&
                   hasCapturedToolPlan(checkpoint.rejectedCandidate, context.reviewTools);
                 // Document finalization stays tool-free. Protocol repair can reoffer only existing capture routes.
                 // Neither path executes or converts the rejected content into a call.
@@ -730,9 +719,15 @@ export class ReviewEngine {
         identity,
         runtime: {
           kind: 'direct-sdk-effect',
-          bindings: context.configuration.bindings
-            .filter((binding) => Object.values(context.configuration.roles).includes(binding.id))
-            .map(({ id, driver, protocol, provider, model }) => ({ id, driver, protocol, provider, model })),
+          bindings: [
+            {
+              id: context.binding.id,
+              driver: context.binding.driver,
+              protocol: context.binding.protocol,
+              provider: context.binding.provider,
+              model: context.binding.model,
+            },
+          ],
         },
         policy: { id: FILE_REVIEW_PROMPT_ID, digest: context.policy.digest },
         findingScope: context.configuration.review.findingScope,

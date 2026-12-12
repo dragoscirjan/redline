@@ -1,23 +1,20 @@
 import { Effect } from 'effect';
 import { credentialReference, type ReviewConfiguration } from '../application/configuration.ts';
 import { parseModelBinding, text } from './contracts.ts';
-import type { CredentialReference, ModelDriver, ModelRole, ResolvedModelBinding, SelectedCredential } from './types.ts';
+import type { CredentialReference, ModelDriver, ResolvedModelBinding, SelectedCredential } from './types.ts';
 
-export class ModelBindings {
+export class ModelBindingResolver {
   private readonly credentials: Readonly<Record<string, string>>;
   constructor(credentials: Readonly<Record<string, string>> = {}) {
     this.credentials = Object.freeze({ ...credentials });
   }
   resolve(
-    role: ModelRole,
     configuration: ReviewConfiguration,
     drivers: readonly ModelDriver[],
   ): Effect.Effect<ResolvedModelBinding, Error> {
     const resolveCredential = (reference: CredentialReference) => this.resolveCredential(reference);
     return Effect.gen(function* () {
-      if (role !== 'review' && role !== 'warmup') return yield* Effect.fail(new Error('Unknown model role'));
-      const selected = configuration.bindings.find((binding) => binding.id === configuration.roles[role]);
-      if (selected === undefined) return yield* Effect.fail(new Error('Missing selected binding'));
+      const selected = configuration.model;
       const credential = yield* resolveCredential(selected.credential);
       const binding = {
         id: selected.id,

@@ -10,6 +10,11 @@ Start with the [Trust and evidence architecture pilot](./hld/inputs.md). It is t
 
 These pages describe the local Git runtime at [`95b4c2d`](https://github.com/dragoscirjan/redline/tree/95b4c2d30a4f1211aff79074358dda4201be4960). [L01 startup and configuration](./lld/startup.md) also includes the configuration commands verified at `94ab8fc`; the review-runtime baseline and diagrams remain pinned to `95b4c2d`. A source link proves the cited implementation, not live-provider quality. Examples are synthetic and unexecuted unless stated otherwise.
 
+The issue #311 change based on `b1b4469` updates H01, H04, L01, L07 and W01
+for one configured model across all phases. Those pages keep their baseline
+`verified` pins and identify the current change separately in `updatedFor`.
+The diagram source pins remain historical evidence.
+
 ## Document catalog
 
 HLD means high-level design: responsibilities and boundaries. LLD means low-level design: callers, data, branches and side effects.

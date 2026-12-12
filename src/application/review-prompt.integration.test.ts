@@ -95,8 +95,8 @@ it.each([
   });
   if (kind !== 'mcp-plan') fixture.configuration.mcp = [];
   if (kind === 'unoffered-capture')
-    Object.assign(fixture.configuration.bindings[0]!, {
-      capabilities: { ...fixture.configuration.bindings[0]!.capabilities, tools: false },
+    Object.assign(fixture.configuration.model, {
+      capabilities: { ...fixture.configuration.model.capabilities, tools: false },
     });
   try {
     expect((await run(fixture)).status).toBe('completed');
@@ -186,7 +186,7 @@ it.each([
           : plan;
       },
     });
-    Object.assign(fixture.configuration.bindings[0]!, { protocol });
+    Object.assign(fixture.configuration.model, { protocol });
     try {
       expect((await run(fixture)).status).toBe('completed');
       const report = parseReviewDocument(
@@ -612,8 +612,8 @@ it.each([true, false])(
       }),
     });
     fixture.configuration.mcp = [];
-    Object.assign(fixture.configuration.bindings[0]!, {
-      capabilities: { ...fixture.configuration.bindings[0]!.capabilities, tools: enabled },
+    Object.assign(fixture.configuration.model, {
+      capabilities: { ...fixture.configuration.model.capabilities, tools: enabled },
     });
     try {
       expect((await run(fixture)).status).toBe('completed');
@@ -867,7 +867,7 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
         return complete;
       },
     });
-    Object.assign(fixture.configuration.bindings[0]!, { protocol });
+    Object.assign(fixture.configuration.model, { protocol });
     try {
       expect((await run(fixture)).status).toBe('completed');
       const report = parseReviewDocument(

@@ -935,12 +935,12 @@ describe('package distribution', () => {
         configuration,
         JSON.stringify({
           ...fixture.configuration,
-          bindings: fixture.configuration.bindings.map((binding) => ({
-            ...binding,
+          model: {
+            ...fixture.configuration.model,
             protocol,
-            provider: protocol === 'openai-chat-completions' ? 'openrouter' : binding.provider,
-            controls: { ...binding.controls, reasoning: { effort: 'high' } },
-          })),
+            provider: protocol === 'openai-chat-completions' ? 'openrouter' : fixture.configuration.model.provider,
+            controls: { ...fixture.configuration.model.controls, reasoning: { effort: 'high' } },
+          },
         }),
       );
       const before = fixture.git('status', '--porcelain');
@@ -1033,10 +1033,10 @@ describe('package distribution', () => {
           JSON.stringify({
             ...fixture.configuration,
             outputMode: 'json-object',
-            bindings: fixture.configuration.bindings.map((binding) => ({
-              ...binding,
-              capabilities: { ...binding.capabilities, jsonObject: true },
-            })),
+            model: {
+              ...fixture.configuration.model,
+              capabilities: { ...fixture.configuration.model.capabilities, jsonObject: true },
+            },
           }),
         );
         const result = await reviewCommand(runtime, fixture, null, entry, fixture.root, verbose, progress);

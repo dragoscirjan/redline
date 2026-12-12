@@ -193,9 +193,7 @@ export function addConfigurationCommands(
   const config = root.command('config').description('Initialize, inspect, and edit one trusted private configuration');
   config
     .command('get [key]')
-    .description(
-      'Print effective configuration as JSON; dotted keys use numeric array indices, such as bindings.0.model',
-    )
+    .description('Print effective configuration as JSON; dotted keys select fields, such as model.model')
     .option('--config <absolute-path>', pathHelp)
     .option('--stored', 'Print stored values only, without expanding defaults')
     .action(async (key: string | undefined, options: { config?: string; stored?: boolean }) => {
@@ -307,26 +305,23 @@ export function addConfigurationCommands(
           if (options.auth === 'none' && options.credentialEnv !== undefined)
             throw new ConfigurationFailure('config-invalid', 'credential-env');
           const value = {
-            bindings: [
-              {
-                id: 'review',
-                driver: 'openai',
-                protocol: options.protocol,
-                provider: options.provider,
-                baseURL: options.endpoint,
-                model: options.model,
-                credential:
-                  options.auth === 'none' ? { kind: 'none' } : { kind: 'api-key', reference: options.credentialEnv },
-                capabilities: {
-                  tools: options.supportsTools === true,
-                  strictJson: false,
-                  temperature: false,
-                  reasoningEfforts: [],
-                  reasoningSummaries: [],
-                },
+            model: {
+              id: 'review',
+              driver: 'openai',
+              protocol: options.protocol,
+              provider: options.provider,
+              baseURL: options.endpoint,
+              model: options.model,
+              credential:
+                options.auth === 'none' ? { kind: 'none' } : { kind: 'api-key', reference: options.credentialEnv },
+              capabilities: {
+                tools: options.supportsTools === true,
+                strictJson: false,
+                temperature: false,
+                reasoningEfforts: [],
+                reasoningSummaries: [],
               },
-            ],
-            roles: { warmup: 'review', review: 'review' },
+            },
           };
           const created = await createConfiguration(path, value);
           if (created) process.stdout.write('redline: configuration created; no endpoint was contacted\n');

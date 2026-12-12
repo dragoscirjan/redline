@@ -82,8 +82,12 @@ integrity checks. Symlink targets and submodule contents are not followed.
 Working-tree consistency failure is explicit; capture does not mutate the source
 index or checkout. Later original-source edits do not change captured authority.
 
-Use a new absolute output directory outside the canonical repository, with an
-existing parent. Preserve old and partial runs; Redline refuses existing output.
+Without `--output`, Redline creates a unique directory under
+`~/.local/state/redline/reviews/` and creates missing parents with private
+permissions where supported. The default must remain outside the canonical
+repository, including through parent symlinks. An explicit `--output` must be a
+new absolute directory outside that repository, with an existing parent.
+Preserve old and partial runs; Redline refuses existing output.
 A report, captured source or provenance manifest can contain sensitive data.
 Keep the entire output tree under your access and retention policy.
 

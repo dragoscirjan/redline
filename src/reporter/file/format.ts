@@ -3,6 +3,13 @@ import {
   type ReviewPresentation,
   type ValidatedReviewProjection,
 } from '../../review/validated-report.ts';
+import {
+  attemptExplanation,
+  budgetSummary,
+  omissionProgress,
+  omissionReason,
+  selectionSummary,
+} from '../diagnostics.ts';
 import { boundedOutput, codeBlock, markdownText, quotedText, rejectionText, toolFailureText } from '../text.ts';
 
 type PresentationRecord = ReviewPresentation['records'][number];
@@ -26,10 +33,10 @@ function impactMarkdown(record: PresentationRecord): string {
 
 function attemptMarkdown(record: PresentationRecord): string {
   return record.attempts
-    .map(
-      (attempt) =>
-        `- Attempt ${attempt.number}: ${markdownText(attempt.failure === undefined ? attempt.outcome : `${attempt.failure.stage}/${attempt.failure.code}${attempt.failure.httpStatus === undefined ? '' : ` HTTP ${attempt.failure.httpStatus}`}`)}. Timeout ${attempt.timeoutMs ?? 'unavailable'} ms; elapsed ${attempt.elapsedMs === null ? 'unavailable' : Math.round(attempt.elapsedMs)} ms; output tokens ${attempt.usage?.outputTokens ?? 'unavailable'}; finish ${markdownText(attempt.nativeFinish ?? 'unavailable')}.${attempt.kind === 'correction' ? ' Continued the same conversation for correction.' : ''}${attempt.failure?.tool === undefined ? '' : ` ${markdownText(toolFailureText(attempt.failure.tool))}`}${(attempt.failure?.rejections ?? (attempt.failure?.rejection === undefined ? [] : [attempt.failure.rejection])).map((rejection) => ` ${markdownText(rejectionText(rejection))}.`).join('')}`,
-    )
+    .map((attempt) => {
+      const explanation = attemptExplanation(attempt);
+      return `- Attempt ${attempt.number}: ${markdownText(attempt.failure === undefined ? attempt.outcome : `${attempt.failure.stage}/${attempt.failure.code}${attempt.failure.httpStatus === undefined ? '' : ` HTTP ${attempt.failure.httpStatus}`}`)}. Timeout ${attempt.timeoutMs ?? 'unavailable'} ms; elapsed ${attempt.elapsedMs === null ? 'unavailable' : Math.round(attempt.elapsedMs)} ms; output tokens ${attempt.usage?.outputTokens ?? 'unavailable'}; finish ${markdownText(attempt.nativeFinish ?? 'unavailable')}.${explanation === undefined ? '' : ` ${markdownText(explanation)}`}${attempt.kind === 'correction' ? ' Continued the same conversation for correction.' : ''}${attempt.failure?.tool === undefined ? '' : ` ${markdownText(toolFailureText(attempt.failure.tool))}`}${(attempt.failure?.rejections ?? (attempt.failure?.rejection === undefined ? [] : [attempt.failure.rejection])).map((rejection) => ` ${markdownText(rejectionText(rejection))}.`).join('')}`;
+    })
     .join('\n');
 }
 
@@ -63,6 +70,8 @@ function findingMarkdown(finding: PresentationFinding): string {
 /** Render only. Core retains source validation, credential redaction and filesystem ownership. */
 export function formatFileReview(projection: ValidatedReviewProjection): string {
   const report = readReviewProjection(projection);
+  const progress = omissionProgress(report);
+  const selection = selectionSummary(report);
   const lines = [
     '# Redline review',
     '',
@@ -84,6 +93,12 @@ export function formatFileReview(projection: ValidatedReviewProjection): string 
     '',
     `**Head:** ${markdownText(report.identity.head)}`,
     '',
+    ...(progress === undefined ? [] : [progress, '']),
+    ...(selection === undefined ? [] : [markdownText(selection), '']),
+    '## Budgets',
+    '',
+    ...budgetSummary(report).map((detail) => '- ' + markdownText(detail)),
+    '',
     '## Findings',
     '',
     ...(report.findings.length === 0
@@ -91,12 +106,12 @@ export function formatFileReview(projection: ValidatedReviewProjection): string 
       : report.findings.map(findingMarkdown)),
     '## Files',
     '',
-    '| File | Result | Model-reported impact |',
-    '| --- | --- | --- |',
+    '| File | Result | Model-reported impact | Reason |',
+    '| --- | --- | --- | --- |',
   ];
   for (const record of report.records)
     lines.push(
-      `| ${markdownText(record.path)} | ${record.outcome === 'omitted' ? '**omitted**' : record.outcome} | ${markdownText(record.impactAnalysis?.status ?? 'unavailable')} |`,
+      `| ${markdownText(record.path)} | ${record.outcome === 'omitted' ? '**omitted**' : record.outcome} | ${markdownText(record.impactAnalysis?.status ?? 'unavailable')} | ${record.outcome === 'omitted' ? markdownText(omissionReason(record)) : ''} |`,
     );
   if (report.coverage.excludedFiles.length > 0) {
     lines.push('', '## Excluded files', '');
@@ -105,7 +120,13 @@ export function formatFileReview(projection: ValidatedReviewProjection): string 
   }
   if (report.limitations.length > 0) {
     lines.push('', '## Limitations', '');
-    for (const limitation of report.limitations) lines.push('- ' + markdownText(limitation.message));
+    for (const required of [true, false]) {
+      const limitations = report.limitations.filter((item) => item.required === required);
+      if (limitations.length === 0) continue;
+      lines.push(required ? '### Incomplete work' : '### Coverage limits, not stopping errors', '');
+      for (const limitation of limitations) lines.push('- ' + markdownText(limitation.message));
+      lines.push('');
+    }
   }
   if (report.records.length > 0) {
     lines.push(

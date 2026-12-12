@@ -22,29 +22,29 @@ Resolve ambiguous headers and shell dialects from evidence; ask when unresolved.
 
 Before designing, changing, reviewing, or testing code, read each selected row in order. Resolve each document's linked prerequisites first and read each document once per task. Stop on a missing prerequisite, cycle, or missing mapped reference rather than substituting another language.
 
-| Language or file context | References, in order |
-|---|---|
-| `.js`, JavaScript | [js](references/js.md) |
-| `.mjs` | [js](references/js.md), [mjs](references/mjs.md) |
-| `.cjs` | [js](references/js.md), [cjs](references/cjs.md) |
-| `.jsx` | [js](references/js.md), [jsx](references/jsx.md) |
-| `.ts`, TypeScript | [ts](references/ts.md) |
-| `.mts` | [ts](references/ts.md), [mts](references/mts.md) |
-| `.cts` | [ts](references/ts.md), [cts](references/cts.md) |
-| `.tsx` | [ts](references/ts.md), [tsx](references/tsx.md) |
-| `.c`, C headers | [c](references/c.md) |
-| C++ source, headers, modules | [cpp](references/cpp.md) |
-| `.gd`, Godot GDScript | [gdscript](references/gdscript.md) |
-| `.go`, Go | [go](references/go.md) |
-| `.lua`, Lua | [lua](references/lua.md) |
-| `.php`, PHP | [php](references/php.md) |
-| `.py`, Python | [py](references/py.md) |
-| `.pyi` | [py](references/py.md), [pyi](references/pyi.md) |
-| `.rs`, Rust | [rs](references/rs.md) |
-| POSIX shell | [sh](references/sh.md) |
-| Bash, including `.sh` with Bash interpreter evidence | [bash](references/bash.md) |
-| `.swift`, Swift | [swift](references/swift.md) |
-| `.zig`, Zig | [zig](references/zig.md) |
+| Language or file context                             | References, in order                             |
+| ---------------------------------------------------- | ------------------------------------------------ |
+| `.js`, JavaScript                                    | [js](references/js.md)                           |
+| `.mjs`                                               | [js](references/js.md), [mjs](references/mjs.md) |
+| `.cjs`                                               | [js](references/js.md), [cjs](references/cjs.md) |
+| `.jsx`                                               | [js](references/js.md), [jsx](references/jsx.md) |
+| `.ts`, TypeScript                                    | [ts](references/ts.md)                           |
+| `.mts`                                               | [ts](references/ts.md), [mts](references/mts.md) |
+| `.cts`                                               | [ts](references/ts.md), [cts](references/cts.md) |
+| `.tsx`                                               | [ts](references/ts.md), [tsx](references/tsx.md) |
+| `.c`, C headers                                      | [c](references/c.md)                             |
+| C++ source, headers, modules                         | [cpp](references/cpp.md)                         |
+| `.gd`, Godot GDScript                                | [gdscript](references/gdscript.md)               |
+| `.go`, Go                                            | [go](references/go.md)                           |
+| `.lua`, Lua                                          | [lua](references/lua.md)                         |
+| `.php`, PHP                                          | [php](references/php.md)                         |
+| `.py`, Python                                        | [py](references/py.md)                           |
+| `.pyi`                                               | [py](references/py.md), [pyi](references/pyi.md) |
+| `.rs`, Rust                                          | [rs](references/rs.md)                           |
+| POSIX shell                                          | [sh](references/sh.md)                           |
+| Bash, including `.sh` with Bash interpreter evidence | [bash](references/bash.md)                       |
+| `.swift`, Swift                                      | [swift](references/swift.md)                     |
+| `.zig`, Zig                                          | [zig](references/zig.md)                         |
 
 ## 3. Apply and check coverage
 

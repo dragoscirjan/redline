@@ -56,6 +56,27 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
   },
 );
 
+it('completes a captured-source review without MCP or an indexing provider', async () => {
+  const fixture = await reviewFixture(undefined, {
+    reviewToolName: 'capture_read_file',
+    reviewToolArguments: { path: 'run.ts', startLine: 3, endLine: 3 },
+  });
+  fixture.configuration.mcp = [];
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    expect(fixture.calls).toEqual([]);
+    const warmup = JSON.parse(await readFile(join(fixture.outputDirectory, 'warmup.json'), 'utf8'));
+    expect(warmup).toMatchObject({ gate: 'ready', indexing: { mode: 'disabled', provider: null } });
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.records[0]!.attempts).toMatchObject([{ kind: 'initial', outcome: 'clean' }]);
+    expect(review.usage.toolCalls).toBe(1);
+  } finally {
+    await fixture.close();
+  }
+});
+
 it('executes an indexed native tool call and completes the original conversation without correction', async () => {
   const fixture = await reviewFixture(undefined, { reviewToolIndex: 0 });
   try {
@@ -518,8 +539,8 @@ it('completes required reviews while reporting oversized unrelated context omiss
     );
     const capture = JSON.parse(await readFile(join(fixture.outputDirectory, 'capture.json'), 'utf8'));
     expect(capture).toMatchObject({ version: 2, coverage: review.coverage.capture });
-    expect(await readFile(join(fixture.outputDirectory, 'reviews/review.md'), 'utf8')).toContain(
-      '1 unrelated context source files',
+    expect((await readFile(join(fixture.outputDirectory, 'reviews/review.md'), 'utf8')).replaceAll('\\', '')).toContain(
+      '1 additional source file exceeded the 128 KiB per-file capture limit.',
     );
   } finally {
     await fixture.close();

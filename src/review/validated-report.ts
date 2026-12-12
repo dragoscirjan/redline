@@ -31,6 +31,7 @@ export interface ReviewPresentation {
   readonly findings: ReviewDocument['findings'];
   readonly synthesis: ReviewDocument['synthesis'];
   readonly limitations: ReviewDocument['limitations'];
+  readonly usage: ReviewDocument['usage'];
   readonly records: readonly Pick<
     FileReviewRecord,
     'fileId' | 'path' | 'outcome' | 'reason' | 'rejectedCandidates' | 'findings' | 'impactAnalysis' | 'attempts'
@@ -168,6 +169,7 @@ export async function validateReviewForPresentation(
     findings: document.findings,
     synthesis: document.synthesis,
     limitations: document.limitations,
+    usage: document.usage,
     records: document.records.map(
       ({ fileId, path, outcome, reason, rejectedCandidates, findings, impactAnalysis, attempts }) => ({
         fileId,

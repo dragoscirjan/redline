@@ -7,19 +7,29 @@ Reviewed  19 / 30   Omitted  11   Findings  0
 Verdict   Inconclusive
 
 Review did not complete. Zero findings is not a clean result.
+Not started: 11. Started but incomplete: 0.
 
 Limitations
+  Incomplete work
   • 11 required files did not complete.
-    11 files: Model-call budget exhausted.
-  • Static-head context is bounded lexical discovery, not an exhaustive dependency
-    graph.
-  • Changed-symbol coverage is not independently attested.
-    No independently validated changed-symbol inventory.
-  • Candidate falsification and fix verification have not run.
-    Independent candidate verification is not enabled.
-    Independent fix verification is not enabled.
+    11 files: Review limit reached: 39 / 39 calls; next operation needs 1 more. Check
+              run.maxModelCalls.
+  Coverage limits, not stopping errors
+  • Simple relative imports provide some related code. Dynamic and indirect
+    dependencies may be missed. Check important callers manually.
+  • Redline cannot confirm that every changed function or class was inspected.
+  • Independent finding and fix checks are unavailable. Confirm findings and test
+    proposed fixes before use.
 
-Full model context is in the Markdown report; use --verbose to show it here.
+Budgets
+  Output tokens: 390 / 100000 reported; reasoning unknown, included in output.
+  Output accounted: 390 tokens; in-flight reservations 0. Per-response cap: 100 tokens.
+  Model calls: 39 / 39. Tool calls: 21 / 50.
+  Time: <elapsed> / 600000 ms; <remaining> ms remaining.
+  Cost: unknown. Redline does not track account funds.
+
+File notes and attempt details are in the Markdown report; use --verbose to show them
+here.
 
 Reports
   Markdown  <output>/reviews/review.md
@@ -40,6 +50,14 @@ exports[`persists formatter output with finding evidence, fix guidance and quote
 **Base:** <base>
 
 **Head:** <head>
+
+## Budgets
+
+- Output tokens: 30 / 2000 reported; reasoning unknown, included in output\\.
+- Output accounted: 30 tokens; in\\-flight reservations 0\\. Per\\-response cap: 100 tokens\\.
+- Model calls: 3 / 20\\. Tool calls: 3 / 20\\.
+- Time: <elapsed> / 10000 ms; <remaining> ms remaining\\.
+- Cost: unknown\\. Redline does not track account funds\\.
 
 ## Findings
 
@@ -95,15 +113,18 @@ return retry(request);
 
 ## Files
 
-| File | Result | Model-reported impact |
-| --- | --- | --- |
-| run\\.ts | findings | not\\-applicable |
+| File | Result | Model-reported impact | Reason |
+| --- | --- | --- | --- |
+| run\\.ts | findings | not\\-applicable |  |
 
 ## Limitations
 
-- Static\\-head context is bounded lexical discovery, not an exhaustive dependency graph\\.
-- Changed\\-symbol coverage is not independently attested\\.
-- Candidate falsification and fix verification have not run\\.
+### Coverage limits, not stopping errors
+
+- Simple relative imports provide some related code\\. Dynamic and indirect dependencies may be missed\\. Check important callers manually\\.
+- Redline cannot confirm that every changed function or class was inspected\\.
+- Independent finding and fix checks are unavailable\\. Confirm findings and test proposed fixes before use\\.
+
 
 ## Model-reported context
 
@@ -151,15 +172,22 @@ Findings
     +return retry(request, signal);
 
 Limitations
-  • Static-head context is bounded lexical discovery, not an exhaustive dependency
-    graph.
-  • Changed-symbol coverage is not independently attested.
-    No independently validated changed-symbol inventory.
-  • Candidate falsification and fix verification have not run.
-    Independent candidate verification is not enabled.
-    Independent fix verification is not enabled.
+  Coverage limits, not stopping errors
+  • Simple relative imports provide some related code. Dynamic and indirect
+    dependencies may be missed. Check important callers manually.
+  • Redline cannot confirm that every changed function or class was inspected.
+  • Independent finding and fix checks are unavailable. Confirm findings and test
+    proposed fixes before use.
 
-Full model context is in the Markdown report; use --verbose to show it here.
+Budgets
+  Output tokens: 30 / 2000 reported; reasoning unknown, included in output.
+  Output accounted: 30 tokens; in-flight reservations 0. Per-response cap: 100 tokens.
+  Model calls: 3 / 20. Tool calls: 3 / 20.
+  Time: <elapsed> / 10000 ms; <remaining> ms remaining.
+  Cost: unknown. Redline does not track account funds.
+
+File notes and attempt details are in the Markdown report; use --verbose to show them
+here.
 "
 `;
 
@@ -236,9 +264,9 @@ Findings: 1
 ### The retry does not receive the signal\\.
 - run\\.ts:3-3 [RIGHT]
 - unverified: the representative lacks independent confirmation
-- Static\\-head context is bounded lexical discovery, not an exhaustive dependency graph\\.
-- Changed\\-symbol coverage is not independently attested\\.
-- Candidate falsification and fix verification have not run\\.
+- Simple relative imports provide some related code\\. Dynamic and indirect dependencies may be missed\\. Check important callers manually\\.
+- Redline cannot confirm that every changed function or class was inspected\\.
+- Independent finding and fix checks are unavailable\\. Confirm findings and test proposed fixes before use\\.
 
 <!-- redline:summary:v2 repository=owner%2Frepo pr=260 -->
 "
@@ -251,14 +279,21 @@ Reviewed  1 / 1   Omitted  0   Findings  0
 Verdict   Mergeable
 
 Limitations
-  • Static-head context is bounded lexical discovery, not an exhaustive dependency
-    graph.
-  • Changed-symbol coverage is not independently attested.
-    No independently validated changed-symbol inventory.
-  • Candidate falsification and fix verification have not run.
-    Independent candidate verification is not enabled.
-    Independent fix verification is not enabled.
+  Coverage limits, not stopping errors
+  • Simple relative imports provide some related code. Dynamic and indirect
+    dependencies may be missed. Check important callers manually.
+  • Redline cannot confirm that every changed function or class was inspected.
+  • Independent finding and fix checks are unavailable. Confirm findings and test
+    proposed fixes before use.
 
-Full model context is in the Markdown report; use --verbose to show it here.
+Budgets
+  Output tokens: 30 / 2000 reported; reasoning unknown, included in output.
+  Output accounted: 30 tokens; in-flight reservations 0. Per-response cap: 100 tokens.
+  Model calls: 3 / 20. Tool calls: 3 / 20.
+  Time: <elapsed> / 10000 ms; <remaining> ms remaining.
+  Cost: unknown. Redline does not track account funds.
+
+File notes and attempt details are in the Markdown report; use --verbose to show them
+here.
 "
 `;

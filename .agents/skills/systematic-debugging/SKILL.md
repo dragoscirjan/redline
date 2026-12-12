@@ -32,11 +32,11 @@ Choose targeted instrumentation only where evidence is missing. Make temporary d
 
 Load only the reference that matches the problem:
 
-| Problem | Reference |
-|---|---|
-| Invalid values, deep call chains, or cross-component failures | [Root-cause tracing](references/root-cause-tracing.md) |
-| Timing failures, races, or asynchronous flakiness | [Asynchronous failures](references/asynchronous-failures.md) |
-| A test passes alone but fails after other tests | [Test pollution](references/test-pollution.md) |
+| Problem                                                       | Reference                                                    |
+| ------------------------------------------------------------- | ------------------------------------------------------------ |
+| Invalid values, deep call chains, or cross-component failures | [Root-cause tracing](references/root-cause-tracing.md)       |
+| Timing failures, races, or asynchronous flakiness             | [Asynchronous failures](references/asynchronous-failures.md) |
+| A test passes alone but fails after other tests               | [Test pollution](references/test-pollution.md)               |
 
 **Exit condition:** a bounded reproduction or evidence set identifies the failing boundary and the next question to test. Record any reproduction limitation.
 

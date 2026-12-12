@@ -4,12 +4,13 @@ import { Effect } from 'effect';
 import { createLocalReviewLayer } from '../application/composition.ts';
 import { loadConfiguration } from '../application/configuration.ts';
 import { reviewFixture } from '../application/review.fixture.ts';
-import { ReviewApplication } from '../application/review.ts';
+import { ReviewApplication, type ReviewTarget } from '../application/review.ts';
 
 export async function presentationFixture(
   candidate?: unknown,
   options?: Parameters<typeof reviewFixture>[1],
   prepare?: (fixture: Awaited<ReturnType<typeof reviewFixture>>) => Promise<void>,
+  target?: ReviewTarget,
 ) {
   const fixture = await reviewFixture(candidate, options);
   try {
@@ -22,7 +23,7 @@ export async function presentationFixture(
     const request = {
       repository: fixture.repository,
       base: fixture.base,
-      target: { kind: 'revision' as const, head: fixture.head, comparison: 'direct' as const },
+      target: target ?? { kind: 'revision' as const, head: fixture.head, comparison: 'direct' as const },
       outputDirectory: fixture.outputDirectory,
     };
     const result = await Effect.runPromise(

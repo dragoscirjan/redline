@@ -24,6 +24,7 @@ export interface ConversationContext {
   readonly toolContext: ToolExecutionContext;
   readonly budget: RunBudget;
   readonly onCheckpoint?: (checkpoint: ConversationCheckpoint) => void;
+  readonly onModelRequest?: () => void;
   readonly onModelObservation?: (observation: {
     readonly usage: ModelResponse['usage'] | null;
     readonly nativeFinish: string | null;
@@ -77,6 +78,11 @@ export class ModelConversation implements ConversationRunner {
           requestBytes: bytes,
           conversationBytes: bytes,
         });
+        try {
+          context.onModelRequest?.();
+        } catch {
+          // Diagnostic observers cannot interrupt owned request accounting.
+        }
         const response = yield* context.driver.generate(selected, modelRequest).pipe(
           Effect.onExit((exit) => {
             const failure = Option.getOrUndefined(Exit.findErrorOption(exit));

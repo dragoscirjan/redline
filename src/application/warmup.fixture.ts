@@ -24,6 +24,9 @@ export interface WarmupFixtureOptions {
   calls?: readonly string[];
   candidate?: unknown;
   required?: boolean;
+  provider?: string;
+  componentNames?: readonly string[];
+  componentsConfigured?: boolean;
   disabled?: boolean;
   action?: 'index' | 'reuse';
   result?: Record<string, unknown>;
@@ -96,21 +99,35 @@ export async function warmupFixture(options: WarmupFixtureOptions = {}) {
     response.end(
       JSON.stringify(
         name === undefined
-          ? chatReply(JSON.stringify(options.candidate === undefined ? claims : options.candidate))
-          : {
-              ...chatReply(),
-              choices: [
-                {
-                  index: 0,
-                  finish_reason: 'tool_calls',
-                  message: {
-                    role: 'assistant',
-                    content: null,
-                    tool_calls: [{ id: `call-${turn}`, type: 'function', function: { name, arguments: '{}' } }],
+          ? chatReply(
+            JSON.stringify(
+              options.candidate === undefined
+                ? {
+                  ...claims,
+                  components: {
+                    ...claims.components,
+                    ...Object.fromEntries(
+                      (options.componentNames ?? []).map((id) => [id, { available: true, detail: 'Claimed.' }]),
+                    ),
                   },
+                }
+                : options.candidate,
+            ),
+          )
+          : {
+            ...chatReply(),
+            choices: [
+              {
+                index: 0,
+                finish_reason: 'tool_calls',
+                message: {
+                  role: 'assistant',
+                  content: null,
+                  tool_calls: [{ id: `call-${turn}`, type: 'function', function: { name, arguments: '{}' } }],
                 },
-              ],
-            },
+              },
+            ],
+          },
       ),
     );
   });
@@ -125,27 +142,32 @@ export async function warmupFixture(options: WarmupFixtureOptions = {}) {
         options.secret === undefined ? { kind: 'none' as const } : { kind: 'api-key' as const, value: options.secret },
     },
     controls: {
-      maxOutputTokens: 500,
+      maxOutputTokens: 50_000,
       limits: {
-        timeoutMs: 2000,
-        maxRequestBytes: 200000,
-        maxResponseBytes: 200000,
-        toolTimeoutMs: 2000,
-        maxToolResultBytes: 20000,
+        timeoutMs: 200_000,
+        maxRequestBytes: 2_000_000,
+        maxResponseBytes: 20_000_000,
+        toolTimeoutMs: 200_000,
+        maxToolResultBytes: 2_000_000,
       },
       reasoning: { effort: 'high' as const },
     },
-    components: Object.fromEntries(components.map((id) => [id, operation('probe')])),
+    components: Object.fromEntries(
+      (options.componentNames ?? components).map((id) => [
+        id,
+        options.componentsConfigured === false ? null : operation('probe'),
+      ]),
+    ),
     indexing: options.disabled
       ? { mode: 'disabled' as const }
       : {
-          mode: 'selected' as const,
-          provider: 'gitnexus' as const,
-          required: options.required ?? false,
-          probe: operation('probe'),
-          indexOrReuse: operation(options.action ?? 'index'),
-          query: operation('query'),
-        },
+        mode: 'selected' as const,
+        provider: options.provider ?? 'gitnexus',
+        required: options.required ?? false,
+        probe: operation('probe'),
+        indexOrReuse: operation(options.action ?? 'index'),
+        query: operation('query'),
+      },
   };
   const mcp = new McpClient({ profile: 'local' });
   const budget = new RunBudget({

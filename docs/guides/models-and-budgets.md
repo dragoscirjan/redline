@@ -141,6 +141,19 @@ before dispatch. Only known unused tokens are refunded; unknown usage retains
 the reservation. This is not an input-token or monetary cap. A binding's selected
 request cap must not exceed the whole-run output-token limit.
 
+Output tokens include the model's reasoning, not only its visible answer. A
+`length` finish means the response ran out of space before it could complete.
+Inspect `model.controls.maxOutputTokens` for that failure. A shared-token refusal
+instead concerns `run.maxOutputTokens`, including outstanding reservations.
+Concurrent requests hold their full allowances until usage is known. A refused
+request does not wait for those allowances to clear, so a file can remain omitted
+even when final output usage is below the run limit. Review both settings before
+authorizing more spend; Redline does not change reasoning or limits for you.
+
+New reports record numeric limits and refusal-time evidence. Older reports may
+lack those details. Cost is unknown because Redline does not track model pricing
+or your provider balance. A token-limit refusal is not an account-balance error.
+
 Configured time/call/token/byte budgets, concurrency and attempts have no extra
 Redline policy ceiling below `9007199254740991`. Positive integers up
 to that value are accepted; `run.maxToolCalls` and

@@ -2,6 +2,13 @@ import { join } from 'node:path';
 import { Chalk } from 'chalk';
 import stringWidth from 'string-width';
 import { readReviewProjection, type ValidatedReviewProjection } from '../../review/validated-report.ts';
+import {
+  attemptExplanation,
+  budgetSummary,
+  omissionProgress,
+  omissionReason,
+  selectionSummary,
+} from '../diagnostics.ts';
 import { boundedOutput, rejectionText, terminalText, toolFailureText } from '../text.ts';
 
 export interface CliReviewOptions {
@@ -16,31 +23,6 @@ export interface CliReviewOptions {
 }
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-const omissionReasons: ReadonlyMap<string, string> = new Map([
-  ['budget-model-calls', 'Model-call budget exhausted.'],
-  ['budget-tool-calls', 'Tool-call budget exhausted.'],
-  ['budget-output-tokens', 'Output-token budget exhausted.'],
-  ['budget-request-bytes', 'Request-byte budget exhausted.'],
-  ['budget-response-bytes', 'Response-byte budget exhausted.'],
-  ['budget-conversation-bytes', 'Conversation-byte budget exhausted.'],
-  ['budget-deadline', 'Run deadline exhausted.'],
-  ['budget-cancelled', 'Review work was cancelled.'],
-  ['review-attempt-failed', 'Review attempt failed. No more specific diagnostic was recorded.'],
-  ['model-timeout', 'A model request exceeded its configured timeout.'],
-  ['conversation-tool', 'A model-requested tool call failed. This report did not record its underlying cause.'],
-  ['conversation-tool-timeout', 'A model-requested tool call exceeded its configured timeout.'],
-  ['conversation-tool-result-bytes', 'A model-requested tool result exceeded its byte limit.'],
-  ['model-incomplete', 'The model response did not complete. A length finish indicates truncation.'],
-  ['model-output-schema', 'The model output failed the required document schema.'],
-  ['model-provider', 'The provider rejected the request. See verbose attempt diagnostics.'],
-  ['model-credential-exposure', 'The credential guard rejected unsafe model data.'],
-  ['source-unavailable', 'Required captured source is unavailable.'],
-  ['capture-source-missing', 'Required captured source is missing.'],
-  ['capture-changed', 'Captured source changed during review.'],
-  ['candidate-rejected', 'Candidate validation remains unresolved.'],
-  ['candidate-schema-invalid', 'Candidate fields failed the required schema.'],
-]);
-
 /** Wrap whole graphemes by display cells, not UTF-16 length or code-point count. */
 function wrap(value: string, width: number, pathBreaks = false): string[] {
   const parts = Array.from(segmenter.segment(terminalText(value)), ({ segment }) => ({
@@ -168,6 +150,11 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
     );
   }
 
+  const progress = omissionProgress(report);
+  if (progress !== undefined) line(progress, 0, 'warning');
+  const selection = selectionSummary(report);
+  if (selection !== undefined) line(selection, 0, 'warning');
+
   const block = (value: string, diff = false) => {
     const parts = value.split('\n');
     for (const part of parts.slice(0, 20)) {
@@ -216,20 +203,6 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
     }
   }
 
-  const omissionReason = (record: (typeof report.records)[number]) => {
-    const failure = record.attempts.at(-1)?.failure;
-    if (failure?.tool !== undefined && record.reason === failure.code) return toolFailureText(failure.tool);
-    if (failure?.code === 'model-output-schema' && record.reason === failure.code) {
-      const issues = failure.rejections ?? (failure.rejection === undefined ? [] : [failure.rejection]);
-      const missing = issues.flatMap((issue) =>
-        issue.missingProperty === undefined ? [] : [`${issue.path ?? ''}/${issue.missingProperty}`],
-      );
-      if (missing.length > 0) return `Model response omitted required fields: ${missing.join(', ')}.`;
-      if (issues[0] !== undefined) return `Model response failed schema validation. ${rejectionText(issues[0])}.`;
-    }
-    const reason = terminalText(record.reason ?? '').trim() || 'No omission reason was recorded.';
-    return omissionReasons.get(reason) ?? reason;
-  };
   const omitted = report.records.filter((record) => record.outcome === 'omitted');
   if (options.verbose === true && omitted.length > 0) {
     section('Omitted files');
@@ -251,6 +224,8 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
           `Attempt ${attempt.number}: ${attempt.failure === undefined ? attempt.outcome : `${attempt.failure.stage}/${attempt.failure.code}${attempt.failure.httpStatus === undefined ? '' : ` HTTP ${attempt.failure.httpStatus}`}`}`,
           4,
         );
+        const explanation = attemptExplanation(attempt);
+        if (explanation !== undefined) line(explanation, 4, 'muted');
         if (attempt.kind === 'correction') line('Continued the same conversation for correction.', 4, 'muted');
         if (attempt.failure?.tool !== undefined) line(toolFailureText(attempt.failure.tool), 4, 'muted');
         for (const rejection of attempt.failure?.rejections ??
@@ -285,25 +260,39 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
   };
   if (report.limitations.length > 0) {
     section('Limitations');
-    for (const limitation of report.limitations) {
+    let previousRequired: boolean | undefined;
+    for (const limitation of [...report.limitations].sort((a, b) => Number(b.required) - Number(a.required))) {
+      if (limitation.required !== previousRequired) {
+        line(limitation.required ? 'Incomplete work' : 'Coverage limits, not stopping errors', 2, 'emphasis');
+        previousRequired = limitation.required;
+      }
       output.bullet(limitation.message);
-      if (limitation.code === 'required-files-omitted') groupedReasons(omitted.map(omissionReason), 'file');
-      else if (limitation.code === 'candidates-rejected')
+      if (limitation.code === 'required-files-omitted') {
+        if (!report.limitations.some((item) => item.code === 'required-warmup-failed'))
+          groupedReasons(omitted.map(omissionReason), 'file');
+        const earlier = new Set(
+          omitted.flatMap((record) =>
+            record.attempts
+              .filter((attempt) => attempt.nativeFinish === 'length')
+              .flatMap((attempt) => {
+                const explanation = attemptExplanation(attempt);
+                return explanation === undefined ? [] : [explanation];
+              }),
+          ),
+        );
+        for (const explanation of [...earlier].slice(0, 8)) line('Earlier failure: ' + explanation, 4, 'muted');
+      } else if (limitation.code === 'candidates-rejected')
         groupedReasons(
           report.records.flatMap((record) => record.rejectedCandidates.map((candidate) => candidate.reason)),
           'candidate',
         );
-      else if (limitation.code === 'changed-symbol-coverage-unavailable')
-        line(report.coverage.changedSymbols.reason, 4, 'muted');
-      else if (limitation.code === 'independent-verification-not-run') {
-        const reasons = [report.coverage.verification?.reason, report.coverage.fixVerification.reason];
-        for (const reason of new Set(reasons)) if (reason !== undefined) line(reason, 4, 'muted');
-      }
     }
   }
+  section('Budgets');
+  for (const detail of budgetSummary(report)) line(detail, 2, 'muted');
   if (options.verbose !== true && report.records.length > 0) {
     line();
-    line('Full model context is in the Markdown report; use --verbose to show it here.', 0, 'muted');
+    line('File notes and attempt details are in the Markdown report; use --verbose to show them here.', 0, 'muted');
   }
   if (options.artifacts !== undefined) {
     section('Reports');

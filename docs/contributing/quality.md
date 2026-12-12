@@ -22,7 +22,7 @@ A successful check exits with code `0`. A style mismatch fails without rewriting
 mise exec -- pnpm exec prettier --write quality.integration.test.ts
 ```
 
-Review `git diff` afterward. `mise run format` formats the full configured scope. Before a broad write, preserve unrelated work and follow the [exact-diff approval rules](https://github.com/dragoscirjan/redline/blob/main/AGENTS.md#owner-authority) for protected instruction files, including whitespace-only changes.
+Review `git diff` afterward. `mise run format` formats the full configured scope. Before a broad write, preserve unrelated work and follow the [exact-diff approval rules](https://github.com/dragoscirjan/redline/blob/main/.agents/task-guidance.md#owner-authority) for protected instruction files, including whitespace-only changes.
 
 `prettier.config.mjs` uses `@tempel/prettier`. The wrapper removes its global TypeScript parser so Prettier can infer each file's language. Shared quote, width, semicolon, and TOML settings remain in use. Unsupported inputs such as Bats and Dockerfiles are not silently parsed as TypeScript.
 

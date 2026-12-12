@@ -1,5 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, realpath } from 'node:fs/promises';
+import { basename, isAbsolute, join } from 'node:path';
 import { Command, CommanderError } from 'commander';
 import { Effect } from 'effect';
 import { createLocalReviewLayer } from '../application/composition.ts';
@@ -10,6 +11,7 @@ import { ToolAllowance } from '../mcp/contracts.ts';
 import { formatCliReview, formatLocalExecutionWarning } from '../reporter/cli/format.ts';
 import { createCliProgress } from '../reporter/cli/progress.ts';
 import { terminalText } from '../reporter/text.ts';
+import { inside, repositoryRoot } from '../revision-source/process.ts';
 import { addConfigurationCommands } from './config.ts';
 
 async function packageVersion(): Promise<string> {
@@ -27,7 +29,7 @@ interface Options {
   repository: string;
   base: string;
   config?: string;
-  output: string;
+  output?: string;
   head?: string;
   comparison?: string;
   worktree?: string;
@@ -60,10 +62,41 @@ function preflightMessage(error: unknown): string {
   }
   return 'redline: preflight-failed; run redline review --help\n';
 }
-function reviewRequest(options: Options): ReviewRequest {
+function reviewHome(environment: NodeJS.ProcessEnv): string {
+  const home = process.platform === 'win32' ? environment.USERPROFILE : environment.HOME;
+  if (typeof home !== 'string' || !isAbsolute(home))
+    throw new ReviewArgumentFailure('argument-home-unavailable', '--output');
+  return home;
+}
+async function prepareDefaultOutput(
+  output: string,
+  repository: string,
+  environment: NodeJS.ProcessEnv,
+  signal: AbortSignal,
+): Promise<string> {
+  const root = await repositoryRoot(repository, environment, signal);
+  let directory = await realpath(reviewHome(environment));
+  if (inside(root, directory)) throw new Error('Default output must be outside the reviewed repository');
+  for (const component of ['.local', 'state', 'redline', 'reviews']) {
+    signal.throwIfAborted();
+    const next = join(directory, component);
+    await mkdir(next, { recursive: true, mode: 0o700 });
+    directory = await realpath(next);
+    if (inside(root, directory)) throw new Error('Default output must be outside the reviewed repository');
+  }
+  return join(directory, basename(output));
+}
+function reviewRequest(options: Options, environment: NodeJS.ProcessEnv): ReviewRequest {
   if (!isAbsolute(options.repository))
     throw new ReviewArgumentFailure('argument-absolute-path-required', '--repository');
-  if (!isAbsolute(options.output)) throw new ReviewArgumentFailure('argument-absolute-path-required', '--output');
+  const output =
+    options.output ??
+    join(
+      reviewHome(environment),
+      '.local/state/redline/reviews',
+      `review-${new Date().toISOString().replace(/[-:.]/g, '')}-${randomUUID()}`,
+    );
+  if (!isAbsolute(output)) throw new ReviewArgumentFailure('argument-absolute-path-required', '--output');
   if (options.worktree !== undefined) {
     const mode = ['staged', 'unstaged', 'all'].find((mode) => mode === options.worktree);
     if (mode === undefined) throw new ReviewArgumentFailure('argument-invalid-value', '--worktree');
@@ -74,7 +107,7 @@ function reviewRequest(options: Options): ReviewRequest {
       repository: options.repository,
       base: options.base,
       target: { kind: 'worktree', mode: mode as 'staged' | 'unstaged' | 'all', untracked: options.untracked === true },
-      outputDirectory: options.output,
+      outputDirectory: output,
     };
   }
   if (options.head === undefined) throw new ReviewArgumentFailure('argument-required', '--head');
@@ -89,7 +122,7 @@ function reviewRequest(options: Options): ReviewRequest {
       head: options.head,
       comparison: options.comparison === 'direct' ? 'direct' : 'merge-base',
     },
-    outputDirectory: options.output,
+    outputDirectory: output,
   };
 }
 export async function main(
@@ -130,7 +163,10 @@ export async function main(
         '--config <absolute-path>',
         'One trusted file outside the reviewed repository; defaults to ~/.config/redline/redline.json. Repeated --config selects the last path, never merges',
       )
-      .requiredOption('--output <absolute-path>', 'New output directory outside the reviewed repository')
+      .option(
+        '--output <absolute-path>',
+        'New output directory outside the reviewed repository; defaults to ~/.local/state/redline/reviews/review-<timestamp>-<unique-id>, with missing parents created',
+      )
       .option('--head <revision>', 'Committed head revision')
       .option(
         '--comparison <direct|merge-base>',
@@ -147,7 +183,7 @@ export async function main(
         let request: ReviewRequest;
         let configuration;
         try {
-          request = reviewRequest(options);
+          request = reviewRequest(options, environment);
           const loaded = await Effect.runPromise(
             loadConfiguration({
               ...(options.config === undefined ? {} : { path: options.config }),
@@ -192,6 +228,16 @@ export async function main(
         process.once('SIGINT', cancel);
         process.once('SIGTERM', cancel);
         try {
+          if (options.output === undefined && request.outputDirectory !== undefined)
+            request = {
+              ...request,
+              outputDirectory: await prepareDefaultOutput(
+                request.outputDirectory,
+                request.repository,
+                environment,
+                controller.signal,
+              ),
+            };
           const result = await Effect.runPromise(
             Effect.gen(function* () {
               const application = yield* ReviewApplication;

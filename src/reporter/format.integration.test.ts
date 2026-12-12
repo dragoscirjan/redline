@@ -11,6 +11,13 @@ import { formatFileRecord, formatFileReview } from './file/format.ts';
 import { formatGitHubFinding, formatGitHubFile, formatGitHubReview } from './github/format.ts';
 import { presentationFixture } from './review.fixture.ts';
 
+function stableBudgetTime(output: string): string {
+  return output.replace(
+    /Time: \d+ \/ (\d+) ms; \d+ ms remaining/gu,
+    'Time: <elapsed> / $1 ms; <remaining> ms remaining',
+  );
+}
+
 it('renders a compact terminal summary without repeating per-file model prose', async () => {
   const fixture = await presentationFixture();
   try {
@@ -236,7 +243,7 @@ it('groups recorded omission reasons without listing every file or implying a cl
     expect(output).not.toContain('Synthetic fixture does not attest semantic analysis.');
     expect(output).not.toContain('Omitted files');
     expect(output).not.toContain('Excluded files');
-    expect(output).toContain('11 files: Model-call budget exhausted.');
+    expect(output).toContain('11 files: Review limit reached: 39 / 39 calls');
     const verbose = formatCliReview(fixture.result.projection, { verbose: true });
     for (const record of view.records.filter((record) => record.outcome === 'omitted')) {
       expect(output).not.toContain('  ' + record.path + '\n');
@@ -248,7 +255,7 @@ it('groups recorded omission reasons without listing every file or implying a cl
     expect(markdown).toContain('> **INCOMPLETE** · Verdict: **inconclusive**');
     expect(markdown).toContain('| 19 / 30 | 11 | 0 | 0 |');
     expect(markdown.match(/\*\*omitted\*\*/gu)).toHaveLength(11);
-    expect(output).toMatchSnapshot('compact incomplete review');
+    expect(stableBudgetTime(output)).toMatchSnapshot('compact incomplete review');
   } finally {
     await fixture.close();
   }
@@ -268,9 +275,10 @@ it('explains recorded rejection and verification limits without inventing findin
     const before = await readFile(path, 'utf8');
     const output = formatCliReview(fixture.result.projection);
     expect(output).toContain('Finding evidence differs from the diff');
-    expect(output).toContain('Independent candidate verification is not enabled.');
-    expect(output).toContain('Independent fix verification is not enabled.');
-    expect(output).toContain('No independently validated changed-symbol inventory.');
+    const plain = output.replace(/\s+/gu, ' ');
+    expect(plain).toContain('Confirm findings and test proposed fixes before use.');
+    expect(plain).toContain('every changed function or class');
+    expect(plain).toContain('Coverage limits, not stopping errors');
     expect(output).not.toContain('HIGH  The retry drops the cancellation signal');
     expect(output).not.toContain('Omitted files');
     expect(await readFile(path, 'utf8')).toBe(before);
@@ -701,9 +709,9 @@ it('persists formatter output with finding evidence, fix guidance and quoted rep
     expect(expected).toContain('#### Fix prompt');
     expect(expected).not.toContain('\n> \n');
     expect(formatCliReview(fixture.result.projection)).toContain('\n\nFindings\n  run.ts\n');
-    expect(formatCliReview(fixture.result.projection)).toMatchSnapshot('terminal finding cards');
+    expect(stableBudgetTime(formatCliReview(fixture.result.projection))).toMatchSnapshot('terminal finding cards');
     expect(
-      expected
+      stableBudgetTime(expected)
         .replaceAll(fixture.base, '<base>')
         .replaceAll(fixture.head, '<head>')
         .replace(/elapsed \d+ ms/gu, 'elapsed <elapsed> ms'),
@@ -757,7 +765,7 @@ it('renders completed terminal totals without colors or progress for redirected 
     expect(output).not.toContain('\r');
     expect(output).toContain('--verbose');
     expect(output).not.toContain('Selected index query observed');
-    expect(output).toMatchSnapshot('redirected terminal review');
+    expect(stableBudgetTime(output)).toMatchSnapshot('redirected terminal review');
   } finally {
     await fixture.close();
   }

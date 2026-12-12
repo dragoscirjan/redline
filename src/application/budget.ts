@@ -23,12 +23,32 @@ export type BudgetFailureCode =
   | 'deadline'
   | 'cancelled';
 const usageFields = ['inputTokens', 'outputTokens', 'totalTokens', 'cachedInputTokens', 'reasoningTokens'] as const;
+export interface BudgetDiagnostic {
+  readonly resource:
+    | 'model-calls'
+    | 'tool-calls'
+    | 'output-tokens'
+    | 'request-bytes'
+    | 'response-bytes'
+    | 'conversation-bytes'
+    | 'deadline';
+  readonly scope: 'run' | 'response';
+  readonly unit: 'tokens' | 'calls' | 'bytes' | 'ms';
+  readonly limit: number;
+  /** Accounted use includes outstanding and unreported output allowances. */
+  readonly used: number;
+  /** Subset of accounted use held by in-flight model requests. */
+  readonly reserved: number;
+  readonly requested: number;
+}
 export class BudgetFailure extends Error {
   readonly code: BudgetFailureCode;
-  constructor(code: BudgetFailureCode) {
+  readonly diagnostic?: BudgetDiagnostic;
+  constructor(code: BudgetFailureCode, diagnostic?: BudgetDiagnostic) {
     super(`Budget ${code}`);
     this.name = 'BudgetFailure';
     this.code = code;
+    if (diagnostic !== undefined) this.diagnostic = diagnostic;
   }
 }
 export type BudgetReservation = Readonly<{ kind: 'model' | 'tool'; outputTokens: number }>;
@@ -38,6 +58,9 @@ export interface RunUsage {
   readonly usage?: ModelResponse['usage'];
 }
 export interface BudgetSnapshot {
+  /** Optional for reports written before numeric budget diagnostics. Never contains credentials. */
+  readonly limits?: RunLimits;
+  readonly pendingOutputTokens?: number;
   readonly modelCalls: number;
   readonly toolCalls: number;
   readonly reservedOutputTokens: number;
@@ -121,12 +144,12 @@ export class RunBudget {
         count(input.requestBytes, 'invalid-usage');
         count(input.conversationBytes, 'invalid-usage');
         if (input.kind === 'model' && this.modelCalls >= this.limits.maxModelCalls)
-          throw new BudgetFailure('model-calls');
-        if (input.kind === 'tool' && this.toolCalls >= this.limits.maxToolCalls) throw new BudgetFailure('tool-calls');
+          throw this.failure('model-calls', 1);
+        if (input.kind === 'tool' && this.toolCalls >= this.limits.maxToolCalls) throw this.failure('tool-calls', 1);
         if (input.outputTokens > this.limits.maxOutputTokens - this.reservedOutputTokens)
-          throw new BudgetFailure('output-tokens');
+          throw this.failure('output-tokens', input.outputTokens);
         if (this.requestBytes + input.requestBytes > this.limits.maxRequestBytes)
-          throw new BudgetFailure('request-bytes');
+          throw this.failure('request-bytes', input.requestBytes);
         this.conversationNow(input.conversationBytes);
         if (input.kind === 'model') this.modelCalls++;
         else this.toolCalls++;
@@ -177,15 +200,22 @@ export class RunBudget {
           }
           this.reservedOutputTokens = nextReserved;
         }
-        if (this.responseBytes > this.limits.maxResponseBytes) throw new BudgetFailure('response-bytes');
+        if (this.responseBytes > this.limits.maxResponseBytes) throw this.failure('response-bytes');
+        if (this.reservedOutputTokens > this.limits.maxOutputTokens) throw this.failure('output-tokens');
         if (
-          this.reservedOutputTokens > this.limits.maxOutputTokens ||
-          (input.reservation.kind === 'model' &&
-            input.usage?.outputTokens !== undefined &&
-            input.usage.outputTokens !== null &&
-            input.usage.outputTokens > input.reservation.outputTokens)
+          input.reservation.kind === 'model' &&
+          input.usage?.outputTokens != null &&
+          input.usage.outputTokens > input.reservation.outputTokens
         )
-          throw new BudgetFailure('output-tokens');
+          throw new BudgetFailure('output-tokens', {
+            resource: 'output-tokens',
+            scope: 'response',
+            unit: 'tokens',
+            limit: input.reservation.outputTokens,
+            used: input.usage.outputTokens,
+            reserved: 0,
+            requested: 0,
+          });
       },
       catch: (error) => {
         const failure = budgetFailure(error);
@@ -197,6 +227,8 @@ export class RunBudget {
 
   snapshot(): Effect.Effect<BudgetSnapshot, BudgetFailure> {
     return Effect.sync(() => ({
+      limits: { ...this.limits },
+      pendingOutputTokens: this.pendingTokens(),
       modelCalls: this.modelCalls,
       toolCalls: this.toolCalls,
       reservedOutputTokens: this.reservedOutputTokens,
@@ -215,6 +247,34 @@ export class RunBudget {
     }));
   }
 
+  private pendingTokens(): number {
+    let total = 0;
+    for (const item of this.pending) if (item.kind === 'model') total += item.outputTokens;
+    return total;
+  }
+
+  private failure(resource: BudgetDiagnostic['resource'], requested = 0): BudgetFailure {
+    const measurements: Record<BudgetDiagnostic['resource'], readonly [BudgetDiagnostic['unit'], number, number]> = {
+      'model-calls': ['calls', this.limits.maxModelCalls, this.modelCalls],
+      'tool-calls': ['calls', this.limits.maxToolCalls, this.toolCalls],
+      'output-tokens': ['tokens', this.limits.maxOutputTokens, this.reservedOutputTokens],
+      'request-bytes': ['bytes', this.limits.maxRequestBytes, this.requestBytes],
+      'response-bytes': ['bytes', this.limits.maxResponseBytes, this.responseBytes],
+      'conversation-bytes': ['bytes', this.limits.maxConversationBytes, this.peakConversationBytes],
+      deadline: ['ms', this.limits.timeoutMs, Math.max(0, performance.now() - this.started)],
+    };
+    const [unit, limit, used] = measurements[resource];
+    return new BudgetFailure(resource, {
+      resource,
+      scope: 'run',
+      unit,
+      limit,
+      used,
+      reserved: resource === 'output-tokens' ? this.pendingTokens() : 0,
+      requested,
+    });
+  }
+
   private pendingModels(): number {
     let total = 0;
     for (const item of this.pending) if (item.kind === 'model') total++;
@@ -224,15 +284,15 @@ export class RunBudget {
   private conversationNow(bytes: number): void {
     count(bytes, 'invalid-usage');
     this.peakConversationBytes = Math.max(bytes, this.peakConversationBytes);
-    if (bytes > this.limits.maxConversationBytes) throw new BudgetFailure('conversation-bytes');
+    if (bytes > this.limits.maxConversationBytes) throw this.failure('conversation-bytes');
   }
 
   private checkNow(): void {
     if (this.accountingInvalid) throw new BudgetFailure('invalid-usage');
     if (this.cancelled) throw new BudgetFailure('cancelled');
-    if (performance.now() - this.started >= this.limits.timeoutMs) throw new BudgetFailure('deadline');
-    if (this.responseBytes > this.limits.maxResponseBytes) throw new BudgetFailure('response-bytes');
-    if (this.reservedOutputTokens > this.limits.maxOutputTokens) throw new BudgetFailure('output-tokens');
+    if (performance.now() - this.started >= this.limits.timeoutMs) throw this.failure('deadline');
+    if (this.responseBytes > this.limits.maxResponseBytes) throw this.failure('response-bytes');
+    if (this.reservedOutputTokens > this.limits.maxOutputTokens) throw this.failure('output-tokens');
   }
 }
 function data(value: unknown, fields: readonly string[], code: BudgetFailureCode): void {

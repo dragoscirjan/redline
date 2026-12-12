@@ -243,9 +243,23 @@ The default `{ "components": {}, "indexing": { "mode": "disabled" } }` needs no
 external tooling. Warmup remains a model conversation and uses the same run
 allowance. `ready` allows file review to continue; it is not review completion.
 
-`components` permits `cgc`, `gitnexus`, `sequential-thinking` and `context-mode`,
-each omitted, `null` or an explicit operation. Omitted entries remain
-`not-configured` and warn. Each operation has this structural form:
+`components` maps configured diagnostic labels to `null` or explicit operations.
+Labels and selected indexing provider names use 1 to 128 ASCII letters, digits,
+`_`, `.` or `-`. They identify observations, not installed products or adapters.
+The legacy `cgc`, `gitnexus`, `sequential-thinking` and `context-mode` diagnostic
+keys remain in reports. Omitted entries remain `not-configured` and warn.
+If individual component warnings would exceed the report's 32-warning limit,
+warmup summarizes their counts by status. Individual statuses remain in
+`components`; security warnings and the optional indexing warning are retained.
+Existing configurations and version-1 warmup reports need no migration.
+
+Probe aliases keep the `probe_` prefix and replace `.` and `-` with `_` for
+labels of at most 58 characters. Longer labels use `probe_` plus the first 58
+hexadecimal characters of SHA-256 of the original label. Configuration rejects
+alias collisions, including collisions with legacy labels. For example,
+`a-b` and `a_b` cannot both be diagnostic labels.
+
+Each operation has this structural form:
 
 ```json
 {
@@ -272,20 +286,26 @@ presence alone is insufficient. Supported schemas are bounded structural JSON
 Schema 2020-12 without remote refs, regexes, formats or combinators.
 
 `indexing` is either `{ "mode": "disabled" }` or a record containing
-`mode: "selected"`, `provider: "cgc" | "gitnexus"`, boolean `required`, and complete
+`mode: "selected"`, a configured `provider` name, boolean `required`, and complete
 `probe`, `indexOrReuse` and `query` operations of the same form. Index preparation
 and query results must match the capture's repository/head/source-directory
 identity, report `action: "index" | "reuse"` for preparation and `action: "query"`
-for queries. A query needs nonempty file matches and captured-source-backed
-support. Optional `persistence` is `shared`, `session-only` or `unknown`;
+for queries. These fields are named `repository`, `head` and `sourceDirectory`.
+The repository identity is Redline's captured Git identity, not a forge URL.
+A query needs a nonempty `matches` array of file-path strings. Redline reads
+line 1 of the first match from captured source before accepting query readiness.
+This witness does not attest every match or the entire index. Optional `persistence` is `shared`, `session-only` or `unknown`;
 `databasePath` can remain unknown/null. These are tool observations, not proof
 of cross-process reuse or permission to open a reported database.
 
 Required indexing needs successful probe, preparation and source-backed query in
 order. Required capability failure or invalid model diagnostics blocks. Optional
 absence/failure warns rather than proving readiness. There is no automatic tool
-installation, executable discovery, output translation or live cgc/GitNexus
-compatibility claim.
+installation, executable discovery, output translation or provider-specific
+adapter. The configured name does not select different behavior. Native provider
+readiness compatibility is not established by naming a provider or connecting
+its MCP. See [optional indexing](../guides/mcp.md#optional-code-indexing) for
+source-checked candidates and their limits.
 
 ## Validation failures
 

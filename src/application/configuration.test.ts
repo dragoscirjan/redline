@@ -19,6 +19,82 @@ describe('trusted local configuration', () => {
     expect(parsed).not.toHaveProperty('roles');
   });
 
+  it('accepts generic diagnostic component labels without enabling indexing', () => {
+    const components = {
+      'private.fastcode': {
+        call: { kind: 'mcp', connectionId: 'private-index', name: 'observe', arguments: {} },
+        resultSchema: { type: 'object' },
+      },
+      'another-tool': null,
+    };
+    expect(parseConfiguration({ model: localConfiguration().model, warmup: { components } }).warmup).toEqual({
+      components,
+      indexing: { mode: 'disabled' },
+    });
+  });
+
+  it.each([
+    ['a-b', 'a_b'],
+    ['a.b', 'a-b'],
+    ['context_mode'],
+    ['a'.repeat(59), '111bb261277afd65f0744b247cd3e47d386d71563d0ed995517807d5eb'],
+  ])('rejects diagnostic labels with colliding native probe aliases: %j', (...labels) => {
+    const components = Object.fromEntries(labels.map((label) => [label, null]));
+    expect(() => parseConfiguration({ model: localConfiguration().model, warmup: { components } })).toThrow(
+      'Invalid local review configuration',
+    );
+  });
+
+  it.each(['', 'with space', 'path/name', 'a'.repeat(129)])(
+    'rejects invalid configured provider and component names: %j',
+    (label) => {
+      const model = localConfiguration().model;
+      const operation = {
+        call: { kind: 'mcp', connectionId: 'private-index', name: 'observe', arguments: {} },
+        resultSchema: { type: 'object' },
+      };
+      expect(() =>
+        parseConfiguration({
+          model,
+          warmup: {
+            indexing: {
+              mode: 'selected',
+              provider: label,
+              required: false,
+              probe: operation,
+              indexOrReuse: operation,
+              query: operation,
+            },
+          },
+        }),
+      ).toThrow('Invalid local review configuration');
+      expect(() => parseConfiguration({ model, warmup: { components: { [label]: null } } })).toThrow(
+        'Invalid local review configuration',
+      );
+    },
+  );
+
+  it.each(['fastcode', 'cgc', 'gitnexus', 'A_0.-', 'a'.repeat(128)])(
+    'accepts explicitly configured indexing provider %s',
+    (provider) => {
+      const operation = {
+        call: { kind: 'mcp', connectionId: 'private-index', name: 'observe', arguments: {} },
+        resultSchema: { type: 'object' },
+      };
+      const indexing = {
+        mode: 'selected',
+        provider,
+        required: false,
+        probe: operation,
+        indexOrReuse: operation,
+        query: operation,
+      };
+      const parsed = parseConfiguration({ model: localConfiguration().model, warmup: { indexing } });
+      expect(parsed.warmup).toEqual({ components: {}, indexing });
+      expect(parsed.mcp).toEqual([]);
+    },
+  );
+
   it('accepts configurations generated for every synthetic container scenario', async () => {
     const root = await mkdtemp(join(tmpdir(), 'redline-container-config-'));
     try {

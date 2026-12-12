@@ -36,8 +36,8 @@ These docs describe the next release of Redline. The published npm release
 setup and [support](./reference/support.md) for the documented revision.
 
 After [model setup](./get-started/configuration.md), a review looks like this.
-Replace the repository path; `HEAD~1` requires two available commits. Choose a
-new output path with an existing parent outside the repository.
+Replace the repository path; `HEAD~1` requires two available commits. Redline
+creates a unique output directory under `~/.local/state/redline/reviews/`.
 
 ::: warning Source export and cost
 This command sends captured source to your selected model and can incur charges.
@@ -48,11 +48,11 @@ access needs separate approval. See [security](./reference/security.md).
 ```sh
 redline review \
   --repository /absolute/path/to/repository \
-  --base HEAD~1 --head HEAD --comparison direct \
-  --output "$HOME/.local/state/redline/reviews/first-review"
+  --base HEAD~1 --head HEAD --comparison direct
 ```
 
-Open `reviews/review.md` and `reviews/review.json` inside the output directory.
+Open `reviews/review.md` and `reviews/review.json` inside the output directory
+shown in the terminal report.
 A completed review can still contain findings or omissions. Check
 [coverage and omissions](./guides/results.md) before acting on findings.
 

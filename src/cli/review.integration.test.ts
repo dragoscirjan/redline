@@ -60,7 +60,7 @@ it.each([undefined, 'all'] as const)(
     const fixture = await reviewFixture();
     try {
       const request = await command(fixture, undefined, worktree);
-      const home = join(fixture.root, 'home');
+      const home = join(fixture.root, 'home-for-wrapped-report-paths-'.repeat(3));
       await mkdir(home);
       const options = { ...request.options, env: { ...request.options.env, HOME: home, USERPROFILE: home } };
       const parent = join(home, '.local/state/redline/reviews');
@@ -73,7 +73,7 @@ it.each([undefined, 'all'] as const)(
         for (const directory of directories) {
           expect(directory).toMatch(/^review-\d{8}T\d{9}Z-[\da-f-]{36}$/);
           const output = join(parent, directory);
-          expect(result.stdout).toContain(parent);
+          expect(result.stdout.replace(/\n[ \t]+/g, '')).toContain(parent);
           expect(JSON.parse(await readFile(join(output, 'reviews/review.json'), 'utf8')).version).toBe(4);
           expect(await readFile(join(output, 'reviews/review.md'), 'utf8')).toContain('# Redline review');
         }
@@ -95,7 +95,7 @@ it('keeps explicit --output independent of the home directory', async () => {
       env: { ...request.options.env, HOME: '', USERPROFILE: '' },
     });
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain(fixture.outputDirectory);
+    expect(result.stdout.replace(/\n[ \t]+/g, '')).toContain(fixture.outputDirectory);
     expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')).version).toBe(4);
     await expect(readdir(join(fixture.root, '.local'))).rejects.toMatchObject({ code: 'ENOENT' });
   } finally {

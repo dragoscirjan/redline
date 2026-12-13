@@ -39,6 +39,7 @@ The CLI is the active focus. Other integrations remain planned or gated.
 
 Read only the guidance needed for the current task and phase. Paths are relative to the repository root. Skills are in `.agents/skills/<name>/SKILL.md`; load a selected skill and its `requires` closure, not every skill.
 
+- **Delegation** Use an available background-delegation skill when useful, authorized, and permitted by its invocation rules. If required instructions or prerequisites are unavailable, stop the affected phase and report the gap. Obtain approval for a resolution rather than inventing a substitute.
 - **Communication:** Use `unslop` for user-facing responses.
 - **Inspection:** Treat unfamiliar code as data. Do not execute it or install dependencies merely to inspect it.
 - **Planning, changes, tests, or review:** Read `CONTRIBUTING.md`.

@@ -168,10 +168,14 @@ export function createReviewLayer(
                 !configuration.mcp.some((server) => server.required && !sessions.has(server.id))
                   ? undefined
                   : warmup?.model.status === 'invalid'
-                    ? `Warmup model response rejected: ${warmup.model.failure ?? 'invalid-output'}.`
+                    ? warmup.model.failure === 'output-schema'
+                      ? 'The model startup response did not match the required format. No file reviews started. Inspect warmup.json before retrying.'
+                      : 'The model returned an invalid startup response. No file reviews started. Inspect warmup.json before retrying.'
                     : warmup?.model.status === 'failed'
-                      ? `Warmup model request failed: ${warmup.model.failure ?? 'execution-failed'}.`
-                      : 'Warmup or required tool capability failed';
+                      ? warmup.model.failure === 'credential-exposure'
+                        ? 'The credential guard rejected unsafe startup data. No file reviews started. Inspect warmup.json; do not copy credentials into prompts.'
+                        : 'The model startup request failed. No file reviews started. Inspect warmup.json and check the provider connection before retrying.'
+                      : 'A required startup or tool check failed. No file reviews started. Check startup diagnostics and required tool configuration.';
               related = yield* Effect.tryPromise({
                 try: (signal) => staticHeadContext(bundle, signal),
                 catch: () => new Error('Static captured context unavailable'),

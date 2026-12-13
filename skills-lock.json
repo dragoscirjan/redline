@@ -41,14 +41,14 @@
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/coding/code-review/SKILL.md",
-      "computedHash": "62412a8ed86e5d2fca968650397db73c4803d82aed3c0447e680a9656078a408"
+      "computedHash": "0ac5558f32f6e5462ba8533c9621d95bb34eb8c6fde80ccd1362cd42aae4b617"
     },
     "coding": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/coding/coding/SKILL.md",
-      "computedHash": "0bbba5f9d780753f43ae921acb775d2e898394a73edd51b399ec9aa016a2499d"
+      "computedHash": "f01196d123a97af1be67d76151120c6eeca327cb55df5746382ea631b246387d"
     },
     "coding-bash": {
       "source": "dragoscirjan/ai",
@@ -97,14 +97,14 @@
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/coding/coding-with-rules/SKILL.md",
-      "computedHash": "28661cca4e7cf863c00d94d11bb231d958f2bc7439941970f6a28c0fdb4aa43a"
+      "computedHash": "3d82664c487544cf4de4b727322c858760ede01d9a5bb07a66b61fd4fdf83cac"
     },
     "debloat": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/coding/debloat/SKILL.md",
-      "computedHash": "182594dc849c39fb1ccd101e3e9e47cf86ae9c91c8684106dd0295ad82d68d52"
+      "computedHash": "3b562446bc715be0345fdd0b503ce1e8a91cac2e62ca9ffe598e2046ceadc71e"
     },
     "document-project": {
       "source": "dragoscirjan/ai",
@@ -223,14 +223,14 @@
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/coding/systematic-debugging/SKILL.md",
-      "computedHash": "5b3ceb987d719ed84788ce085e91ea0b9f06833594eabbd34572fabf619a5616"
+      "computedHash": "30eb139f1ba5f8e0c3fdee81759e8c6c3855b4894ca64d3a4bd8fe5026108e77"
     },
     "tdd": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/coding/tdd/SKILL.md",
-      "computedHash": "ef737697d9f9297e18d413389953ecedcdcc5fee1694240279c9d6beb6b1242e"
+      "computedHash": "bf7957d88dd917968d127e628f379c53beabdfb664b8e63d5f47af49a349c061"
     },
     "unslop": {
       "source": "cursor/plugins",

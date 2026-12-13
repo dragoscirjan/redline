@@ -15,6 +15,9 @@ See the [engineering explanation](https://github.com/dragoscirjan/redline/blob/m
 ## Supply verifiable tool results
 
 See the [engineering explanation](https://github.com/dragoscirjan/redline/blob/main/architecture/lld/warmup.md).
+Provider and diagnostic labels are configured names, not mandatory tools.
+For private connection setup and the limits of source-checked indexing
+candidates, use the [MCP guide](../guides/mcp.md#optional-code-indexing).
 
 ## Interpret the gate
 

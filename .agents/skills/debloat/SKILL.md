@@ -33,13 +33,13 @@ In prevent mode, start with the simplest project-compatible approach to known re
 
 In simplify mode, compare the current implementation with a concrete smaller design:
 
-| Candidate | Evidence to inspect |
-|---|---|
+| Candidate                                         | Evidence to inspect                                                                                  |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | Factory, registry, interface, or forwarding layer | Required boundaries, isolated change, real variants, and test seams that direct calls must preserve. |
-| Repeated code or configuration | A stable shared concept whose single owner reduces drift without coupling unrelated behavior. |
-| Options, flags, hooks, or fallback paths | Consumers and contracts, including deployment and recovery. |
-| Dependency | Runtime/build/test/transitive roles and security, compatibility, or maintenance cost of replacement. |
-| Cache or optimization | Measurements and operational constraints the alternative must still satisfy. |
+| Repeated code or configuration                    | A stable shared concept whose single owner reduces drift without coupling unrelated behavior.        |
+| Options, flags, hooks, or fallback paths          | Consumers and contracts, including deployment and recovery.                                          |
+| Dependency                                        | Runtime/build/test/transitive roles and security, compatibility, or maintenance cost of replacement. |
+| Cache or optimization                             | Measurements and operational constraints the alternative must still satisfy.                         |
 
 Retain established cryptography, authorization, error handling, observability, recovery, and necessary tests. Fewer security checks or homegrown cryptography is not simplification. Evaluate total cost, including obligations shifted to callers.
 

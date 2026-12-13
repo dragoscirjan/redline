@@ -143,7 +143,11 @@ export function reviewLimitations(coverage: PullRequestReviewCoverage): readonly
           {
             code: 'required-files-omitted',
             required: true,
-            message: coverage.files.omitted.length + ' required files did not complete.',
+            message:
+              coverage.files.omitted.length +
+              (coverage.files.omitted.length === 1
+                ? ' required file did not complete.'
+                : ' required files did not complete.'),
           },
         ]),
     ...(coverage.rejectedCandidates === 0
@@ -158,17 +162,19 @@ export function reviewLimitations(coverage: PullRequestReviewCoverage): readonly
     {
       code: 'indexed-context-degraded',
       required: false,
-      message: 'Static-head context is bounded lexical discovery, not an exhaustive dependency graph.',
+      message:
+        'Simple relative imports provide some related code. Dynamic and indirect dependencies may be missed. Check important callers manually.',
     },
     {
       code: 'changed-symbol-coverage-unavailable',
       required: false,
-      message: 'Changed-symbol coverage is not independently attested.',
+      message: 'Redline cannot confirm that every changed function or class was inspected.',
     },
     {
       code: 'independent-verification-not-run',
       required: false,
-      message: 'Candidate falsification and fix verification have not run.',
+      message:
+        'Independent finding and fix checks are unavailable. Confirm findings and test proposed fixes before use.',
     },
   ];
 }

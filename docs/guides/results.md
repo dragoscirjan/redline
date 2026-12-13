@@ -32,7 +32,19 @@ verdict while execution still completes. Exit `1` reports incomplete/failed work
 or artifact failure, `2` reports arguments/configuration, and `130` reports
 cancellation. None grants permission to merge.
 
-The report distinguishes missing required changed source from omitted unrelated
+The report separates files that never reached the model from reviews that
+started but did not complete. A failed startup check identifies files that never
+started. If neither startup evidence nor request counts establish that state,
+older reports show it as unknown rather than guessing. Untracked files excluded from capture
+are separate from review failures. Include them with `--untracked` when intended.
+
+Read stopping errors separately from coverage limits. Coverage limits explain
+checks that Redline cannot guarantee; they did not necessarily stop this run.
+Simple import searches can miss dynamic or indirect callers. Redline also cannot
+confirm inspection of every changed function or class. Independent finding and
+fix checks remain unavailable; confirm findings and test proposed fixes yourself.
+
+The report distinguishes missing required changed source from omitted additional
 context. Oversized context alone does not block every review, but it does not
 become evidence that absent callers or tests do not exist. See
 [selection and capture limits](./select-changes.md#understand-exclusions-and-consistency).
@@ -48,8 +60,8 @@ Redline checks both trigger endpoints against changed diff lines and checks exac
 start-line evidence against captured bytes. Supporting citations must resolve
 from captured source. These checks do not prove the model's diagnosis or the
 claimed relationship is correct. Graph references select candidates; they do not
-replace source evidence. Static-head context is bounded literal-import context,
-not an exhaustive dependency graph.
+replace source evidence. Related-code discovery reads simple relative imports
+from captured source. It can miss aliases, dynamic imports and indirect callers.
 
 Read uncertainty, assumptions and counter-evidence before deciding whether a
 finding applies. Per-file `impactAnalysis` notes are model-reported context.
@@ -72,7 +84,11 @@ fix as independently confirmed.
 The default terminal view keeps status, coverage totals, verdict, findings,
 grouped omission/rejection reasons and the `Reports` footer. It does not list
 every clean, omitted or excluded file. Each reason category shows at most eight
-groups; the reports retain the rest.
+groups; the reports retain the rest. The budget summary shows recorded usage,
+configured limits, outstanding output allowances, time in milliseconds and unknown
+cost. Refusal details describe the state when a request failed, which can differ
+from final usage after concurrent requests finish. Tokens are not account funds.
+See [budget settings](./models-and-budgets.md#size-the-run-budget-for-the-target).
 
 `reviews/review.md` starts with outcome and coverage, then findings and a
 file-status table. Expand its model-reported context section for full per-file
@@ -82,7 +98,7 @@ attempt diagnostics and rejected candidates. The
 [artifact reference](../reference/artifacts.md) maps their fields and versions.
 
 For future runs, `--verbose` includes those inventories, diagnostics and full
-model context in the terminal. It changes presentation only. Invoking a new
+model-written notes in the terminal. It changes presentation only. Invoking a new
 review still exports source and can incur charges; do not rerun merely to expand
 a previous report. `--progress` separately controls live stderr progress.
 

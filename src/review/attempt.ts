@@ -21,7 +21,13 @@ export class ReviewAttemptFailure extends Error {
 }
 export function attemptDiagnostic(error: unknown, modelResponded = false): ReviewAttemptDiagnostic {
   if (error instanceof AttemptBoundaryFailure) return error.diagnostic;
-  if (error instanceof BudgetFailure) return { stage: 'budget', code: `budget-${error.code}`, retryable: false };
+  if (error instanceof BudgetFailure)
+    return {
+      stage: 'budget',
+      code: `budget-${error.code}`,
+      retryable: false,
+      ...(error.diagnostic === undefined ? {} : { budget: error.diagnostic }),
+    };
   if (error instanceof ModelFailure) {
     const retryable =
       ['transport', 'timeout', 'incomplete', 'output-schema', 'invalid-response'].includes(error.code) ||

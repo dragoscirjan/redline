@@ -1,6 +1,8 @@
 # coding
 
-Design, implement, refactor, review, and test code under project conventions, with security and behavior checks appropriate to the change.
+Design, implement, refactor, review, and test code under project conventions, with security and behavior checks appropriate to the change. Includes reuse-versus-build decisions and dependency-policy checks.
+
+Authored in this repository.
 
 ## Usage
 

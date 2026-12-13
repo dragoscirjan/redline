@@ -16,7 +16,7 @@ import { writeWarmupReport } from '../review/warmup-artifact.ts';
 import {
   parseWarmupClaims,
   parseWarmupReport,
-  warmupClaimsSchema,
+  createWarmupClaimsSchema,
   warmupGate,
   WARMUP_COMPONENTS,
   WARMUP_PROMPT_ID,
@@ -42,7 +42,7 @@ export interface WarmupRequest {
     | { readonly mode: 'disabled' }
     | {
         readonly mode: 'selected';
-        readonly provider: 'cgc' | 'gitnexus';
+        readonly provider: string;
         readonly required: boolean;
         readonly probe: WarmupOperation;
         readonly indexOrReuse: WarmupOperation;
@@ -130,8 +130,9 @@ export class WarmupService {
         yield* context.budget.check();
         catalogs.set(id, catalog);
       }
+      const componentNames = [...new Set([...WARMUP_COMPONENTS, ...Object.keys(request.components)])];
       const components = Object.fromEntries(
-        WARMUP_COMPONENTS.map((id) => {
+        componentNames.map((id) => {
           const operation = request.components[id];
           const call = operation?.call;
           return [
@@ -144,7 +145,7 @@ export class WarmupService {
             },
           ];
         }),
-      ) as Record<WarmupComponent, { discovered: boolean; probe: OperationObservation }>;
+      ) as WarmupReport['components'];
       const indexing: WarmupReport['indexing'] = {
         mode: request.indexing.mode,
         provider: request.indexing.mode === 'selected' ? request.indexing.provider : null,
@@ -174,7 +175,11 @@ export class WarmupService {
               },
             ],
             tools: planned.definitions,
-            output: { mode: request.outputMode ?? 'portable-json', name: 'warmup_claims', schema: warmupClaimsSchema },
+            output: {
+              mode: request.outputMode ?? 'portable-json',
+              name: 'warmup_claims',
+              schema: createWarmupClaimsSchema(componentNames),
+            },
           },
           { driver: context.driver, tools: planned.tools, toolContext: context.toolContext, budget: context.budget },
         )
@@ -212,9 +217,22 @@ export class WarmupService {
       }
       const requiredCapabilityFailure = context.toolContext.mcp.readiness().requiredCapabilityFailure;
       const warnings = [...context.toolContext.mcp.securityWarnings()];
-      for (const id of WARMUP_COMPONENTS)
-        if (components[id].probe.status !== 'success') warnings.push(`${id}: ${components[id].probe.status}`);
-      if (!observedIndex.ready && indexing.mode === 'selected') warnings.push('Selected indexing is not ready.');
+      const componentWarnings = Object.entries(components).filter(
+        ([, component]) => component.probe.status !== 'success',
+      );
+      const indexingWarning = !observedIndex.ready && indexing.mode === 'selected';
+      if (warnings.length + componentWarnings.length + Number(indexingWarning) <= 32) {
+        warnings.push(...componentWarnings.map(([id, component]) => `${id}: ${component.probe.status}`));
+      } else if (componentWarnings.length > 0) {
+        // Keep security warnings intact; individual observations remain in components.
+        const counts = new Map<OperationObservation['status'], number>();
+        for (const [, component] of componentWarnings)
+          counts.set(component.probe.status, (counts.get(component.probe.status) ?? 0) + 1);
+        warnings.push(
+          `Component probes: ${[...counts].map(([status, count]) => `${count} ${status}`).join(', ')}. See components for individual statuses.`,
+        );
+      }
+      if (indexingWarning) warnings.push('Selected indexing is not ready.');
       const report = {
         version: 1 as const,
         kind: 'warmup-diagnostics' as const,

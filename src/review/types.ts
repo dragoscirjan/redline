@@ -157,8 +157,12 @@ export interface ReviewAttemptDiagnostic {
   readonly rejection?: ModelRejection;
   readonly rejections?: readonly ModelRejection[];
   readonly tool?: ConversationToolDiagnostic;
+  readonly budget?: import('../application/budget.ts').BudgetDiagnostic;
 }
 export interface ReviewAttempt {
+  /** Optional for older reports. Counts requests admitted by the shared budget. */
+  readonly modelRequests?: number;
+  readonly maxOutputTokens?: number;
   readonly number: number;
   readonly kind?: 'initial' | 'correction' | 'retry';
   readonly timeoutMs: number | null;

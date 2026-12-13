@@ -40,6 +40,34 @@ const rejection = object(
   },
   ['path', 'schemaPath', 'keyword', 'missingProperty'],
 );
+const runLimits = object({
+  timeoutMs: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+  maxModelCalls: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+  maxToolCalls: count(Number.MAX_SAFE_INTEGER),
+  maxOutputTokens: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+  maxRequestBytes: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+  maxResponseBytes: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+  maxConversationBytes: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+});
+const budgetDiagnostic = object({
+  resource: {
+    enum: [
+      'model-calls',
+      'tool-calls',
+      'output-tokens',
+      'request-bytes',
+      'response-bytes',
+      'conversation-bytes',
+      'deadline',
+    ],
+  },
+  scope: { enum: ['run', 'response'] },
+  unit: { enum: ['tokens', 'calls', 'bytes', 'ms'] },
+  limit: count(Number.MAX_SAFE_INTEGER),
+  used: { type: 'number', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+  reserved: count(Number.MAX_SAFE_INTEGER),
+  requested: count(Number.MAX_SAFE_INTEGER),
+});
 const record = object(
   {
     version: { const: 6 },
@@ -67,6 +95,8 @@ const record = object(
     attempts: array(
       object(
         {
+          modelRequests: count(Number.MAX_SAFE_INTEGER),
+          maxOutputTokens: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
           number: count(Number.MAX_SAFE_INTEGER),
           kind: { enum: ['initial', 'correction', 'retry'] },
           timeoutMs: { ...count(Number.MAX_SAFE_INTEGER), type: ['integer', 'null'] },
@@ -77,6 +107,7 @@ const record = object(
           error: text(128),
           failure: object(
             {
+              budget: budgetDiagnostic,
               httpStatus: { type: 'integer', minimum: 100, maximum: 599 },
               rejection,
               rejections: array(rejection, 8),
@@ -103,10 +134,10 @@ const record = object(
               code: text(128),
               retryable: boolean,
             },
-            ['httpStatus', 'rejection', 'rejections', 'tool'],
+            ['httpStatus', 'rejection', 'rejections', 'tool', 'budget'],
           ),
         },
-        ['error', 'failure', 'kind'],
+        ['error', 'failure', 'kind', 'modelRequests', 'maxOutputTokens'],
       ),
       Number.MAX_SAFE_INTEGER,
     ),
@@ -114,20 +145,25 @@ const record = object(
   },
   ['reason', 'sourceDigest', 'impactAnalysis'],
 );
-const usage = object({
-  modelCalls: count(Number.MAX_SAFE_INTEGER),
-  toolCalls: count(Number.MAX_SAFE_INTEGER),
-  reservedOutputTokens: count(Number.MAX_SAFE_INTEGER),
-  requestBytes: count(Number.MAX_SAFE_INTEGER),
-  responseBytes: count(Number.MAX_SAFE_INTEGER),
-  remainingMs: { type: 'number', minimum: 0 },
-  usage: tokenUsage,
-  unknownModelCalls: count(Number.MAX_SAFE_INTEGER),
-  cost: { type: 'null' },
-  cancelled: boolean,
-  pendingModelCalls: count(Number.MAX_SAFE_INTEGER),
-  peakConversationBytes: count(Number.MAX_SAFE_INTEGER),
-});
+const usage = object(
+  {
+    limits: runLimits,
+    pendingOutputTokens: count(Number.MAX_SAFE_INTEGER),
+    modelCalls: count(Number.MAX_SAFE_INTEGER),
+    toolCalls: count(Number.MAX_SAFE_INTEGER),
+    reservedOutputTokens: count(Number.MAX_SAFE_INTEGER),
+    requestBytes: count(Number.MAX_SAFE_INTEGER),
+    responseBytes: count(Number.MAX_SAFE_INTEGER),
+    remainingMs: { type: 'number', minimum: 0 },
+    usage: tokenUsage,
+    unknownModelCalls: count(Number.MAX_SAFE_INTEGER),
+    cost: { type: 'null' },
+    cancelled: boolean,
+    pendingModelCalls: count(Number.MAX_SAFE_INTEGER),
+    peakConversationBytes: count(Number.MAX_SAFE_INTEGER),
+  },
+  ['limits', 'pendingOutputTokens'],
+);
 const publishedProperties = PUBLISHED_FINDING_SCHEMA.properties;
 const synthesis = object({
   version: { const: 1 },
@@ -317,6 +353,32 @@ export function parseReviewDocument(value: unknown): ReviewDocument {
       (document.coverage.complete && capture.omittedRequiredSourceFiles > 0))
   )
     throw new Error('Inconsistent capture coverage');
+  for (const record of document.records)
+    for (const attempt of record.attempts) {
+      const budget = attempt.failure?.budget;
+      if (budget === undefined) continue;
+      const unit =
+        budget.resource === 'deadline'
+          ? 'ms'
+          : budget.resource === 'output-tokens'
+            ? 'tokens'
+            : budget.resource.endsWith('-calls')
+              ? 'calls'
+              : 'bytes';
+      if (
+        attempt.failure?.stage !== 'budget' ||
+        attempt.failure.code !== `budget-${budget.resource}` ||
+        budget.unit !== unit ||
+        budget.reserved > budget.used ||
+        (unit !== 'ms' && !Number.isSafeInteger(budget.used)) ||
+        (budget.resource !== 'output-tokens' && budget.reserved !== 0) ||
+        (budget.scope === 'response' &&
+          (budget.resource !== 'output-tokens' || budget.requested !== 0 || budget.reserved !== 0))
+      )
+        throw new Error('Inconsistent budget diagnostic');
+    }
+  if ((document.usage.pendingOutputTokens ?? 0) > document.usage.reservedOutputTokens)
+    throw new Error('Inconsistent budget snapshot');
   for (const record of document.records)
     validatePublishedCandidates(
       record.fileId,

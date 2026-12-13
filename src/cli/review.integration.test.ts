@@ -551,7 +551,13 @@ it.each([
     const request = await command(fixture);
     const result = await execa('bun', request.args, request.options);
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain('Warmup model response rejected: ' + failure);
+    const summary = result.stdout.replace(/\s+/gu, ' ');
+    expect(summary).toContain(
+      failure === 'output-schema'
+        ? 'The model startup response did not match the required format.'
+        : 'The model returned an invalid startup response.',
+    );
+    expect(summary).toContain('No file reviews started.');
     expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'warmup.json'), 'utf8'))).toMatchObject({
       gate: 'blocked',
       model: { status: 'invalid', failure, claims: null },
@@ -572,7 +578,7 @@ it('reports a guarded warmup request failure without persisting selected credent
     const request = await command(fixture);
     const result = await execa('bun', request.args, request.options);
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain('Warmup model request failed: credential-exposure');
+    expect(result.stdout.replace(/\s+/gu, ' ')).toContain('The credential guard rejected unsafe startup data.');
     const warmup = await readFile(join(fixture.outputDirectory, 'warmup.json'), 'utf8');
     expect(JSON.parse(warmup)).toMatchObject({
       gate: 'blocked',

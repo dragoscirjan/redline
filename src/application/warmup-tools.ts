@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Effect, Exit } from 'effect';
 import { keys, name, record, type McpToolCatalog } from '../mcp/contracts.ts';
 import { compileSchema, jsonBytes } from '../mcp/schema.ts';
@@ -30,8 +31,13 @@ export function snapshotWarmupRequest(value: unknown): WarmupRequest {
   )
     throw new Error('Invalid warmup controls');
   const components = record(input.components);
-  if (Object.keys(components).some((key) => !WARMUP_COMPONENTS.some((id) => id === key)))
-    throw new Error('Unknown component');
+  const aliases = new Set<string>();
+  for (const id of new Set([...WARMUP_COMPONENTS, ...Object.keys(components)])) {
+    name(id);
+    const alias = componentProbeAlias(id);
+    if (aliases.has(alias)) throw new Error('Colliding warmup component aliases');
+    aliases.add(alias);
+  }
   function operation(value: unknown): void {
     const selected = record(value);
     keys(selected, ['call', 'resultSchema']);
@@ -48,16 +54,20 @@ export function snapshotWarmupRequest(value: unknown): WarmupRequest {
   if (indexing.mode === 'disabled') keys(indexing, ['mode']);
   else {
     keys(indexing, ['mode', 'provider', 'required', 'probe', 'indexOrReuse', 'query']);
-    if (
-      indexing.mode !== 'selected' ||
-      (indexing.provider !== 'cgc' && indexing.provider !== 'gitnexus') ||
-      typeof indexing.required !== 'boolean'
-    )
+    if (indexing.mode !== 'selected' || typeof indexing.required !== 'boolean')
       throw new Error('Invalid indexing selection');
+    name(indexing.provider);
     for (const key of ['probe', 'indexOrReuse', 'query']) operation(indexing[key]);
   }
   // The closed input checks establish the plan; native conversation controls are also validated by its executor.
   return input as unknown as WarmupRequest;
+}
+
+function componentProbeAlias(id: string): string {
+  // Native tool names allow 64 characters, including the legacy probe_ prefix.
+  const suffix =
+    id.length <= 58 ? id.replaceAll(/[.-]/gu, '_') : createHash('sha256').update(id).digest('hex').slice(0, 58);
+  return `probe_${suffix}`;
 }
 
 interface PlannedOperation {
@@ -113,10 +123,9 @@ export function prepareWarmupTools(
     });
     return true;
   }
-  for (const id of WARMUP_COMPONENTS) {
+  for (const [id, component] of Object.entries(components)) {
     const operation = request.components[id];
-    if (operation != null && components[id].discovered)
-      add(`probe_${id.replaceAll('-', '_')}`, operation, components[id].probe);
+    if (operation != null && component.discovered) add(componentProbeAlias(id), operation, component.probe);
   }
   if (request.indexing.mode === 'selected') {
     const selected = request.indexing;

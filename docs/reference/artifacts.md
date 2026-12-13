@@ -141,6 +141,8 @@ Each file record has bounded per-attempt diagnostics:
 | `failure.httpStatus`                      | Optional provider-supplied numeric status                                                                                   |
 | `failure.rejection`, `failure.rejections` | Optional first safe rejection and up to eight safe issues                                                                   |
 | `failure.tool`                            | Optional safe tool alias/code without raw arguments or error bodies                                                         |
+| `modelRequests`, `maxOutputTokens`        | Optional admitted request count and per-response output-token cap                                                           |
+| `failure.budget`                          | Optional refusal-time resource, scope, unit, limit, accounted use, in-flight reservations and requested allowance           |
 
 Chat `length` identifies truncation. `model-timeout` identifies a request timeout;
 `model-output-schema` identifies malformed JSON or a schema failure.
@@ -186,6 +188,20 @@ usage. Unknown counters remain `null`; an unknown summand makes the aggregate
 unknown. `unknownModelCalls` counts attempts without known output-token usage.
 Cost remains `null`, without invented pricing. Reservations can exceed reported
 usage because only known unused output tokens are refunded.
+
+New runs also save numeric `usage.limits` and `usage.pendingOutputTokens`.
+`reservedOutputTokens` is accounted output, including settled usage, outstanding
+reservations and retained allowances for unreported usage. `pendingOutputTokens`
+is only the in-flight portion. A failure's `budget.used` and `budget.reserved`
+have those same meanings at the refusal, not at final report time. `scope`
+distinguishes a shared `run` limit from a single `response` overrun. Units are
+`tokens`, `calls`, `bytes` or `ms`, never money.
+
+These fields are optional for older version-4 aggregates and version-6 file
+records. Missing values cannot be reconstructed. Files with no admitted request
+are shown as not started only when the recorded request counts establish that;
+otherwise the start state is unknown. A response-token failure earlier in the
+attempt history remains visible even if the final retry fails for another reason.
 
 `reviews/provenance.json` lists sorted authoritative paths, byte counts and
 SHA-256 digests for `capture.json`, `reviews/review.json`, and regular files in

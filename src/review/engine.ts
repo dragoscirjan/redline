@@ -213,6 +213,7 @@ export class ReviewEngine {
       let usage: ReviewAttempt['usage'] = null;
       let observed = false;
       let modelResponded = false;
+      let modelRequests = 0;
       const execute = Effect.gen(function* () {
         yield* context.budget.check();
         const binding = context.binding;
@@ -320,6 +321,9 @@ export class ReviewEngine {
             ...(onCheckpoint === undefined
               ? {}
               : { onCheckpoint: (value: ConversationCheckpoint) => onCheckpoint({ ...value, indexQueryObserved }) }),
+            onModelRequest: () => {
+              modelRequests++;
+            },
             onModelObservation: (observation) => {
               nativeFinish = safeNativeFinish(observation.nativeFinish);
               if (
@@ -458,6 +462,8 @@ export class ReviewEngine {
         };
       });
       const metadata = () => ({
+        modelRequests,
+        maxOutputTokens: context.configuration.model.controls.maxOutputTokens,
         number: attempt,
         kind:
           checkpoint === undefined
@@ -761,7 +767,7 @@ export class ReviewEngine {
                 {
                   code: 'capture-context-omitted',
                   required: false,
-                  message: `${capture.coverage?.omittedContextSourceFiles} unrelated context source files were omitted by capture limits. Dependency coverage is not exhaustive.`,
+                  message: `${capture.coverage?.omittedContextSourceFiles} additional source file${capture.coverage?.omittedContextSourceFiles === 1 ? '' : 's'} exceeded the 128 KiB per-file capture limit. Related-code checks may miss dependencies.`,
                 },
               ]),
           ...(context.blockedReason === undefined

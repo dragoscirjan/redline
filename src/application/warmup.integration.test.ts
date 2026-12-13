@@ -65,6 +65,85 @@ it.each(['index', 'reuse'] as const)(
   },
 );
 
+it('observes and saves generic diagnostic components while preserving legacy report keys', async () => {
+  const fixture = await warmupFixture({
+    disabled: true,
+    componentNames: ['private.fastcode'],
+    calls: ['probe_private_fastcode'],
+  });
+  cleanup.push(fixture.close);
+  const report = await Effect.runPromise(fixture.run());
+  expect(report).toMatchObject({
+    gate: 'ready',
+    model: { status: 'valid', claims: { components: { 'private.fastcode': { available: true } } } },
+    components: {
+      'private.fastcode': { discovered: true, probe: { status: 'success', tool: 'probe' } },
+      cgc: { discovered: false, probe: { status: 'not-configured' } },
+      gitnexus: { discovered: false, probe: { status: 'not-configured' } },
+      'sequential-thinking': { discovered: false, probe: { status: 'not-configured' } },
+      'context-mode': { discovered: false, probe: { status: 'not-configured' } },
+    },
+  });
+  expect(parseWarmupReport(JSON.parse(await readFile(join(fixture.reviewDirectory, 'warmup.json'), 'utf8')))).toEqual(
+    report,
+  );
+});
+
+it.each([true, false])(
+  'retains all diagnostic statuses with bounded warnings when indexing disabled is %s',
+  async (disabled) => {
+    const labels = Array.from({ length: 29 }, (_, index) => `diagnostic-${index}-${'a'.repeat(110)}`);
+    const fixture = await warmupFixture({ disabled, componentNames: labels, componentsConfigured: false });
+    cleanup.push(fixture.close);
+    const report = await Effect.runPromise(fixture.run());
+    expect(report.gate).toBe('ready');
+    expect(report.model.status).toBe('valid');
+    expect(Object.keys(report.components)).toHaveLength(33);
+    for (const label of [...labels, 'cgc', 'gitnexus', 'sequential-thinking', 'context-mode'])
+      expect(report.components[label]).toMatchObject({ discovered: false, probe: { status: 'not-configured' } });
+    expect(report.warnings.length).toBeLessThanOrEqual(32);
+    expect(report.warnings.every((warning) => warning.length <= 512)).toBe(true);
+    expect(report.warnings).toContain('Component probes: 33 not-configured. See components for individual statuses.');
+    expect(report.warnings).toContain(
+      'MCP tools are not sandboxed by Redline and may access files, processes and networks. Approve their access before connecting.',
+    );
+    expect(report.warnings.includes('Selected indexing is not ready.')).toBe(!disabled);
+    expect(parseWarmupReport(JSON.parse(await readFile(join(fixture.reviewDirectory, 'warmup.json'), 'utf8')))).toEqual(
+      report,
+    );
+  },
+);
+
+it.each([
+  ['a'.repeat(58), `probe_${'a'.repeat(58)}`],
+  ['a'.repeat(59), 'probe_111bb261277afd65f0744b247cd3e47d386d71563d0ed995517807d5eb'],
+  ['a'.repeat(128), 'probe_6836cf13bac400e9105071cd6af47084dfacad4e5e302c94bfed24e013'],
+])('dispatches bounded native probe aliases for a component label of length %s', async (label, alias) => {
+  const fixture = await warmupFixture({ disabled: true, componentNames: [label], calls: [alias] });
+  cleanup.push(fixture.close);
+  expect(await Effect.runPromise(fixture.run())).toMatchObject({
+    gate: 'ready',
+    components: { [label]: { discovered: true, probe: { status: 'success', tool: 'probe' } } },
+  });
+});
+
+it('observes and saves readiness for a generic configured indexing provider', async () => {
+  const fixture = await warmupFixture({
+    provider: 'private.fastcode',
+    required: true,
+    calls: ['index_probe', 'index_prepare', 'index_query'],
+  });
+  cleanup.push(fixture.close);
+  const report = await Effect.runPromise(fixture.run());
+  expect(report).toMatchObject({
+    gate: 'ready',
+    indexing: { provider: 'private.fastcode', required: true, ready: true, action: 'index' },
+  });
+  expect(parseWarmupReport(JSON.parse(await readFile(join(fixture.reviewDirectory, 'warmup.json'), 'utf8')))).toEqual(
+    report,
+  );
+});
+
 it('persists only validated redacted diagnostics bound to the captured revision', async () => {
   const secret = 'synthetic-selected-warmup-secret';
   const fixture = await warmupFixture({
@@ -157,6 +236,7 @@ it('bounds discovery by the same absolute run deadline as model and tool work', 
 
 it('rejects query readiness when its supporting file is absent from captured source', async () => {
   const fixture = await warmupFixture({
+    provider: 'private.fastcode',
     required: true,
     calls: ['index_probe', 'index_prepare', 'index_query'],
     result: { matches: ['not-captured.ts'] },
@@ -165,6 +245,34 @@ it('rejects query readiness when its supporting file is absent from captured sou
   expect(await Effect.runPromise(fixture.run())).toMatchObject({
     gate: 'blocked',
     indexing: { ready: false, query: { status: 'invalid' } },
+  });
+});
+
+it.each([
+  { stage: 'index', field: 'repository', value: 'another-repository' },
+  { stage: 'index', field: 'head', value: 'a'.repeat(40) },
+  { stage: 'index', field: 'sourceDirectory', value: '/stale-capture' },
+  { stage: 'query', field: 'repository', value: 'another-repository' },
+  { stage: 'query', field: 'head', value: 'a'.repeat(40) },
+  { stage: 'query', field: 'sourceDirectory', value: '/stale-capture' },
+])('rejects generic-provider $stage evidence with mismatched $field', async ({ stage, field, value }) => {
+  const fixture = await warmupFixture({
+    provider: 'private.fastcode',
+    required: true,
+    calls: ['index_probe', 'index_prepare', 'index_query'],
+    results: { [stage]: { [field]: value } },
+  });
+  cleanup.push(fixture.close);
+  expect(await Effect.runPromise(fixture.run())).toMatchObject({
+    gate: 'blocked',
+    model: { status: 'valid' },
+    indexing: {
+      provider: 'private.fastcode',
+      ready: false,
+      ...(stage === 'index'
+        ? { action: null, indexOrReuse: { status: 'invalid' }, query: { status: 'not-called' } }
+        : { action: 'index', indexOrReuse: { status: 'success' }, query: { status: 'invalid' } }),
+    },
   });
 });
 
@@ -237,6 +345,7 @@ it('retains known preparation metadata when a valid query omits those fields', a
 
 it.each([false, true])('keeps dependent stages uncalled after a failed probe, required=%s', async (required) => {
   const fixture = await warmupFixture({
+    provider: 'private.fastcode',
     required,
     toolError: true,
     calls: ['index_probe', 'index_prepare', 'index_query'],
@@ -258,7 +367,7 @@ it('lets the model finish diagnostics after an invalid optional component observ
   const fixture = await warmupFixture({ disabled: true, calls: ['probe_context_mode'] });
   cleanup.push(fixture.close);
   const component = fixture.request.components['context-mode'];
-  if (component === undefined) throw new Error('Missing component fixture');
+  if (component == null) throw new Error('Missing component fixture');
   Object.assign(component.resultSchema, {
     properties: { available: { type: 'boolean' } },
     required: ['available'],
@@ -415,11 +524,11 @@ it('cancels owned warmup work and never persists a ready report after interrupti
 });
 
 it.each([false, true])('reports missing selected indexing without fallback, required=%s', async (required) => {
-  const fixture = await warmupFixture({ missingSession: true, required });
+  const fixture = await warmupFixture({ provider: 'private.fastcode', missingSession: true, required });
   cleanup.push(fixture.close);
   expect(await Effect.runPromise(fixture.run())).toMatchObject({
     gate: required ? 'blocked' : 'ready',
     model: { status: 'valid' },
-    indexing: { provider: 'gitnexus', ready: false },
+    indexing: { provider: 'private.fastcode', ready: false },
   });
 });

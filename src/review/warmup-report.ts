@@ -1,9 +1,10 @@
+import { name } from '../mcp/contracts.ts';
 import { compileSchema, jsonBytes } from '../mcp/schema.ts';
 import type { JsonObject } from '../model-runtime/types.ts';
 
 export const WARMUP_PROMPT_ID = 'redline-warmup/v1' as const;
 export const WARMUP_COMPONENTS = ['cgc', 'gitnexus', 'sequential-thinking', 'context-mode'] as const;
-export type WarmupComponent = (typeof WARMUP_COMPONENTS)[number];
+export type WarmupComponent = string;
 export interface WarmupClaims {
   readonly summary: string;
   readonly components: Readonly<Record<WarmupComponent, { readonly available: boolean; readonly detail: string }>>;
@@ -33,11 +34,12 @@ export interface WarmupReport {
     readonly failure: string | null;
   };
   readonly components: Readonly<
-    Record<WarmupComponent, { readonly discovered: boolean; readonly probe: OperationObservation }>
+    Record<WarmupComponent, { readonly discovered: boolean; readonly probe: OperationObservation }> &
+      Record<(typeof WARMUP_COMPONENTS)[number], { readonly discovered: boolean; readonly probe: OperationObservation }>
   >;
   readonly indexing: {
     readonly mode: 'disabled' | 'selected';
-    readonly provider: 'cgc' | 'gitnexus' | null;
+    readonly provider: string | null;
     readonly required: boolean;
     readonly ready: boolean;
     readonly action: 'index' | 'reuse' | null;
@@ -57,12 +59,24 @@ const object = (properties: Record<string, unknown>) => ({
   required: Object.keys(properties),
   additionalProperties: false,
 });
-export const warmupClaimsSchema: JsonObject = object({
-  summary: text,
-  components: object(
-    Object.fromEntries(WARMUP_COMPONENTS.map((id) => [id, object({ available: { type: 'boolean' }, detail: text })])),
-  ),
-}) as JsonObject;
+const componentClaim = object({ available: { type: 'boolean' }, detail: text });
+export function createWarmupClaimsSchema(componentNames: readonly string[]): JsonObject {
+  return object({
+    summary: text,
+    components: object(Object.fromEntries(componentNames.map((id) => [id, componentClaim]))),
+  }) as JsonObject;
+}
+export const warmupClaimsSchema = createWarmupClaimsSchema(WARMUP_COMPONENTS);
+const savedClaimsSchema = {
+  ...warmupClaimsSchema,
+  properties: {
+    summary: text,
+    components: {
+      ...object(Object.fromEntries(WARMUP_COMPONENTS.map((id) => [id, componentClaim]))),
+      additionalProperties: componentClaim,
+    },
+  },
+};
 const observation = object({
   status: { type: 'string', enum: ['not-configured', 'not-called', 'success', 'tool-error', 'invalid', 'failed'] },
   durationMs: { type: 'number', minimum: 0 },
@@ -79,17 +93,20 @@ export const warmupReportSchema = object({
   requiredCapabilityFailure: { type: 'boolean' },
   model: object({
     status: { enum: ['valid', 'invalid', 'failed'] },
-    claims: { ...warmupClaimsSchema, type: ['object', 'null'] },
+    claims: { ...savedClaimsSchema, type: ['object', 'null'] },
     failure: { type: ['string', 'null'], maxLength: 128 },
   }),
-  components: object(
-    Object.fromEntries(
-      WARMUP_COMPONENTS.map((id) => [id, object({ discovered: { type: 'boolean' }, probe: observation })]),
+  components: {
+    ...object(
+      Object.fromEntries(
+        WARMUP_COMPONENTS.map((id) => [id, object({ discovered: { type: 'boolean' }, probe: observation })]),
+      ),
     ),
-  ),
+    additionalProperties: object({ discovered: { type: 'boolean' }, probe: observation }),
+  },
   indexing: object({
     mode: { enum: ['disabled', 'selected'] },
-    provider: { enum: ['cgc', 'gitnexus', null] },
+    provider: { type: ['string', 'null'], minLength: 1, maxLength: 128 },
     required: { type: 'boolean' },
     ready: { type: 'boolean' },
     action: { enum: ['index', 'reuse', null] },
@@ -102,13 +119,15 @@ export const warmupReportSchema = object({
   elapsedMs: { type: 'number', minimum: 0 },
   warnings: { type: 'array', items: text, maxItems: 32 },
 });
-const validateClaims = compileSchema(warmupClaimsSchema, 16384);
+const validateClaims = compileSchema(savedClaimsSchema, 16384);
 const validateReport = compileSchema(warmupReportSchema, 32768);
 export function parseWarmupClaims(value: unknown): WarmupClaims {
   jsonBytes(value, 32768);
   if (!validateClaims(value)) throw new Error('Invalid warmup claims');
   // The closed runtime schema above establishes the serialized public type.
-  return value as WarmupClaims;
+  const claims = value as WarmupClaims;
+  for (const id of Object.keys(claims.components)) name(id);
+  return claims;
 }
 export function warmupGate(
   report: Pick<WarmupReport, 'model' | 'indexing' | 'requiredCapabilityFailure'>,
@@ -124,7 +143,10 @@ export function parseWarmupReport(value: unknown): WarmupReport {
   if (!validateReport(value)) throw new Error('Invalid warmup report');
   // Shape validation precedes the semantic checks below.
   const report = value as WarmupReport;
+  for (const id of Object.keys(report.components)) name(id);
+  if (report.model.claims !== null) parseWarmupClaims(report.model.claims);
   const index = report.indexing;
+  if (index.provider !== null) name(index.provider);
   const ready =
     index.mode === 'selected' &&
     [index.probe, index.indexOrReuse, index.query].every((item) => item.status === 'success');

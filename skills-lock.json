@@ -239,6 +239,13 @@
       "skillPath": "pstack/skills/unslop/SKILL.md",
       "computedHash": "eca0ad9fa3a3867c83f3aaf3a058e247a569c8976a68ca423a569b93eb86de5d"
     },
+    "vcs-workflow": {
+      "source": "dragoscirjan/ai",
+      "ref": "main",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/coding/vcs-workflow/SKILL.md",
+      "computedHash": "b9cbb2f8f73c7f97e6cc37cfa247050551b3dce8a4c1a59722594bfcff7a54da"
+    },
     "wait-what": {
       "source": "dragoscirjan/ai",
       "ref": "main",

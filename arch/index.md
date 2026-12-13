@@ -62,23 +62,23 @@ Each LLD links its owning HLD and the next boundary. Shared references own defin
 
 ## Diagram maintenance
 
-The editable Archify specifications are [trust and evidence](https://github.com/dragoscirjan/redline/blob/main/architecture/diagrams/trust-evidence.json), [local review](https://github.com/dragoscirjan/redline/blob/main/architecture/diagrams/local-review.json), [warmup](https://github.com/dragoscirjan/redline/blob/main/architecture/diagrams/warmup.json) and [file recovery](https://github.com/dragoscirjan/redline/blob/main/architecture/diagrams/file-review.json). Their source pins verify runtime bytes, not this site's uncommitted content. Keep SVG software notices intact.
+The editable Archify specifications are [trust and evidence](https://github.com/dragoscirjan/redline/blob/main/arch/diagrams/trust-evidence.json), [local review](https://github.com/dragoscirjan/redline/blob/main/arch/diagrams/local-review.json), [warmup](https://github.com/dragoscirjan/redline/blob/main/arch/diagrams/warmup.json) and [file recovery](https://github.com/dragoscirjan/redline/blob/main/arch/diagrams/file-review.json). Their source pins verify runtime bytes, not this site's uncommitted content. Keep SVG software notices intact.
 
 From the repository root, with the installed Archify skill and browser available, regenerate the overview:
 
 ```sh
-node .agents/skills/archify/bin/archify.mjs finalize architecture architecture/diagrams/local-review.json .archify/architecture-engineering-20261210-022405/local-review.html --repo-root "$PWD" --quality showcase --json
-node .agents/skills/archify/bin/export-svg.mjs .archify/architecture-engineering-20261210-022405/local-review.html architecture/public/diagrams/local-review.svg light
-node scripts/docs/normalize-diagram-svg.mjs architecture/public/diagrams/local-review.svg
+node .agents/skills/archify/bin/archify.mjs finalize architecture arch/diagrams/local-review.json .archify/architecture-engineering-20261210-022405/local-review.html --repo-root "$PWD" --quality showcase --json
+node .agents/skills/archify/bin/export-svg.mjs .archify/architecture-engineering-20261210-022405/local-review.html arch/public/diagrams/local-review.svg light
+node scripts/docs/normalize-diagram-svg.mjs arch/public/diagrams/local-review.svg
 ```
 
 Use `architecture` with `trust-evidence`, `sequence` with `warmup`, and `lifecycle` with `file-review` for the other specifications; each specification records its output path. Follow the skill's repair/evidence rules when changing a candidate. If tooling is missing, stop rather than install it implicitly. Interactive HTML and receipts stay ignored under `.archify/`; the site ships script-free SVGs. Recheck source relationships and read the export at document width before delivery.
 
 ## Site maintenance
 
-From the repository root, use `mise run architecture:serve`, `mise run architecture` and `mise run architecture:preview`. Development uses port 5174. User documentation remains in `docs/`. Both sites use the existing lockfile; neither is another npm project.
+From the repository root, use `mise run arch:serve`, `mise run architecture` and `mise run arch:preview`. Development uses port 5174. User documentation remains in `docs/`. Both sites use the existing lockfile; neither is another npm project.
 
-`ENGINEERING_BASE` sets this site's URL base, default `/`. Output and cache stay in `architecture/.vitepress/dist/` and `architecture/.vitepress/cache/`. `mise run docs` builds both sites. Hosting and deployment are not selected.
+`ENGINEERING_BASE` sets this site's URL base, default `/`. Output and cache stay in `arch/.vitepress/dist/` and `arch/.vitepress/cache/`. `mise run docs` builds both sites. Hosting and deployment are not selected.
 
 Incoming contributor URLs remain compatibility pages. [Historical diagrams](https://github.com/dragoscirjan/redline/blob/main/docs/contributing/architecture.md), [accepted local-review amendments](https://github.com/dragoscirjan/redline/blob/main/docs/contributing/design/local-review-contract.md) and [unimplemented designs](https://github.com/dragoscirjan/redline/blob/main/docs/contributing/design/replay-publication-contract.md) remain separate evidence, not current call graphs.
 

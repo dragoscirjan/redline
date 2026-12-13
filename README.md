@@ -44,11 +44,11 @@ Development setup and packaging are separate from user installation. Follow
 [CONTRIBUTING.md](CONTRIBUTING.md) and the
 [contributor guide](docs/contributing/index.md).
 
-Use the [engineering overview](architecture/overview.md),
-[local-review walkthrough](architecture/walkthroughs/committed.md), or
-[engineering catalog](architecture/index.md) for implementation details.
+Use the [engineering overview](arch/overview.md),
+[local-review walkthrough](arch/walkthroughs/committed.md), or
+[engineering catalog](arch/index.md) for implementation details.
 The engineering site is separate from the user website. From an approved
-contributor checkout, `mise run architecture:serve` serves it locally;
+contributor checkout, `mise run arch:serve` serves it locally;
 `mise run docs` builds both sites. Hosting is not selected.
 
 To validate a contributor change, run `mise run validate` after the approved

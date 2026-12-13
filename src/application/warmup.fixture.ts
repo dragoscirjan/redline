@@ -142,7 +142,7 @@ export async function warmupFixture(options: WarmupFixtureOptions = {}) {
         options.secret === undefined ? { kind: 'none' as const } : { kind: 'api-key' as const, value: options.secret },
     },
     controls: {
-      maxOutputTokens: 50_000,
+      maxOutputTokens: 500,
       limits: {
         timeoutMs: 200_000,
         maxRequestBytes: 2_000_000,

@@ -20,14 +20,14 @@
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/utility/background-agents/SKILL.md",
-      "computedHash": "fa28d97dcac1f65608d16ebdca9c6c9c4f58d522a3a189fc8fb04ac832e6826e"
+      "computedHash": "dfe33167c5f16f99222e440f5357c67115e030b83cfbf5e8735bc27f03159a77"
     },
     "caveman": {
       "source": "dragoscirjan/ai",
-      "ref": "0b60693f94690ff54260a2e0d9071ebf4985a61c",
+      "ref": "main",
       "sourceType": "github",
-      "skillPath": ".agents/skills/caveman/SKILL.md",
-      "computedHash": "474dbba1cdcb84b0427557ac03cc6bc42d89f09f8f773e50a5df5fee6bae50fb"
+      "skillPath": ".agents/skills/documentation/caveman/SKILL.md",
+      "computedHash": "7a43f582da47442292c760af9a1253d94f8805e89c0c40fdf468caaaaff9d2f3"
     },
     "cleanup-workspaces": {
       "source": "dragoscirjan/ai",
@@ -111,7 +111,7 @@
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/documentation/document-project/SKILL.md",
-      "computedHash": "51a7f870c2ecb2a350cef0ba6607419066061899b90d69f3dcc6c13d9479a06e"
+      "computedHash": "bdaba0878056e7ed5bb6dc1632519dd15eda8c9680db2647fc576cc2a6432543"
     },
     "excalidraw": {
       "source": "dragoscirjan/ai",
@@ -160,7 +160,7 @@
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/productivity/plan-tasks/SKILL.md",
-      "computedHash": "4a17dfecc71a09bcc1cb314325b40c7694f9d88e1a061c53579a2a86ed47afd7"
+      "computedHash": "64993028b074347d348c4718edf7480357f5885b901573e462c9423dba848d0e"
     },
     "research": {
       "source": "dragoscirjan/ai",
@@ -210,6 +210,13 @@
       "sourceType": "github",
       "skillPath": ".agents/skills/agentic-work/sync-my-agents/SKILL.md",
       "computedHash": "ff523de656489fb8fa531e1a99b314b20d9e53c06ac511f1c03de54c6fdb9cf5"
+    },
+    "sync-my-agents-md": {
+      "source": "dragoscirjan/ai",
+      "ref": "main",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/agentic-work/sync-my-agents-md/SKILL.md",
+      "computedHash": "1ef723eeb39d8454b278f89b315682a573365e615390f22bef9e2158fe42c735"
     },
     "sync-my-skills": {
       "source": "dragoscirjan/ai",

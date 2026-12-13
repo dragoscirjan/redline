@@ -10,6 +10,18 @@ export function fileStat(size: number, mtimeMs = 0) {
 export function directoryEntry(name: string, kind: 'file' | 'directory' | 'link' = 'file') {
   return { name, isFile: () => kind === 'file', isDirectory: () => kind === 'directory' };
 }
+export function memoryDirectory(entries: AsyncGenerator<ReturnType<typeof directoryEntry>, void>) {
+  return {
+    async read() {
+      const entry = await entries.next();
+      return entry.done ? null : entry.value;
+    },
+    async close() {
+      await entries.return();
+    },
+  };
+}
+
 export class MemoryHandle {
   private offset = 0;
   readonly stat;
@@ -41,7 +53,7 @@ export const memoryFs = {
       ) => Promise<{ isDirectory(): boolean; isSymbolicLink(): boolean; isFile(): boolean; dev: number; ino: number }>
     >(),
   open: vi.fn<(path: string, flags: number) => Promise<MemoryHandle>>(),
-  opendir: vi.fn<(path: string) => Promise<AsyncIterable<ReturnType<typeof directoryEntry>>>>(),
+  opendir: vi.fn<(path: string) => Promise<ReturnType<typeof memoryDirectory>>>(),
   put(path: string, value: string | Buffer): void {
     this.files.set(path, typeof value === 'string' ? Buffer.from(value) : value);
     for (let parent = dirname(path); !this.directories.has(parent); parent = dirname(parent)) {
@@ -81,9 +93,11 @@ export const memoryFs = {
         if (dirname(file) === path) entries.set(file, directoryEntry(file.slice(path.length + 1)));
       for (const link of this.links)
         if (dirname(link) === path) entries.set(link, directoryEntry(link.slice(path.length + 1), 'link'));
-      return (async function* () {
-        yield* entries.values();
-      })();
+      return memoryDirectory(
+        (async function* () {
+          yield* entries.values();
+        })(),
+      );
     });
     this.put(join(unitSource, 'example.ts'), 'first\r\nsecond needle\nthird needle');
     this.put(join(unitSource, 'nested', 'other.ts'), 'other needle\n');

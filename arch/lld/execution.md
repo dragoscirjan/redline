@@ -1,6 +1,7 @@
 ---
 docId: L10
 verified: "95b4c2d30a4f1211aff79074358dda4201be4960"
+updatedFor: "issue-330 based on ddc8772"
 status: implemented
 ---
 
@@ -37,7 +38,7 @@ Composition reserves up to one second, or one tenth of the configured timeout wh
 
 The outer timeout also covers capture and artifact writing. If it interrupts finalization, the result can be `deadline-exhausted` without a projection. Saved files are not proof that finalization completed.
 
-SIGINT/SIGTERM abort the CLI controller. Effect interruption reaches SDK requests and owned MCP work, marks the budget cancelled and releases scoped scratch metadata/sessions. Owned stdio cleanup terminates its process group, escalating when necessary.
+The CLI races review execution against SIGINT and SIGTERM. A signal interrupts the review fiber. The CLI waits for cleanup, finishes progress and returns exit code 130. When the review finishes first, the signal listeners are removed. Interruption reaches Git processes, SDK requests and owned MCP work, marks the budget cancelled and releases scoped scratch metadata and sessions. Owned stdio cleanup terminates its process group, escalating when necessary.
 
 See [failure traces](../walkthroughs/failures.md) and [errors/statuses](../reference/errors.md).
 

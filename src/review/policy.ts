@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { Effect } from 'effect';
 import type { ModelMessage } from '../model-runtime/types.ts';
-import { readCapturedText } from '../revision-source/files.ts';
+import { readCapturedTextEffect } from '../revision-source/files.ts';
 import { parseChangedLines } from './changed-lines.ts';
 import { REVIEW_CORRECTION_SCHEMA } from './generation-schema.ts';
 import type { AuthoritativeReviewContext, FileReviewInput } from './types.ts';
@@ -28,15 +29,16 @@ export interface ReviewPrompt {
   readonly digest: string;
   readonly messages: readonly ModelMessage[];
 }
-export async function loadReviewPolicy(signal: AbortSignal): Promise<ReviewPolicy> {
+export const loadReviewPolicy: Effect.Effect<ReviewPolicy, Error> = Effect.gen(function* () {
   const root = fileURLToPath(new URL('../../prompts/v14/', import.meta.url));
-  const parts: string[] = [];
-  for (const name of ['core-policy.md', 'review-phases.md', 'native-impact.md', 'file-reporting.md'])
-    parts.push(await readCapturedText(root, name, 65536, signal));
+  const parts = yield* Effect.forEach(
+    ['core-policy.md', 'review-phases.md', 'native-impact.md', 'file-reporting.md'],
+    (name) => readCapturedTextEffect(root, name, 65536),
+  );
   const text = parts.join('\n\n');
-  if (Buffer.byteLength(text) > 262144) throw new Error('Review policy byte limit');
+  if (Buffer.byteLength(text) > 262144) return yield* Effect.fail(new Error('Review policy byte limit'));
   return { text, digest: createHash('sha256').update(text).digest('hex') };
-}
+});
 export function buildReviewPrompt(input: FileReviewInput, focus: TrustedReviewFocus): ReviewPrompt {
   const { context, policy } = focus;
   if (input.fileId !== context.file.id) throw new Error('Prompt file identity mismatch');

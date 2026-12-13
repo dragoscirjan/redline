@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { opendir, realpath } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
+import { Effect } from 'effect';
 import type { ReviewEligibilityPolicyMetadata } from '../review-eligibility.ts';
-import { safeCapturedPath } from '../revision-source/files.ts';
-import { readCapturedText } from '../revision-source/files.ts';
+import { forEachDirectoryEntry, readCapturedTextEffect, safeCapturedPathEffect } from '../revision-source/files.ts';
 import type { CapturedRevision } from '../revision-source/types.ts';
 import type {
   AuthoritativeReviewContext,
@@ -262,13 +262,24 @@ function parseRevisions(value: string): { base: string; head: string } {
   return { base, head };
 }
 
-export async function loadReviewBundle(capture: CapturedRevision, signal: AbortSignal): Promise<ReviewBundle> {
-  const root = capture.reviewDirectory,
-    sourceRoot = capture.sourceDirectory;
-  const manifestText = await readCapturedText(root, 'manifest.json', MAX_MANIFEST_BYTES, signal);
-  const manifest = parseReviewManifest(JSON.parse(manifestText));
-  const revisions = parseRevisions(await readCapturedText(root, 'revisions.txt', MAX_REVISIONS_BYTES, signal));
-  const snapshot = capture.contextSnapshot;
+function hash(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+function byteBudget(label: string) {
+  let total = 0;
+  return (bytes: number) => {
+    total += bytes;
+    if (total > 256 * 1024 * 1024) throw new Error(`Captured ${label} byte limit`);
+  };
+}
+
+export const loadReviewBundle = Effect.fnUntraced(function* (capture: CapturedRevision) {
+  const { reviewDirectory: root, sourceDirectory: sourceRoot, contextSnapshot: snapshot } = capture;
+  const manifestText = yield* readCapturedTextEffect(root, 'manifest.json', MAX_MANIFEST_BYTES);
+  const manifest = yield* Effect.try(() => parseReviewManifest(JSON.parse(manifestText)));
+  const revisionText = yield* readCapturedTextEffect(root, 'revisions.txt', MAX_REVISIONS_BYTES);
+  const revisions = yield* Effect.try(() => parseRevisions(revisionText));
   if (
     snapshot === undefined ||
     manifest.base !== revisions.base ||
@@ -276,65 +287,57 @@ export async function loadReviewBundle(capture: CapturedRevision, signal: AbortS
     manifest.base !== snapshot.base ||
     manifest.head !== snapshot.head
   )
-    throw new Error('Capture identity mismatch');
+    return yield* Effect.fail(new Error('Capture identity mismatch'));
   const sourceHashes = new Map<string, string>();
-  sourceHashes.set(JSON.stringify(['manifest']), createHash('sha256').update(manifestText).digest('hex'));
+  sourceHashes.set(JSON.stringify(['manifest']), hash(manifestText));
   let bytes = 0;
   for (const file of manifest.files) {
-    const diff = await readCapturedText(root, file.diffFile, MAX_REVIEW_DIFF_BYTES, signal);
-    sourceHashes.set(JSON.stringify(['diff', file.id]), createHash('sha256').update(diff).digest('hex'));
+    const diff = yield* readCapturedTextEffect(root, file.diffFile, MAX_REVIEW_DIFF_BYTES);
+    sourceHashes.set(JSON.stringify(['diff', file.id]), hash(diff));
     bytes += Buffer.byteLength(diff);
-    if (bytes > MAX_TOTAL_REVIEW_DIFF_BYTES) throw new Error('Review diff byte limit');
+    if (bytes > MAX_TOTAL_REVIEW_DIFF_BYTES) return yield* Effect.fail(new Error('Review diff byte limit'));
   }
-  let sourceBytes = 0,
-    entries = 0;
+  const chargeSource = byteBudget('source');
+  let entries = 0;
   const inventory: string[] = [];
-  if ((await realpath(sourceRoot)) !== sourceRoot) throw new Error('Unsafe captured source root');
-  const hash = (text: string) => createHash('sha256').update(text).digest('hex');
-  const visit = async (prefix: string, depth: number): Promise<void> => {
-    if (depth > 32) throw new Error('Captured source depth limit');
-    const directory = await opendir(prefix === '' ? sourceRoot : await safeCapturedPath(sourceRoot, prefix));
-    for await (const entry of directory) {
-      signal.throwIfAborted();
-      if (++entries > 40000) throw new Error('Captured source entry limit');
-      const path = prefix === '' ? entry.name : prefix + '/' + entry.name;
-      if (entry.isDirectory()) await visit(path, depth + 1);
-      else if (entry.isFile()) {
-        inventory.push(path);
-        try {
-          const text = await readCapturedText(sourceRoot, path, 128 * 1024, signal, (bytes) => {
-            sourceBytes += bytes;
-            if (sourceBytes > 256 * 1024 * 1024) throw new Error('Captured source byte limit');
-          });
-          sourceHashes.set(JSON.stringify([manifest.head, path]), hash(text));
-        } catch (error) {
-          signal.throwIfAborted();
-          if (!(error instanceof Error && 'code' in error && error.code === 'binary-source')) throw error;
-        }
-      } else throw new Error('Captured source contains a link or unsupported entry');
-    }
-  };
-  await visit('', 0);
+  if ((yield* Effect.tryPromise(() => realpath(sourceRoot))) !== sourceRoot)
+    return yield* Effect.fail(new Error('Unsafe captured source root'));
+  const visit = (prefix: string, depth: number): Effect.Effect<void, Error> =>
+    Effect.gen(function* () {
+      if (depth > 32) return yield* Effect.fail(new Error('Captured source depth limit'));
+      const full = prefix === '' ? sourceRoot : yield* safeCapturedPathEffect(sourceRoot, prefix);
+      yield* forEachDirectoryEntry(
+        full,
+        Effect.fnUntraced(function* (entry) {
+          if (++entries > 40000) return yield* Effect.fail(new Error('Captured source entry limit'));
+          const path = prefix === '' ? entry.name : prefix + '/' + entry.name;
+          if (entry.isDirectory()) yield* visit(path, depth + 1);
+          else if (entry.isFile()) {
+            inventory.push(path);
+            const text = yield* readCapturedTextEffect(sourceRoot, path, 128 * 1024, undefined, chargeSource).pipe(
+              Effect.catchIf(
+                (error) => 'code' in error && error.code === 'binary-source',
+                () => Effect.void,
+              ),
+            );
+            if (text !== undefined) sourceHashes.set(JSON.stringify([manifest.head, path]), hash(text));
+          } else return yield* Effect.fail(new Error('Captured source contains a link or unsupported entry'));
+        }),
+      );
+    });
+  yield* visit('', 0);
   sourceHashes.set(JSON.stringify(['inventory', manifest.head]), hash(JSON.stringify(inventory.sort())));
-  let baseBytes = 0;
-  for (const file of manifest.files)
-    if (file.baseFile !== null) {
-      try {
-        const text = await readCapturedText(root, file.baseFile, 2 * 1024 * 1024, signal, (bytes) => {
-          baseBytes += bytes;
-          if (baseBytes > 256 * 1024 * 1024) throw new Error('Captured base byte limit');
-        });
-        sourceHashes.set(JSON.stringify([manifest.base, file.oldPath ?? file.newPath]), hash(text));
-      } catch (error) {
-        signal.throwIfAborted();
-        if (!(
-          error instanceof Error &&
-          'code' in error &&
-          ['ENOENT', 'source-byte-limit', 'binary-source'].includes(String(error.code))
-        ))
-          throw error;
-      }
-    }
+  const chargeBase = byteBudget('base');
+  for (const file of manifest.files) {
+    if (file.baseFile === null) continue;
+    const text = yield* readCapturedTextEffect(root, file.baseFile, 2 * 1024 * 1024, undefined, chargeBase).pipe(
+      Effect.catchIf(
+        (error) => 'code' in error && ['ENOENT', 'source-byte-limit', 'binary-source'].includes(String(error.code)),
+        () => Effect.void,
+      ),
+    );
+    if (text !== undefined) sourceHashes.set(JSON.stringify([manifest.base, file.oldPath ?? file.newPath]), hash(text));
+  }
   return {
     root,
     sourceRoot,
@@ -347,7 +350,8 @@ export async function loadReviewBundle(capture: CapturedRevision, signal: AbortS
     commitsPath: undefined,
     manifest,
   };
-}
+});
+
 export function authorityDigest(context: AuthoritativeReviewContext): string {
   const sources = context.sources.filter(
     (source) => source.path === context.file.oldPath || source.path === context.file.newPath,
@@ -356,22 +360,21 @@ export function authorityDigest(context: AuthoritativeReviewContext): string {
     .update(JSON.stringify({ diff: context.diff, sources }))
     .digest('hex');
 }
-export async function loadAuthoritativeContext(
+export const loadAuthoritativeContext = Effect.fnUntraced(function* (
   bundle: ReviewBundle,
   fileId: string,
   findingScope: FindingScope,
   findings: readonly ReviewFinding[],
-  signal: AbortSignal,
   additionalEvidence: readonly SourceEvidence[] = [],
-): Promise<AuthoritativeReviewContext> {
+) {
   const file = bundle.manifest.files.find((file) => file.id === fileId);
-  if (file === undefined) throw new Error('Unknown captured file');
-  const diff = await readCapturedText(bundle.root, file.diffFile, MAX_REVIEW_DIFF_BYTES, signal);
-  if (createHash('sha256').update(diff).digest('hex') !== bundle.sourceHashes.get(JSON.stringify(['diff', fileId])))
-    throw new Error('Captured diff changed');
+  if (file === undefined) return yield* Effect.fail(new Error('Unknown captured file'));
+  const diff = yield* readCapturedTextEffect(bundle.root, file.diffFile, MAX_REVIEW_DIFF_BYTES);
+  if (hash(diff) !== bundle.sourceHashes.get(JSON.stringify(['diff', fileId])))
+    return yield* Effect.fail(new Error('Captured diff changed'));
   const sources: CapturedSource[] = [];
   let relatedBytes = 0;
-  const add = async (revision: string, path: string, related: boolean): Promise<void> => {
+  const add = Effect.fnUntraced(function* (revision: string, path: string, related: boolean) {
     if (sources.some((source) => source.path === path && source.revision === revision)) return;
     if (revision !== bundle.manifest.base && revision !== bundle.manifest.head) return;
     const owner = bundle.manifest.files.find((candidate) => (candidate.oldPath ?? candidate.newPath) === path);
@@ -381,27 +384,23 @@ export async function loadAuthoritativeContext(
     if (revision === bundle.manifest.base && expected === undefined) return;
     const text =
       revision === bundle.manifest.head
-        ? await readCapturedText(bundle.sourceRoot, path, 128 * 1024, signal)
-        : await readCapturedText(bundle.root, owner?.baseFile ?? '', 2 * 1024 * 1024, signal);
-    if (expected === undefined || createHash('sha256').update(text).digest('hex') !== expected)
-      throw new Error('Captured source changed');
+        ? yield* readCapturedTextEffect(bundle.sourceRoot, path, 128 * 1024)
+        : yield* readCapturedTextEffect(bundle.root, owner?.baseFile ?? '', 2 * 1024 * 1024);
+    if (expected === undefined || hash(text) !== expected)
+      return yield* Effect.fail(new Error('Captured source changed'));
     if (related) {
       const bytes = Buffer.byteLength(text);
       if (relatedBytes + bytes > 2 * 1024 * 1024) return;
       relatedBytes += bytes;
     }
     sources.push({ revision, path, text });
-  };
-  if (file.newPath !== null) await add(bundle.manifest.head, file.newPath, false);
+  });
+  if (file.newPath !== null) yield* add(bundle.manifest.head, file.newPath, false);
   const basePath = file.oldPath ?? file.newPath;
-  if (basePath !== null && file.baseFile !== null) await add(bundle.manifest.base, basePath, false);
+  if (basePath !== null && file.baseFile !== null) yield* add(bundle.manifest.base, basePath, false);
   for (const evidence of [...findings.flatMap((finding) => finding.supportingEvidence), ...additionalEvidence]) {
-    signal.throwIfAborted();
-    try {
-      await add(evidence.revision, evidence.path, true);
-    } catch {
-      signal.throwIfAborted();
-    }
+    // Related evidence is optional. Never swallow fiber interruption.
+    yield* Effect.ignore(add(evidence.revision, evidence.path, true));
   }
   return { file, diff, findingScope, base: bundle.manifest.base, head: bundle.manifest.head, sources };
-}
+});

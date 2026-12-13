@@ -16,10 +16,21 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { Effect } from 'effect';
 import { execaSync } from 'execa';
 import { afterEach, describe, expect, it } from 'vitest';
 import { GitRevisionSource } from './git.ts';
-import { executable } from './process.ts';
+import { executable, repositoryRootEffect } from './process.ts';
+
+it('resolves a nested worktree path afresh at execution time', async () => {
+  const { directory, environment } = await repository();
+  const nested = join(directory, 'nested');
+  const resolveRoot = repositoryRootEffect(nested, environment);
+  await mkdir(nested);
+  expect(await Effect.runPromise(resolveRoot)).toBe(await realpath(directory));
+  await rm(nested, { recursive: true });
+  await expect(Effect.runPromise(resolveRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+});
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -108,7 +119,7 @@ describe('Git revision capture', () => {
     const index = await readFile(indexPath);
     const tools = join(fixture.root, 'tools');
     await mkdir(tools);
-    const hostGit = await executable('git', fixture.environment.PATH ?? '', fixture.directory);
+    const hostGit = await Effect.runPromise(executable('git', fixture.environment.PATH ?? '', fixture.directory));
     const marker = join(tools, 'scratch.json');
     const outputDirectory = join(fixture.root, 'capture');
     // The trusted wrapper injects one fault at a known Git boundary, without sleeps or repository hooks.
@@ -626,6 +637,28 @@ process.exit(result.status ?? 1);
       expect(await readFile(outside, 'utf8')).toBe('must not be copied through a link\n');
     } finally {
       await captured.dispose();
+    }
+  });
+
+  it('defers Git capture until execution and does not claim output when interrupted before startup', async () => {
+    const fixture = await repository();
+    const outputDirectory = join(fixture.root, 'capture');
+    const capture = new GitRevisionSource(
+      {
+        repository: fixture.directory,
+        base: fixture.base,
+        target: { kind: 'revision', head: fixture.head, comparison: 'direct' },
+        outputDirectory,
+      },
+      fixture.environment,
+    ).captureEffect();
+    await expect(Effect.runPromise(capture, { signal: AbortSignal.abort() })).rejects.toThrow();
+    await expect(lstat(outputDirectory)).rejects.toMatchObject({ code: 'ENOENT' });
+    const completed = await Effect.runPromise(capture);
+    try {
+      expect(completed.contextSnapshot?.head).toBe(fixture.head);
+    } finally {
+      await completed.dispose();
     }
   });
 

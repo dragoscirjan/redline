@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { PROVIDER_CATALOG } from './provider-catalog.generated.ts';
 
 interface CatalogConnection {
@@ -35,10 +36,11 @@ export interface BundledModel {
 }
 
 /** Model names are loaded only for interactive selection, never from an account or endpoint. */
-export async function bundledModels(provider: string): Promise<readonly BundledModel[]> {
-  if (provider === 'local') return [];
-  const { PROVIDER_MODELS } = await import('./provider-models.generated.ts');
-  return PROVIDER_MODELS.find((entry) => entry.provider === provider)?.models ?? [];
+export function bundledModels(provider: string): Effect.Effect<readonly BundledModel[], Error> {
+  if (provider === 'local') return Effect.succeed([]);
+  return Effect.tryPromise(() => import('./provider-models.generated.ts')).pipe(
+    Effect.map(({ PROVIDER_MODELS }) => PROVIDER_MODELS.find((entry) => entry.provider === provider)?.models ?? []),
+  );
 }
 
 /** Translate metadata into the two already implemented configuration protocols. */

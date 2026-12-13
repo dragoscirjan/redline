@@ -249,34 +249,40 @@ export class McpClient {
     });
   }
   callCapturedTool(capture: CapturedRevision, call: CapturedToolCall): Effect.Effect<McpToolResult, Error> {
-    return Effect.tryPromise({
-      try: async (signal) => {
-        const release = this.allowance.begin();
-        let cancelDeadline: (() => void) | undefined;
-        try {
-          const deadline = new AbortController();
-          cancelDeadline = scheduleDeadline(this.remaining(this.allowance.limits.callMs), () => deadline.abort());
-          const combined = AbortSignal.any([signal, this.lifetime.signal, deadline.signal]);
-          combined.throwIfAborted();
-          const raw = await callCapturedTool(capture, call, this.allowance, combined);
-          combined.throwIfAborted();
-          const content = this.allowance.redact(raw);
-          // Local capture scans/results do not consume the external MCP transport allowance.
-          jsonBytes(content, this.allowance.limits.messageBytes);
-          return { status: 'success', content, redacted: JSON.stringify(content) !== JSON.stringify(raw) };
-        } finally {
-          cancelDeadline?.();
-          release();
-        }
-      },
-      catch: (error) => {
-        if (error instanceof Error && 'code' in error) {
+    return Effect.scoped(
+      Effect.gen({ self: this }, function* () {
+        yield* Effect.acquireRelease(Effect.try({ try: () => this.allowance.begin(), catch: failure }), (release) =>
+          Effect.sync(release),
+        );
+        const deadline = new AbortController();
+        const timeout = yield* Effect.try({ try: () => this.remaining(this.allowance.limits.callMs), catch: failure });
+        yield* Effect.acquireRelease(
+          Effect.sync(() => scheduleDeadline(timeout, () => deadline.abort())),
+          (cancel) => Effect.sync(cancel),
+        );
+        const signal = AbortSignal.any([this.lifetime.signal, deadline.signal]);
+        yield* Effect.try(() => signal.throwIfAborted());
+        const raw = yield* callCapturedTool(capture, call, this.allowance, signal);
+        return yield* Effect.try({
+          try: () => {
+            signal.throwIfAborted();
+            const content = this.allowance.redact(raw);
+            // Local capture scans/results do not consume the external MCP transport allowance.
+            jsonBytes(content, this.allowance.limits.messageBytes);
+            return { status: 'success' as const, content, redacted: JSON.stringify(content) !== JSON.stringify(raw) };
+          },
+          catch: failure,
+        });
+      }),
+    ).pipe(
+      Effect.mapError((error) => {
+        if ('code' in error) {
           if (error.code === 'ENOENT') return new McpFailure('source-missing');
           if (error.code === 'EACCES' || error.code === 'EPERM') return new McpFailure('access-denied');
         }
         return failure(error);
-      },
-    });
+      }),
+    );
   }
   /** Trusted connection metadata, without exposing credentials or redacted routing identifiers. */
   isRequired(session: unknown): boolean {

@@ -533,7 +533,7 @@ describe('captured-source review tools', () => {
       environment,
     ).capture(new AbortController().signal);
     try {
-      const bundle = await loadReviewBundle(captured, AbortSignal.timeout(2000));
+      const bundle = await Effect.runPromise(loadReviewBundle(captured), { signal: AbortSignal.timeout(2000) });
       const bound = { ...captured, sourceHashes: bundle.sourceHashes };
       expect(
         await dispatch(bound, { kind: 'capture', name: 'list_files', arguments: { prefix: '', limit: 100 } }),

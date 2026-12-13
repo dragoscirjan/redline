@@ -24,85 +24,86 @@ export interface ArtifactReferences {
 }
 export type ArtifactTrust = unknown;
 
-async function atomic(directory: string, name: string, text: string, signal: AbortSignal): Promise<void> {
-  signal.throwIfAborted();
-  if (Buffer.byteLength(text) > 16 * 1024 * 1024) throw new Error('Artifact byte limit');
-  if ((await realpath(directory)) !== directory || !(await lstat(directory)).isDirectory())
-    throw new Error('Unsafe artifact directory');
+const atomic = Effect.fnUntraced(function* (directory: string, name: string, text: string) {
+  if (Buffer.byteLength(text) > 16 * 1024 * 1024) return yield* Effect.fail(new Error('Artifact byte limit'));
+  if (
+    (yield* Effect.tryPromise(() => realpath(directory))) !== directory ||
+    !(yield* Effect.tryPromise(() => lstat(directory))).isDirectory()
+  )
+    return yield* Effect.fail(new Error('Unsafe artifact directory'));
   const temporary = join(directory, '.review-' + randomUUID() + '.tmp');
-  const handle = await open(temporary, 'wx', 0o600);
-  try {
-    await handle.writeFile(text, { signal });
-    signal.throwIfAborted();
-    await link(temporary, join(directory, name));
-  } finally {
-    try {
-      await handle.close();
-    } finally {
-      await unlink(temporary);
-    }
-  }
-}
+  yield* Effect.acquireUseRelease(
+    Effect.tryPromise(() => open(temporary, 'wx', 0o600)),
+    (handle) =>
+      Effect.gen(function* () {
+        yield* Effect.tryPromise((signal) => handle.writeFile(text, { signal }));
+        yield* Effect.uninterruptible(Effect.tryPromise(() => link(temporary, join(directory, name))));
+      }),
+    (handle) =>
+      Effect.tryPromise(() => handle.close()).pipe(Effect.onExit(() => Effect.tryPromise(() => unlink(temporary)))),
+  );
+});
+
 export class ReviewWriter {
   write(
     value: ReviewDocument,
     destination: ArtifactDestination,
     redaction: RedactionContext,
   ): Effect.Effect<ArtifactReferences, Error> {
-    return Effect.tryPromise({
-      try: async (signal) => {
-        const { document, projection } = await validateReviewForPresentation(value, destination, redaction, signal);
-        const output = resolve(destination.outputDirectory);
-        const directory = join(output, 'reviews');
-        await mkdir(directory, { mode: 0o700 });
-        const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
-        for (const record of document.records) await atomic(directory, record.fileId + '.json', json(record), signal);
-        const summary = {
-          version: 4,
-          status: document.status,
-          identity: document.identity,
-          findings: document.findings.length,
-          coverage: document.coverage,
-          usage: document.usage,
-          policy: document.policy,
-          runtime: document.runtime,
-          files: document.records.map((record) => ({
-            fileId: record.fileId,
-            path: record.path,
-            outcome: record.outcome,
-            findingCount: record.findings.length,
-            impactAnalysis: record.impactAnalysis,
-          })),
-        };
-        await atomic(directory, 'summary.json', json(summary), signal);
-        await atomic(directory, 'review.json', json(document), signal);
-        if (document.warmup !== null) await atomic(output, 'warmup.json', json(document.warmup), signal);
-        // Presentation failures leave every completed authoritative JSON artifact intact.
-        for (const record of document.records)
-          await atomic(directory, record.fileId + '.md', formatFileRecord(projection, record.fileId), signal);
-        const markdown = formatFileReview(projection);
-        await atomic(directory, 'summary.md', markdown, signal);
-        await atomic(directory, 'review.md', markdown, signal);
-        const provenance = await createProvenance(output, signal);
-        const allowance = new ToolAllowance();
-        allowance.register(redaction.secrets);
-        if (
-          allowance.redact(provenance.text) !== provenance.text ||
-          allowance.redact(provenance.sha256) !== provenance.sha256
-        )
-          throw new Error('Provenance metadata contains a selected credential');
-        await atomic(directory, 'provenance.json', provenance.text, signal);
-        return {
-          directory,
-          review: join(directory, 'review.json'),
-          summary: join(directory, 'summary.json'),
-          provenance: join(directory, 'provenance.json'),
-          provenanceSha256: provenance.sha256,
-          projection,
-        };
-      },
-      catch: () => new Error('Review artifact validation or write failed'),
-    });
+    return Effect.gen(function* () {
+      const { document, projection } = yield* validateReviewForPresentation(value, destination, redaction);
+      const output = resolve(destination.outputDirectory);
+      const directory = join(output, 'reviews');
+      yield* Effect.tryPromise(() => mkdir(directory, { mode: 0o700 }));
+      const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
+      for (const record of document.records) yield* atomic(directory, record.fileId + '.json', json(record));
+      const summary = {
+        version: 4,
+        status: document.status,
+        identity: document.identity,
+        findings: document.findings.length,
+        coverage: document.coverage,
+        usage: document.usage,
+        policy: document.policy,
+        runtime: document.runtime,
+        files: document.records.map((record) => ({
+          fileId: record.fileId,
+          path: record.path,
+          outcome: record.outcome,
+          findingCount: record.findings.length,
+          impactAnalysis: record.impactAnalysis,
+        })),
+      };
+      yield* atomic(directory, 'summary.json', json(summary));
+      yield* atomic(directory, 'review.json', json(document));
+      if (document.warmup !== null) yield* atomic(output, 'warmup.json', json(document.warmup));
+      // Presentation failures leave every completed authoritative JSON artifact intact.
+      for (const record of document.records)
+        yield* atomic(directory, record.fileId + '.md', formatFileRecord(projection, record.fileId));
+      const markdown = formatFileReview(projection);
+      yield* atomic(directory, 'summary.md', markdown);
+      yield* atomic(directory, 'review.md', markdown);
+      const provenance = yield* createProvenance(output);
+      const allowance = new ToolAllowance();
+      allowance.register(redaction.secrets);
+      if (
+        allowance.redact(provenance.text) !== provenance.text ||
+        allowance.redact(provenance.sha256) !== provenance.sha256
+      )
+        return yield* Effect.fail(new Error('Provenance metadata contains a selected credential'));
+      yield* atomic(directory, 'provenance.json', provenance.text);
+      return {
+        directory,
+        review: join(directory, 'review.json'),
+        summary: join(directory, 'summary.json'),
+        provenance: join(directory, 'provenance.json'),
+        provenanceSha256: provenance.sha256,
+        projection,
+      };
+    }).pipe(
+      Effect.catchDefect(() => Effect.fail(new Error('Review artifact validation or write failed'))),
+      Effect.mapError(() => new Error('Review artifact validation or write failed')),
+    );
   }
   read(_reference: ArtifactReference, _trust: ArtifactTrust): Effect.Effect<ReviewDocument, Error> {
     return Effect.fail(new Error('Not implemented: artifact replay'));

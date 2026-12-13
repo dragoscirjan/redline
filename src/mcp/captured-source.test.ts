@@ -1,9 +1,18 @@
 import { constants } from 'node:fs';
 import { join } from 'node:path';
+import { Deferred, Effect } from 'effect';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { callCapturedTool, type CapturedToolCall } from './captured-source.ts';
 import { ToolAllowance } from './contracts.ts';
-import { directoryEntry, fileStat, memoryFs, MemoryHandle, unitBundle, unitSource } from './memory-fs.fixture.ts';
+import {
+  directoryEntry,
+  fileStat,
+  memoryDirectory,
+  memoryFs,
+  MemoryHandle,
+  unitBundle,
+  unitSource,
+} from './memory-fs.fixture.ts';
 
 vi.mock('node:fs/promises', async () => {
   const { memoryFs: fs } = await import('./memory-fs.fixture.ts');
@@ -12,10 +21,18 @@ vi.mock('node:fs/promises', async () => {
 beforeEach(() => memoryFs.reset());
 const capture = { sourceDirectory: unitSource, reviewDirectory: unitBundle, dispose: async () => undefined };
 const call = (request: CapturedToolCall, allowance = new ToolAllowance(), signal = new AbortController().signal) =>
-  callCapturedTool(capture, request, allowance, signal);
+  Effect.runPromise(callCapturedTool(capture, request, allowance, signal), { signal });
 const read = { name: 'read_file', arguments: { path: 'example.ts', startLine: 1, endLine: 2 } } as const;
 
 describe('captured-source module, unit with in-memory filesystem boundary', () => {
+  it('defers access until execution and closes a fresh handle per invocation', async () => {
+    const program = callCapturedTool(capture, read, new ToolAllowance(), new AbortController().signal);
+    expect(memoryFs.open).not.toHaveBeenCalled();
+    await Effect.runPromise(program);
+    await Effect.runPromise(program);
+    expect(memoryFs.handles).toHaveLength(2);
+    for (const handle of memoryFs.handles) expect(handle.close).toHaveBeenCalledOnce();
+  });
   it('reads exact source lines and closes the file handle', async () => {
     expect(await call(read)).toEqual({
       path: 'example.ts',
@@ -97,6 +114,27 @@ describe('captured-source module, unit with in-memory filesystem boundary', () =
     await expect(call(read)).rejects.toThrow('disk failure');
     expect(handle.close).toHaveBeenCalledOnce();
   });
+  it('interrupts a pending open and closes its late handle without reading it', async () => {
+    const controller = new AbortController();
+    const opened = Effect.runSync(Deferred.make<MemoryHandle>());
+    const started = Effect.runSync(Deferred.make<void>());
+    const handle = new MemoryHandle(Buffer.from('late'));
+    memoryFs.open.mockImplementationOnce(() => {
+      Effect.runSync(Deferred.succeed(started, undefined));
+      return Effect.runPromise(Deferred.await(opened));
+    });
+    const result = call(read, new ToolAllowance(), controller.signal);
+    await Effect.runPromise(Deferred.await(started));
+    controller.abort();
+    try {
+      await expect(result).rejects.toThrow();
+    } finally {
+      Effect.runSync(Deferred.succeed(opened, handle));
+    }
+    await vi.waitFor(() => expect(handle.close).toHaveBeenCalledOnce());
+    expect(handle.read).not.toHaveBeenCalled();
+  });
+
   it('releases a handle when cancellation happens during a read', async () => {
     const controller = new AbortController();
     const handle = new MemoryHandle(Buffer.from('one\n'));
@@ -152,21 +190,23 @@ describe('captured-source module, unit with in-memory filesystem boundary', () =
       complete: false,
     });
     expect(
-      await callCapturedTool(
-        {
-          ...capture,
-          coverage: {
-            excludedUntrackedFiles: 0,
-            omittedSourceFiles: 0,
-            omittedRequiredSourceFiles: 0,
-            omittedContextSourceFiles: 0,
-            inertSymlinks: 1,
-            inertSubmodules: 1,
+      await Effect.runPromise(
+        callCapturedTool(
+          {
+            ...capture,
+            coverage: {
+              excludedUntrackedFiles: 0,
+              omittedSourceFiles: 0,
+              omittedRequiredSourceFiles: 0,
+              omittedContextSourceFiles: 0,
+              inertSymlinks: 1,
+              inertSubmodules: 1,
+            },
           },
-        },
-        { name: 'list_files', arguments: { prefix: '', limit: 10 } },
-        new ToolAllowance(),
-        new AbortController().signal,
+          { name: 'list_files', arguments: { prefix: '', limit: 10 } },
+          new ToolAllowance(),
+          new AbortController().signal,
+        ),
       ),
     ).toMatchObject({ complete: false });
   });
@@ -196,15 +236,17 @@ describe('captured-source module, unit with in-memory filesystem boundary', () =
     let closed = false;
     let reachedSentinel = false;
     memoryFs.opendir.mockResolvedValueOnce(
-      (async function* () {
-        try {
-          for (let index = 0; index < 20_001; index++) yield directoryEntry(`file-${index}`);
-          reachedSentinel = true;
-          yield directoryEntry('must-not-be-enumerated');
-        } finally {
-          closed = true;
-        }
-      })(),
+      memoryDirectory(
+        (async function* () {
+          try {
+            for (let index = 0; index < 20_001; index++) yield directoryEntry(`file-${index}`);
+            reachedSentinel = true;
+            yield directoryEntry('must-not-be-enumerated');
+          } finally {
+            closed = true;
+          }
+        })(),
+      ),
     );
     await expect(call({ name: 'list_files', arguments: { prefix: '', limit: 1 } })).rejects.toThrow(
       'source-file-limit',

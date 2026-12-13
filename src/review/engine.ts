@@ -218,17 +218,12 @@ export class ReviewEngine {
         yield* context.budget.check();
         const binding = context.binding;
         const selected = context.configuration.model;
-        const authority = yield* Effect.tryPromise({
-          try: (signal) =>
-            loadAuthoritativeContext(
-              context.bundle,
-              input.fileId,
-              context.configuration.review.findingScope,
-              [],
-              signal,
-            ),
-          catch: (error) => sourceBoundary('source', error),
-        });
+        const authority = yield* loadAuthoritativeContext(
+          context.bundle,
+          input.fileId,
+          context.configuration.review.findingScope,
+          [],
+        ).pipe(Effect.mapError((error) => sourceBoundary('source', error)));
         const indexing = context.configuration.warmup.indexing;
         const selectedQuery =
           indexing.mode === 'selected' && indexing.query.call.kind === 'mcp' ? indexing.query.call : undefined;
@@ -357,18 +352,13 @@ export class ReviewEngine {
           catch: documentBoundary,
         });
         const { document, impact, additionalCitations, rejectedTriggers } = parsed;
-        const resolved = yield* Effect.tryPromise({
-          try: (signal) =>
-            loadAuthoritativeContext(
-              context.bundle,
-              input.fileId,
-              context.configuration.review.findingScope,
-              document.findings,
-              signal,
-              [...impact.callers, ...additionalCitations.map((citation) => citation.evidence)],
-            ),
-          catch: (error) => sourceBoundary('evidence', error),
-        });
+        const resolved = yield* loadAuthoritativeContext(
+          context.bundle,
+          input.fileId,
+          context.configuration.review.findingScope,
+          document.findings,
+          [...impact.callers, ...additionalCitations.map((citation) => citation.evidence)],
+        ).pipe(Effect.mapError((error) => sourceBoundary('evidence', error)));
         if (authorityDigest(authority) !== authorityDigest(resolved))
           return yield* Effect.fail(boundary('source', 'source-changed'));
         onCitationCorrections?.(
@@ -652,21 +642,18 @@ export class ReviewEngine {
                   if (citations.citations.length > 0 || citations.triggers.length > 0) {
                     citationData = yield* Effect.gen(function* () {
                       yield* context.budget.check();
-                      return yield* Effect.tryPromise({
-                        try: (signal) =>
-                          loadAuthoritativeContext(
-                            context.bundle,
-                            file.id,
-                            context.configuration.review.findingScope,
-                            [],
-                            signal,
-                            citations.citations.map((citation) => citation.evidence),
-                          ),
-                        catch: () => boundary('evidence', 'citation-context-unavailable'),
-                      }).pipe(
-                        Effect.map((authority) => capturedCitationData(authority, citations)),
-                        Effect.orElseSucceed(() => []),
-                      );
+                      return yield* loadAuthoritativeContext(
+                        context.bundle,
+                        file.id,
+                        context.configuration.review.findingScope,
+                        [],
+                        citations.citations.map((citation) => citation.evidence),
+                      )
+                        .pipe(Effect.mapError(() => boundary('evidence', 'citation-context-unavailable')))
+                        .pipe(
+                          Effect.map((authority) => capturedCitationData(authority, citations)),
+                          Effect.orElseSucceed(() => []),
+                        );
                     }).pipe(
                       Effect.onInterrupt(() =>
                         Effect.sync(() =>

@@ -4,11 +4,27 @@ import { join, relative, sep } from 'node:path';
 import { clearLine, cursorTo, moveCursor } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { Effect, Exit } from 'effect';
 import { execa } from 'execa';
 import { expect, it, vi } from 'vitest';
 import { reviewFixture } from '../application/review.fixture.ts';
 import { finding } from '../review/report.fixture.ts';
-import { main } from './main.ts';
+import { cli, main } from './main.ts';
+
+it('defers CLI parsing until execution and returns argument errors without starting a review', async () => {
+  const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  try {
+    const program = cli(['review', '--repository', 'relative', '--base', 'HEAD'], {});
+    expect(stderr).not.toHaveBeenCalled();
+    for (let run = 1; run <= 2; run++) {
+      expect(await Effect.runPromise(program)).toBe(2);
+      expect(stderr).toHaveBeenCalledTimes(run);
+      expect(stderr).toHaveBeenLastCalledWith(expect.stringContaining('field: --repository'));
+    }
+  } finally {
+    stderr.mockRestore();
+  }
+});
 
 async function command(
   fixture: Awaited<ReturnType<typeof reviewFixture>>,
@@ -975,34 +991,82 @@ it('finishes progress with exit 1 when capture fails before any model calls', as
   }
 });
 
-it.each([false, true])('returns exit 130 and cancels owned SDK work on SIGINT with progress=%s', async (progress) => {
-  const fixture = await reviewFixture(undefined, { delayReviewMs: 2000 });
-  const request = await command(fixture);
-  const child = execa('bun', [...request.args, ...(progress ? ['--progress'] : [])], request.options);
-  let stderr = '';
-  child.stderr?.on('data', (chunk) => {
-    stderr += String(chunk);
-  });
+it('releases signal handlers before returning a failed review to the calling Effect', async () => {
+  const fixture = await reviewFixture();
+  const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
   try {
-    for (
-      let i = 0;
-      i < 100 && (fixture.modelRequests.length < 2 || (progress && !stderr.includes('Progress: Reviewing files.')));
-      i++
-    )
-      await delay(20);
-    expect(fixture.modelRequests.length).toBeGreaterThanOrEqual(2);
-    expect(stderr.includes('Progress: Reviewing files.')).toBe(progress);
-    child.kill('SIGINT');
-    const result = await child;
-    expect(result.exitCode).toBe(130);
-    expect(result.stderr).toContain('cancelled');
-    expect(result.stderr.includes('Progress: Review cancelled.')).toBe(progress);
-    expect(result.stderr).not.toContain('\u001b');
-    expect(result.stderr).not.toContain('\r');
-    expect(fixture.git('status', '--porcelain')).toBe('');
+    const request = await command(fixture);
+    await mkdir(fixture.outputDirectory);
+    const before = [process.listeners('SIGINT'), process.listeners('SIGTERM')];
+    const result = await Effect.runPromise(
+      cli(request.args.slice(1), fixture.environment).pipe(
+        Effect.map((code) => ({ code, listeners: [process.listeners('SIGINT'), process.listeners('SIGTERM')] })),
+      ),
+    );
+    expect(result).toEqual({ code: 1, listeners: before });
   } finally {
-    child.kill('SIGTERM');
-    await child;
+    stderr.mockRestore();
     await fixture.close();
   }
 });
+
+it('interrupts active CLI review work and releases progress and signal handlers when the caller aborts', async () => {
+  const controller = new AbortController();
+  const fixture = await reviewFixture(undefined, { delayReviewMs: 2000, onReviewRequest: () => controller.abort() });
+  const before = [process.listeners('SIGINT'), process.listeners('SIGTERM')];
+  const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  try {
+    const request = await command(fixture);
+    const exit = await Effect.runPromiseExit(cli([...request.args.slice(1), '--progress'], fixture.environment), {
+      signal: controller.signal,
+    });
+    expect(Exit.hasInterrupts(exit)).toBe(true);
+    expect([process.listeners('SIGINT'), process.listeners('SIGTERM')]).toEqual(before);
+    expect(stderr).toHaveBeenLastCalledWith(expect.stringContaining('Progress: Review cancelled.'));
+    expect(stdout).not.toHaveBeenCalled();
+  } finally {
+    stderr.mockRestore();
+    stdout.mockRestore();
+    await fixture.close();
+  }
+});
+
+it.each([
+  { signal: 'SIGINT', progress: false },
+  { signal: 'SIGINT', progress: true },
+  { signal: 'SIGTERM', progress: true },
+] as const)(
+  'returns exit 130 and cancels owned SDK work on $signal with progress=$progress',
+  async ({ signal, progress }) => {
+    const fixture = await reviewFixture(undefined, { delayReviewMs: 2000 });
+    const request = await command(fixture);
+    const child = execa('bun', [...request.args, ...(progress ? ['--progress'] : [])], request.options);
+    let stderr = '';
+    child.stderr?.on('data', (chunk) => {
+      stderr += String(chunk);
+    });
+    try {
+      for (
+        let i = 0;
+        i < 100 && (fixture.modelRequests.length < 2 || (progress && !stderr.includes('Progress: Reviewing files.')));
+        i++
+      )
+        await delay(20);
+      expect(fixture.modelRequests.length).toBeGreaterThanOrEqual(2);
+      expect(stderr.includes('Progress: Reviewing files.')).toBe(progress);
+      child.kill(signal);
+      const result = await child;
+      expect(result.exitCode).toBe(130);
+      expect(result.stderr).toContain('cancelled');
+      expect(result.stderr.includes('Progress: Review cancelled.')).toBe(progress);
+      expect(result.stderr).not.toContain('\u001b');
+      expect(result.stderr).not.toContain('\r');
+      expect(fixture.git('status', '--porcelain')).toBe('');
+    } finally {
+      child.kill('SIGTERM');
+      await child;
+      await fixture.close();
+    }
+  },
+);

@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Effect } from 'effect';
 import { afterEach, expect, it } from 'vitest';
 import { loadReviewBundle, loadAuthoritativeContext } from './bundle.ts';
 import { finding } from './report.fixture.ts';
@@ -61,16 +62,26 @@ async function authorityFixture(baseText: string | null = 'one\ntwo\nreturn requ
     contextSnapshot: { repository: '/synthetic', base, head },
     dispose: async () => {},
   };
-  const bundle = await loadReviewBundle(capture, AbortSignal.timeout(2000));
+  const bundle = await Effect.runPromise(loadReviewBundle(capture), { signal: AbortSignal.timeout(2000) });
   return { root, sourceDirectory, reviewDirectory, base, head, file, bundle };
 }
+
+it('revalidates captured source when the same context effect runs again', async () => {
+  const { bundle, file, sourceDirectory } = await authorityFixture();
+  const context = loadAuthoritativeContext(bundle, file.id, 'defects', []);
+  expect((await Effect.runPromise(context)).sources).toHaveLength(2);
+  await writeFile(join(sourceDirectory, 'run.ts'), 'different');
+  await expect(Effect.runPromise(context)).rejects.toThrow('Captured source changed');
+});
 
 it.each(['missing', 'oversized', 'binary'] as const)(
   'retains head authority when initial base text is %s',
   async (kind) => {
     const baseText = kind === 'missing' ? null : kind === 'binary' ? 'binary\0source' : 'x'.repeat(2 * 1024 * 1024 + 1);
     const { bundle, file, head } = await authorityFixture(baseText);
-    const context = await loadAuthoritativeContext(bundle, file.id, 'defects', [], AbortSignal.timeout(2000));
+    const context = await Effect.runPromise(loadAuthoritativeContext(bundle, file.id, 'defects', []), {
+      signal: AbortSignal.timeout(2000),
+    });
     expect(context.sources).toMatchObject([{ revision: head, path: 'run.ts' }]);
     expect(new FileReviewValidator().validateFinding(finding(), context)).toHaveProperty('id');
   },
@@ -85,21 +96,25 @@ it.each(['missing', 'oversized', 'binary'] as const)(
     else await writeFile(path, kind === 'binary' ? 'changed\0base' : 'x'.repeat(2 * 1024 * 1024 + 1));
     const code = kind === 'missing' ? 'ENOENT' : kind === 'binary' ? 'binary-source' : 'source-byte-limit';
     await expect(
-      loadAuthoritativeContext(bundle, file.id, 'defects', [], AbortSignal.timeout(2000)),
+      Effect.runPromise(loadAuthoritativeContext(bundle, file.id, 'defects', []), {
+        signal: AbortSignal.timeout(2000),
+      }),
     ).rejects.toMatchObject({ code });
   },
 );
 
 it('loads manifest-bound diff and base/head evidence without following links', async () => {
   const { root, sourceDirectory, bundle, file } = await authorityFixture();
-  const context = await loadAuthoritativeContext(bundle, file.id, 'defects', [finding()], AbortSignal.timeout(2000));
+  const context = await Effect.runPromise(loadAuthoritativeContext(bundle, file.id, 'defects', [finding()]), {
+    signal: AbortSignal.timeout(2000),
+  });
   expect(new FileReviewValidator().validateFinding(finding(), context).evidence).toBe('return retry(request);');
   const target = join(root, 'same-head-bytes');
   await writeFile(target, 'one\ntwo\nreturn retry(request);\n');
   await rm(join(sourceDirectory, 'run.ts'));
   await symlink(target, join(sourceDirectory, 'run.ts'));
   await expect(
-    loadAuthoritativeContext(bundle, file.id, 'defects', [], AbortSignal.timeout(2000)),
+    Effect.runPromise(loadAuthoritativeContext(bundle, file.id, 'defects', []), { signal: AbortSignal.timeout(2000) }),
   ).rejects.toMatchObject({
     code: 'symlink-denied',
   });

@@ -292,7 +292,7 @@ export async function runReviewFixture(
     mcp === undefined
       ? createLocalReviewLayer(configuration, request, fixture.environment, progress)
       : createReviewLayer(configuration, {
-          source: new GitRevisionSource(request, fixture.environment),
+          capture: new GitRevisionSource(request, fixture.environment).captureEffect(),
           drivers: [new OpenAiDriver()],
           modelBinding: new ModelBindingResolver(configuration.selectedCredentials),
           conversation: new ModelConversation(),

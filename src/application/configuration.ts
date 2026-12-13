@@ -1,5 +1,5 @@
 import { realpath } from 'node:fs/promises';
-import { dirname, basename, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, basename, isAbsolute, join } from 'node:path';
 import { Effect } from 'effect';
 import type { McpServerConfiguration } from '../mcp/contracts.ts';
 import { configuration as parseMcpServer, credentialRedactionValues } from '../mcp/contracts.ts';
@@ -7,8 +7,8 @@ import { integer, json, keys, object, parseModelBinding, parseModelRequest } fro
 import type { ModelBinding, ConversationRequest } from '../model-runtime/types.ts';
 import { REVIEW_DOCUMENT_SCHEMA } from '../review/document.ts';
 import type { FindingScope } from '../review/types.ts';
-import { readCapturedText } from '../revision-source/files.ts';
-import { repositoryRoot } from '../revision-source/process.ts';
+import { readCapturedTextEffect } from '../revision-source/files.ts';
+import { inside, repositoryRootEffect } from '../revision-source/process.ts';
 import { RunBudget, type RunLimits } from './budget.ts';
 import { snapshotWarmupRequest } from './warmup-tools.ts';
 import type { WarmupRequest } from './warmup.ts';
@@ -396,75 +396,96 @@ export function configurationPath(path: string | undefined, environment: NodeJS.
   return join(home, '.config', 'redline', 'redline.json');
 }
 
-export function loadConfiguration(inputs: ConfigurationInputs): Effect.Effect<ReviewConfiguration, Error> {
-  return Effect.tryPromise({
-    try: async (signal) => {
-      const selectedPath = configurationPath(inputs.path, inputs.environment);
-      if (!isAbsolute(inputs.repository)) throw new ConfigurationFailure('config-absolute-path-required', 'repository');
-      const repository = await repositoryRoot(inputs.repository, inputs.environment, signal).catch(() => {
-        throw new ConfigurationFailure('config-repository-unavailable', 'repository');
-      });
-      const within = (path: string): boolean => {
-        const rel = relative(repository, path);
-        return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
-      };
-      const path = await realpath(selectedPath).catch((error: unknown) => {
-        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') throw new MissingConfigurationFile();
-        throw new ConfigurationFailure('config-file-unreadable', 'configuration.path');
-      });
-      if (within(path)) throw new ConfigurationFailure('config-location-denied', 'configuration.path');
-      const raw = await readCapturedText(dirname(path), basename(path), 1048576, signal).catch(() => {
-        throw new ConfigurationFailure('config-file-unreadable', 'configuration.path');
-      });
-      let value: unknown;
-      try {
-        value = JSON.parse(raw);
-      } catch {
-        throw new ConfigurationFailure('config-json-invalid', 'configuration');
-      }
-      const parsed = parseConfiguration(value);
-      const references = new Map<string, string>();
-      if (parsed.model.credential.kind === 'api-key')
-        references.set(parsed.model.credential.reference, 'model.credential.reference');
-      for (const [index, server] of parsed.mcp.entries()) {
-        for (const reference of Object.values(server.transport.credentials))
-          if (!references.has(reference)) references.set(reference, `mcp[${index}].transport.credentials`);
-        if (server.transport.kind === 'stdio') {
-          for (const [field, path] of [
-            ['executable', server.transport.executable],
-            ['cwd', server.transport.cwd],
-          ] as const) {
-            const resolved = await realpath(path).catch(() => {
-              throw new ConfigurationFailure('config-path-unavailable', `mcp[${index}].transport.${field}`);
-            });
-            if (within(resolved))
-              throw new ConfigurationFailure('config-tool-execution-denied', `mcp[${index}].transport.${field}`);
-          }
+/** Preserve the field diagnostics from synchronous configuration validators. */
+export function configurationCheck<A>(check: () => A): Effect.Effect<A, ConfigurationFailure> {
+  return Effect.try({
+    try: check,
+    catch: (error) =>
+      error instanceof ConfigurationFailure ? error : new ConfigurationFailure('config-invalid', 'configuration'),
+  });
+}
+
+/** Callers must resolve the path and enforce any repository exclusion before reading. */
+export const readConfigurationDocument = Effect.fnUntraced(function* (path: string) {
+  const raw = yield* readCapturedTextEffect(dirname(path), basename(path), 1048576);
+  const stored: unknown = yield* Effect.try({
+    try: () => JSON.parse(raw),
+    catch: () => new ConfigurationFailure('config-json-invalid', 'configuration'),
+  });
+  const parsed = yield* configurationCheck(() => parseConfiguration(stored));
+  return { stored, parsed };
+});
+
+export function loadConfiguration(
+  inputs: ConfigurationInputs,
+): Effect.Effect<ReviewConfiguration, ConfigurationFailure | MissingConfigurationFile> {
+  return Effect.gen(function* () {
+    const selectedPath = yield* configurationCheck(() => configurationPath(inputs.path, inputs.environment));
+    if (!isAbsolute(inputs.repository))
+      return yield* Effect.fail(new ConfigurationFailure('config-absolute-path-required', 'repository'));
+    const repository = yield* repositoryRootEffect(inputs.repository, inputs.environment).pipe(
+      Effect.mapError(() => new ConfigurationFailure('config-repository-unavailable', 'repository')),
+    );
+    const path = yield* Effect.tryPromise({
+      try: () => realpath(selectedPath),
+      catch: (error) =>
+        error instanceof Error && 'code' in error && error.code === 'ENOENT'
+          ? new MissingConfigurationFile()
+          : new ConfigurationFailure('config-file-unreadable', 'configuration.path'),
+    });
+    if (inside(repository, path))
+      return yield* Effect.fail(new ConfigurationFailure('config-location-denied', 'configuration.path'));
+    const { parsed } = yield* readConfigurationDocument(path).pipe(
+      Effect.mapError((error) =>
+        error instanceof ConfigurationFailure
+          ? error
+          : new ConfigurationFailure('config-file-unreadable', 'configuration.path'),
+      ),
+    );
+    const references = new Map<string, string>();
+    if (parsed.model.credential.kind === 'api-key')
+      references.set(parsed.model.credential.reference, 'model.credential.reference');
+    for (const [index, server] of parsed.mcp.entries()) {
+      for (const reference of Object.values(server.transport.credentials))
+        if (!references.has(reference)) references.set(reference, `mcp[${index}].transport.credentials`);
+      if (server.transport.kind === 'stdio') {
+        for (const [field, path] of [
+          ['executable', server.transport.executable],
+          ['cwd', server.transport.cwd],
+        ] as const) {
+          const resolved = yield* Effect.tryPromise({
+            try: () => realpath(path),
+            catch: () => new ConfigurationFailure('config-path-unavailable', `mcp[${index}].transport.${field}`),
+          });
+          if (inside(repository, resolved))
+            return yield* Effect.fail(
+              new ConfigurationFailure('config-tool-execution-denied', `mcp[${index}].transport.${field}`),
+            );
         }
       }
-      const selectedCredentials = Object.fromEntries(
-        [...references].map(([reference, field]) => {
-          const value = inputs.environment[reference];
-          if (typeof value !== 'string' || value === '' || value.length > 16384 || /[\r\n\0]/u.test(value))
-            throw new ConfigurationFailure('config-credential-unavailable', field);
-          return [reference, value];
-        }),
-      );
-      if (
-        credentialRedactionValues(selectedCredentials).some((secret) =>
-          ARTIFACT_LITERALS.some((literal) => literal.includes(secret)),
-        )
+    }
+    const selected = new Map<string, string>();
+    for (const [reference, field] of references) {
+      const value = inputs.environment[reference];
+      if (typeof value !== 'string' || value === '' || value.length > 16384 || /[\r\n\0]/u.test(value))
+        return yield* Effect.fail(new ConfigurationFailure('config-credential-unavailable', field));
+      selected.set(reference, value);
+    }
+    const selectedCredentials = Object.freeze(Object.fromEntries(selected));
+    if (
+      credentialRedactionValues(selectedCredentials).some((secret) =>
+        ARTIFACT_LITERALS.some((literal) => literal.includes(secret)),
       )
-        throw new ConfigurationFailure('config-credential-metadata-conflict', 'credentials');
-      return { ...parsed, selectedCredentials: Object.freeze(selectedCredentials) };
-    },
-    catch: (error) =>
-      error instanceof MissingConfigurationFile
-        ? error
-        : error instanceof ConfigurationFailure
-          ? new ConfigurationFailure(error.code, error.field, error.range, 'trusted')
-          : new ConfigurationFailure('config-invalid', 'configuration', undefined, 'trusted'),
-  });
+    )
+      return yield* Effect.fail(new ConfigurationFailure('config-credential-metadata-conflict', 'credentials'));
+    return { ...parsed, selectedCredentials };
+  }).pipe(
+    Effect.mapError((error) =>
+      error instanceof ConfigurationFailure
+        ? new ConfigurationFailure(error.code, error.field, error.range, 'trusted')
+        : error,
+    ),
+  );
 }
 export function validateOfflineProfile(_configuration: ReviewConfiguration): Effect.Effect<OfflineReadiness, Error> {
   return Effect.fail(new Error('Not implemented: offline profile'));

@@ -100,34 +100,34 @@ export async function warmupFixture(options: WarmupFixtureOptions = {}) {
       JSON.stringify(
         name === undefined
           ? chatReply(
-            JSON.stringify(
-              options.candidate === undefined
-                ? {
-                  ...claims,
-                  components: {
-                    ...claims.components,
-                    ...Object.fromEntries(
-                      (options.componentNames ?? []).map((id) => [id, { available: true, detail: 'Claimed.' }]),
-                    ),
-                  },
-                }
-                : options.candidate,
-            ),
-          )
+              JSON.stringify(
+                options.candidate === undefined
+                  ? {
+                      ...claims,
+                      components: {
+                        ...claims.components,
+                        ...Object.fromEntries(
+                          (options.componentNames ?? []).map((id) => [id, { available: true, detail: 'Claimed.' }]),
+                        ),
+                      },
+                    }
+                  : options.candidate,
+              ),
+            )
           : {
-            ...chatReply(),
-            choices: [
-              {
-                index: 0,
-                finish_reason: 'tool_calls',
-                message: {
-                  role: 'assistant',
-                  content: null,
-                  tool_calls: [{ id: `call-${turn}`, type: 'function', function: { name, arguments: '{}' } }],
+              ...chatReply(),
+              choices: [
+                {
+                  index: 0,
+                  finish_reason: 'tool_calls',
+                  message: {
+                    role: 'assistant',
+                    content: null,
+                    tool_calls: [{ id: `call-${turn}`, type: 'function', function: { name, arguments: '{}' } }],
+                  },
                 },
-              },
-            ],
-          },
+              ],
+            },
       ),
     );
   });
@@ -161,13 +161,13 @@ export async function warmupFixture(options: WarmupFixtureOptions = {}) {
     indexing: options.disabled
       ? { mode: 'disabled' as const }
       : {
-        mode: 'selected' as const,
-        provider: options.provider ?? 'gitnexus',
-        required: options.required ?? false,
-        probe: operation('probe'),
-        indexOrReuse: operation(options.action ?? 'index'),
-        query: operation('query'),
-      },
+          mode: 'selected' as const,
+          provider: options.provider ?? 'gitnexus',
+          required: options.required ?? false,
+          probe: operation('probe'),
+          indexOrReuse: operation(options.action ?? 'index'),
+          query: operation('query'),
+        },
   };
   const mcp = new McpClient({ profile: 'local' });
   const budget = new RunBudget({

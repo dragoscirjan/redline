@@ -2,9 +2,8 @@ import { createHash } from 'node:crypto';
 import { writeFile, readFile, readdir, symlink, mkdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { clearLine, cursorTo, moveCursor } from 'node:readline';
-import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { Effect, Exit } from 'effect';
+import { Deferred, Effect, Exit } from 'effect';
 import { execa } from 'execa';
 import { expect, it, vi } from 'vitest';
 import { reviewFixture } from '../application/review.fixture.ts';
@@ -1010,6 +1009,30 @@ it('releases signal handlers before returning a failed review to the calling Eff
   }
 });
 
+it('keeps the other signal handled while cancelling a review', async () => {
+  const before = { interrupt: process.rawListeners('SIGINT'), terminate: process.rawListeners('SIGTERM') };
+  let protectedDuringCleanup = false;
+  const fixture = await reviewFixture(undefined, {
+    onReviewRequest: () => {
+      // Invoke only this CLI's listener, not the test runner's process handlers.
+      const interrupt = process.rawListeners('SIGINT').find((handler) => !before.interrupt.includes(handler));
+      interrupt?.call(process, 'SIGINT');
+      protectedDuringCleanup = process.rawListeners('SIGTERM').some((handler) => !before.terminate.includes(handler));
+    },
+  });
+  const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  try {
+    const request = await command(fixture);
+    expect(await main(request.args.slice(1), fixture.environment)).toBe(130);
+    expect(protectedDuringCleanup).toBe(true);
+    expect(process.rawListeners('SIGINT')).toEqual(before.interrupt);
+    expect(process.rawListeners('SIGTERM')).toEqual(before.terminate);
+  } finally {
+    stderr.mockRestore();
+    await fixture.close();
+  }
+});
+
 it('interrupts active CLI review work and releases progress and signal handlers when the caller aborts', async () => {
   const controller = new AbortController();
   const fixture = await reviewFixture(undefined, { delayReviewMs: 2000, onReviewRequest: () => controller.abort() });
@@ -1039,24 +1062,25 @@ it.each([
 ] as const)(
   'returns exit 130 and cancels owned SDK work on $signal with progress=$progress',
   async ({ signal, progress }) => {
-    const fixture = await reviewFixture(undefined, { delayReviewMs: 2000 });
+    const requested = Effect.runSync(Deferred.make<void>());
+    const release = Effect.runSync(Deferred.make<void>());
+    const fixture = await reviewFixture(undefined, {
+      onReviewRequest: () => Effect.runSync(Deferred.succeed(requested, undefined)),
+      onReview: () => Effect.runPromise(Deferred.await(release)),
+    });
     const request = await command(fixture);
     const child = execa('bun', [...request.args, ...(progress ? ['--progress'] : [])], request.options);
-    let stderr = '';
-    child.stderr?.on('data', (chunk) => {
-      stderr += String(chunk);
-    });
     try {
-      for (
-        let i = 0;
-        i < 100 && (fixture.modelRequests.length < 2 || (progress && !stderr.includes('Progress: Reviewing files.')));
-        i++
-      )
-        await delay(20);
+      await Promise.race([
+        Effect.runPromise(Deferred.await(requested)),
+        child.then(() => {
+          throw new Error('Review exited before the model request');
+        }),
+      ]);
       expect(fixture.modelRequests.length).toBeGreaterThanOrEqual(2);
-      expect(stderr.includes('Progress: Reviewing files.')).toBe(progress);
       child.kill(signal);
       const result = await child;
+      expect(result.stderr.includes('Progress: Reviewing files.')).toBe(progress);
       expect(result.exitCode).toBe(130);
       expect(result.stderr).toContain('cancelled');
       expect(result.stderr.includes('Progress: Review cancelled.')).toBe(progress);
@@ -1064,6 +1088,7 @@ it.each([
       expect(result.stderr).not.toContain('\r');
       expect(fixture.git('status', '--porcelain')).toBe('');
     } finally {
+      Effect.runSync(Deferred.succeed(release, undefined));
       child.kill('SIGTERM');
       await child;
       await fixture.close();

@@ -329,6 +329,12 @@ const selectRevisions = Effect.fnUntraced(function* (
   return { requestedBase, requestedHead, base, head, capturedIndex, ignoredUntracked };
 });
 
+const writeCaptureFile = Effect.fnUntraced(function* (destination: string, data: Buffer, flag: 'wx' | 'w') {
+  // Let each filesystem mutation settle before cancellation can remove the capture.
+  yield* Effect.uninterruptible(fileOperation(() => mkdir(dirname(destination), { recursive: true })));
+  yield* Effect.uninterruptible(fileOperation(() => writeFile(destination, data, { flag })));
+});
+
 const exportSnapshot = Effect.fnUntraced(function* (git: GitCommand, revision: string, directory: string) {
   yield* Effect.uninterruptible(fileOperation(() => mkdir(directory, { recursive: true })));
   let writtenBytes = 0;
@@ -353,9 +359,7 @@ const exportSnapshot = Effect.fnUntraced(function* (git: GitCommand, revision: s
       links.push({ path: entry.path, target: decode.decode(data) });
       continue;
     }
-    const destination = join(directory, entry.path);
-    yield* Effect.uninterruptible(fileOperation(() => mkdir(dirname(destination), { recursive: true })));
-    yield* Effect.uninterruptible(fileOperation(() => writeFile(destination, data, { flag: 'wx' })));
+    yield* writeCaptureFile(join(directory, entry.path), data, 'wx');
   }
   return { omittedPaths, inertSubmodules, links };
 });
@@ -369,8 +373,7 @@ function bundleCommands(git: GitCommand): BundleGit {
       bundleBytes += data.length;
       if (bundleBytes > MAX_TOTAL_BYTES)
         return yield* Effect.fail(new LocalOperationError('bundle exceeded its total byte limit'));
-      yield* Effect.uninterruptible(fileOperation(() => mkdir(dirname(destination), { recursive: true })));
-      yield* Effect.uninterruptible(fileOperation(() => writeFile(destination, data)));
+      yield* writeCaptureFile(destination, data, 'w');
     }),
   };
 }

@@ -101,7 +101,7 @@ export class ReviewWriter {
         projection,
       };
     }).pipe(
-      Effect.catchDefect(() => Effect.fail(new Error('Review artifact validation or write failed'))),
+      Effect.catchDefect(Effect.fail),
       Effect.mapError(() => new Error('Review artifact validation or write failed')),
     );
   }

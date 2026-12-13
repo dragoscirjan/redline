@@ -22,7 +22,7 @@ import { formatCliReview, formatLocalExecutionWarning } from '../reporter/cli/fo
 import { createCliProgress } from '../reporter/cli/progress.ts';
 import { terminalText } from '../reporter/text.ts';
 import { inside, repositoryRootEffect } from '../revision-source/process.ts';
-import { cancellation } from './cancellation.ts';
+import { withCancellation } from './cancellation.ts';
 import { addConfigurationCommands } from './config.ts';
 
 const packageVersion = Effect.tryPromise((signal) =>
@@ -221,7 +221,7 @@ function runReview(
             )
           : undefined,
       ),
-      (progress) => Effect.raceFirst(cancellation, execute(progress?.event)),
+      (progress) => withCancellation(execute(progress?.event)),
       (progress, exit) =>
         Effect.sync(() =>
           progress?.finish(

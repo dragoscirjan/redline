@@ -9,7 +9,7 @@ import {
   editConfiguration,
 } from '../application/configuration-file.ts';
 import { configurationCheck, ConfigurationFailure, configurationPath } from '../application/configuration.ts';
-import { cancellation } from './cancellation.ts';
+import { withCancellation } from './cancellation.ts';
 import {
   apiKeyProviders,
   bundledModels,
@@ -202,7 +202,7 @@ const initialize = Effect.fnUntraced(function* (
   const interactive =
     !options.nonInteractive && process.stdin.isTTY === true && (!environment.CI || environment.CI === 'false');
   if (interactive) {
-    const accepted = yield* Effect.raceFirst(cancellation, promptInitialization(options, command)).pipe(
+    const accepted = yield* withCancellation(promptInitialization(options, command)).pipe(
       Effect.catchIf(
         (error) => error === 'cancelled',
         () => Effect.succeed(false),

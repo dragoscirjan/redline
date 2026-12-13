@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { Effect } from 'effect';
-import { forEachDirectoryEntry, readCapturedTextEffect, safeCapturedPathEffect } from '../revision-source/files.ts';
+import {
+  fileOperation,
+  forEachDirectoryEntry,
+  readCapturedTextEffect,
+  safeCapturedPathEffect,
+} from '../revision-source/files.ts';
 import type { CapturedRevision } from '../revision-source/types.ts';
 import { McpFailure, keys, record, text, type ToolAllowance } from './contracts.ts';
 import { jsonBytes } from './schema.ts';
@@ -35,7 +40,7 @@ function checked<A>(validate: () => A): Effect.Effect<A, Error> {
 }
 
 const files = Effect.fnUntraced(function* (root: string, allowance: ToolAllowance, signal: AbortSignal) {
-  if ((yield* Effect.tryPromise(() => realpath(root))) !== resolve(root))
+  if ((yield* fileOperation(() => realpath(root))) !== resolve(root))
     return yield* Effect.fail(new McpFailure('symlink-denied'));
   const paths: string[] = [];
   let entries = 0;
@@ -44,7 +49,7 @@ const files = Effect.fnUntraced(function* (root: string, allowance: ToolAllowanc
     Effect.gen(function* () {
       if (depth > 32) return yield* Effect.fail(new McpFailure('source-depth'));
       const full = prefix === '' ? root : yield* safeCapturedPathEffect(root, prefix);
-      if (!(yield* Effect.tryPromise(() => lstat(full))).isDirectory())
+      if (!(yield* fileOperation(() => lstat(full))).isDirectory())
         return yield* Effect.fail(new McpFailure('symlink-denied'));
       yield* forEachDirectoryEntry(
         full,
@@ -156,7 +161,7 @@ export const callCapturedTool = Effect.fnUntraced(function* (
       keys(args, ['fileId']);
       return text(args.fileId);
     });
-    if (!/^[0-9]{6}$/u.test(fileId)) throw new McpFailure('invalid-file-id');
+    if (!/^[0-9]{6}$/u.test(fileId)) return yield* Effect.fail(new McpFailure('invalid-file-id'));
     const raw = yield* read(capture.reviewDirectory, 'manifest.json', allowance.limits.transportBytes);
     yield* check(['manifest'], raw);
     yield* checked(() => {

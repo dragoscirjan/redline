@@ -9,7 +9,9 @@ import { McpClient, type McpServerConfiguration, type McpSession } from './clien
 import { ToolAllowance, configuration } from './contracts.ts';
 import { fixtureHandshake } from './handshake.fixture.ts';
 import { fixtureHttp } from './http.fixture.ts';
-import { compileSchema, jsonBytes } from './schema.ts';
+import { compileSchema as compileSchemaEffect, jsonBytes } from './schema.ts';
+
+const compileSchema = (...args: Parameters<typeof compileSchemaEffect>) => Effect.runSync(compileSchemaEffect(...args));
 import { ToolDispatcher } from './tools.ts';
 
 const roots: string[] = [];

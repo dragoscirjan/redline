@@ -217,11 +217,16 @@ export class OpenAiDriver implements ModelDriver {
           if (request.continuation !== undefined && request.continuation.binding !== bindingKey(binding))
             throw new ModelFailure('invalid-request');
           const past = request.continuation === undefined ? [] : history(request.continuation.state);
-          const validate = request.output.mode === 'text' ? undefined : compileModelSchema(request.output.schema);
+          const validate =
+            request.output.mode === 'text'
+              ? undefined
+              : await Effect.runPromise(compileModelSchema(request.output.schema), { signal });
           if (request.output.mode === 'strict-json') validateStrictSchema(request.output.schema);
           if (request.output.mode === 'json-object' && request.output.schema.type !== 'object')
             throw new ModelFailure('invalid-request');
-          const validators = new Map(request.tools.map((tool) => [tool.name, compileModelSchema(tool.parameters)]));
+          const validators = new Map<string, SchemaValidator>();
+          for (const tool of request.tools)
+            validators.set(tool.name, await Effect.runPromise(compileModelSchema(tool.parameters), { signal }));
           const source = request.messages;
           // Generated formatting policy is per-turn control, not caller conversation history.
           const instruction =

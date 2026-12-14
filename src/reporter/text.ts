@@ -1,4 +1,5 @@
 import { stripVTControlCharacters } from 'node:util';
+import { Effect } from 'effect';
 import type { ConversationToolDiagnostic, ModelRejection } from '../model-runtime/types.ts';
 
 export function toolFailureText(tool: ConversationToolDiagnostic): string {
@@ -69,7 +70,8 @@ export function quotedText(value: string): string {
     .map((line) => ('> ' + markdownText(line)).trimEnd())
     .join('\n');
 }
-export function boundedOutput(value: string): string {
-  if (Buffer.byteLength(value) > 16 * 1024 * 1024) throw new Error('Review presentation byte limit');
+export const boundedOutput = Effect.fnUntraced(function* (value: string) {
+  if (Buffer.byteLength(value) > 16 * 1024 * 1024)
+    return yield* Effect.fail(new Error('Review presentation byte limit'));
   return value;
-}
+});

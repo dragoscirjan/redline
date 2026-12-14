@@ -79,8 +79,8 @@ export class ReviewWriter {
       if (document.warmup !== null) yield* atomic(output, 'warmup.json', json(document.warmup));
       // Presentation failures leave every completed authoritative JSON artifact intact.
       for (const record of document.records)
-        yield* atomic(directory, record.fileId + '.md', formatFileRecord(projection, record.fileId));
-      const markdown = formatFileReview(projection);
+        yield* atomic(directory, record.fileId + '.md', yield* formatFileRecord(projection, record.fileId));
+      const markdown = yield* formatFileReview(projection);
       yield* atomic(directory, 'summary.md', markdown);
       yield* atomic(directory, 'review.md', markdown);
       const provenance = yield* createProvenance(output);

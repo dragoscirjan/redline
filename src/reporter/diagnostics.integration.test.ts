@@ -1,10 +1,16 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { Effect } from 'effect';
 import { expect, it } from 'vitest';
 import { parseReviewDocument } from '../review/document.ts';
-import { formatCliReview } from './cli/format.ts';
-import { formatFileReview } from './file/format.ts';
+import { formatCliReview as formatCliReviewEffect } from './cli/format.ts';
+import { formatFileReview as formatFileReviewEffect } from './file/format.ts';
 import { presentationFixture } from './review.fixture.ts';
+
+const formatCliReview = (...args: Parameters<typeof formatCliReviewEffect>) =>
+  Effect.runSync(formatCliReviewEffect(...args));
+const formatFileReview = (...args: Parameters<typeof formatFileReviewEffect>) =>
+  Effect.runSync(formatFileReviewEffect(...args));
 
 it('persists and explains the exact token refusal without confusing tokens with account funds', async () => {
   const fixture = await presentationFixture(undefined, undefined, async (fixture) => {

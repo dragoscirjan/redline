@@ -13,11 +13,12 @@ export function guardSelectedCredentials(
     capabilities: (binding) => driver.capabilities(binding),
     generate: (binding, request) =>
       Effect.try({
-        try: () => {
-          for (const secret of secrets)
-            if (exposesCredential(request, secret)) throw new ModelFailure('credential-exposure');
-        },
+        try: () => secrets.some((secret) => exposesCredential(request, secret)),
         catch: () => new ModelFailure('credential-exposure'),
-      }).pipe(Effect.flatMap(() => driver.generate(binding, request))),
+      }).pipe(
+        Effect.flatMap((exposed) =>
+          exposed ? Effect.fail(new ModelFailure('credential-exposure')) : driver.generate(binding, request),
+        ),
+      ),
   };
 }

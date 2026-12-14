@@ -89,7 +89,7 @@ function* capturedTextFiles(bundle: ReviewBundle, currentPath: string): Iterable
 }
 
 /** Recognize protocol misuse for correction only. Content is never dispatched as a tool call. */
-function hasCapturedToolPlan(value: unknown, tools: readonly ConversationTool[]): boolean {
+const hasCapturedToolPlan = Effect.fnUntraced(function* (value: unknown, tools: readonly ConversationTool[]) {
   if (!isRecord(value)) return false;
   if (
     ['version', 'fileId', 'reason', 'outcome', 'findings', 'impactAnalysis', 'contextRequests'].some(
@@ -99,22 +99,20 @@ function hasCapturedToolPlan(value: unknown, tools: readonly ConversationTool[])
     return false;
   const argumentsOnly =
     Object.keys(value).length === 3 && 'path' in value && 'startLine' in value && 'endLine' in value;
-  return tools.some((tool) => {
-    if (tool.route.kind !== 'capture') return false;
+  for (const tool of tools) {
+    if (tool.route.kind !== 'capture') continue;
     const args =
       value.name === tool.definition.name && isRecord(value.input)
         ? value.input
         : argumentsOnly && tool.route.name === 'read_file'
           ? value
           : undefined;
-    if (args === undefined) return false;
-    try {
-      return compileModelSchema(tool.definition.parameters)(args);
-    } catch {
-      return false;
-    }
-  });
-}
+    if (args === undefined) continue;
+    const validate = yield* compileModelSchema(tool.definition.parameters).pipe(Effect.orElseSucceed(() => undefined));
+    if (validate !== undefined && validate(args)) return true;
+  }
+  return false;
+});
 
 function capturedCitationData(
   authority: AuthoritativeReviewContext,
@@ -669,7 +667,7 @@ export class ReviewEngine {
                   failed.failure.code === 'model-output-schema' &&
                   checkpoint !== undefined &&
                   context.binding.capabilities.tools &&
-                  hasCapturedToolPlan(checkpoint.rejectedCandidate, context.reviewTools);
+                  (yield* hasCapturedToolPlan(checkpoint.rejectedCandidate, context.reviewTools));
                 // Document finalization stays tool-free. Protocol repair can reoffer only existing capture routes.
                 // Neither path executes or converts the rejected content into a call.
                 finalizeDocument =

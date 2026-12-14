@@ -1,12 +1,28 @@
 ---
 docId: R03
 verified: "95b4c2d30a4f1211aff79074358dda4201be4960"
+updatedFor: "Issue #333, based on b7ca749"
 status: implemented
 ---
 
 # Errors and diagnostic propagation
 
 Diagnostics belong to different layers. Raw provider/tool errors are not authoritative review findings. Safe application diagnostics can replace detailed causes.
+
+## Recoverable Effect failures
+
+Issue #333 changes the internal failure contracts below. The fixed source links at the end of this page describe the preceding baseline, not these API changes.
+
+- `parseConfiguration`, `configurationPath`, configuration-key lookup and `parseReviewEligibilityPolicy` return Effects. Callers yield them instead of calling a throwing parser inside a generator. Configuration failures keep their safe code, field and range.
+- `RunBudget.make` validates limits in the error channel. Budget admission and settlement use synchronous `Result.gen` transactions inside a lazy Effect boundary. This keeps each allowance check and its ledger writes together, with no scheduler yield between them. Invalid usage still poisons later checks. Observed response overruns remain accounted before refusal.
+- `compileZodSchema`, `compileSchema` and `compileModelSchema` return Effects. Invalid input schemas fail compilation. Hardcoded artifact schemas are compiled once at module initialization; an invalid hardcoded schema remains a construction defect. Native SDK adapters bridge compilation at their Promise boundary.
+- Manifest, Git path and UTF-8 parsing return recoverable errors. Malformed capture input must not escape a generator as an Effect defect. Capture cleanup and the existing safe composition diagnostics still apply.
+- Warmup request, plan and observation checks use Effect failures. Invalid observations stay invalid, do not publish partial metadata, and do not become successful readiness claims.
+- `readReviewProjection` and the review formatters return Effects. A forged projection, invalid forge scope, unknown file/finding or oversized output fails in the error channel. The writer still writes authoritative JSON before Markdown; a later presentation failure does not erase those files.
+
+This is not a zero-exception runtime. Synchronous model, MCP and review-document validators still have exception contracts. SDK callbacks and Promise transport adapters also retain exceptions at their interfaces. The migration does not convert optional observer failures into fatal review failures.
+
+Regression tests inspect `Effect.result` to distinguish recoverable failures from defects. Existing CLI, formatter, capture and loopback tests also check the unchanged observable behavior.
 
 ## Startup and capture
 

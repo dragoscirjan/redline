@@ -1,5 +1,8 @@
+import { Effect } from 'effect';
 import { describe, expect, it, vi } from 'vitest';
-import { compileSchema, jsonBytes } from './schema.ts';
+import { compileSchema as compileSchemaEffect, jsonBytes } from './schema.ts';
+
+const compileSchema = (...args: Parameters<typeof compileSchemaEffect>) => Effect.runSync(compileSchemaEffect(...args));
 
 describe('bounded JSON, unit', () => {
   it.each([

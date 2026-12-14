@@ -10,58 +10,62 @@ import type { SchemaValidator } from '../schema.ts';
 import { BudgetFailure } from './budget.ts';
 import type { WarmupContext, WarmupOperation, WarmupRequest } from './warmup.ts';
 
-export function snapshotWarmupRequest(value: unknown): WarmupRequest {
-  jsonBytes(value, 131072);
-  const input = record(JSON.parse(JSON.stringify(value)));
-  keys(input, [
-    'binding',
-    'controls',
-    'components',
-    'indexing',
-    ...(Object.hasOwn(input, 'outputMode') ? ['outputMode'] : []),
-  ]);
+export const snapshotWarmupRequest = Effect.fnUntraced(function* (
+  value: unknown,
+): Effect.fn.Return<WarmupRequest, Error> {
+  yield* Effect.try(() => jsonBytes(value, 131072));
+  const input = yield* Effect.try(() => record(JSON.parse(JSON.stringify(value))));
+  yield* Effect.try(() =>
+    keys(input, [
+      'binding',
+      'controls',
+      'components',
+      'indexing',
+      ...(Object.hasOwn(input, 'outputMode') ? ['outputMode'] : []),
+    ]),
+  );
   if (input.outputMode !== undefined && input.outputMode !== 'portable-json' && input.outputMode !== 'json-object')
-    throw new Error('Invalid warmup output mode');
-  parseModelBinding(input.binding);
-  const controls = record(input.controls);
+    return yield* Effect.fail(new Error('Invalid warmup output mode'));
+  yield* Effect.try(() => parseModelBinding(input.binding));
+  const controls = yield* Effect.try(() => record(input.controls));
   if (
     !Object.hasOwn(controls, 'maxOutputTokens') ||
     !Object.hasOwn(controls, 'limits') ||
     Object.keys(controls).some((key) => !['maxOutputTokens', 'limits', 'reasoning', 'temperature'].includes(key))
   )
-    throw new Error('Invalid warmup controls');
-  const components = record(input.components);
+    return yield* Effect.fail(new Error('Invalid warmup controls'));
+  const components = yield* Effect.try(() => record(input.components));
   const aliases = new Set<string>();
   for (const id of new Set([...WARMUP_COMPONENTS, ...Object.keys(components)])) {
-    name(id);
+    yield* Effect.try(() => name(id));
     const alias = componentProbeAlias(id);
-    if (aliases.has(alias)) throw new Error('Colliding warmup component aliases');
+    if (aliases.has(alias)) return yield* Effect.fail(new Error('Colliding warmup component aliases'));
     aliases.add(alias);
   }
-  function operation(value: unknown): void {
-    const selected = record(value);
-    keys(selected, ['call', 'resultSchema']);
-    const call = record(selected.call);
-    keys(call, ['kind', 'connectionId', 'name', 'arguments']);
-    if (call.kind !== 'mcp') throw new Error('Warmup requires MCP operations');
-    name(call.connectionId);
-    name(call.name);
-    record(call.arguments);
-    record(selected.resultSchema);
-  }
-  for (const component of Object.values(components)) if (component !== null) operation(component);
-  const indexing = record(input.indexing);
-  if (indexing.mode === 'disabled') keys(indexing, ['mode']);
+  const operation = Effect.fnUntraced(function* (value: unknown) {
+    const selected = yield* Effect.try(() => record(value));
+    yield* Effect.try(() => keys(selected, ['call', 'resultSchema']));
+    const call = yield* Effect.try(() => record(selected.call));
+    yield* Effect.try(() => keys(call, ['kind', 'connectionId', 'name', 'arguments']));
+    if (call.kind !== 'mcp') return yield* Effect.fail(new Error('Warmup requires MCP operations'));
+    yield* Effect.try(() => name(call.connectionId));
+    yield* Effect.try(() => name(call.name));
+    yield* Effect.try(() => record(call.arguments));
+    yield* Effect.try(() => record(selected.resultSchema));
+  });
+  for (const component of Object.values(components)) if (component !== null) yield* operation(component);
+  const indexing = yield* Effect.try(() => record(input.indexing));
+  if (indexing.mode === 'disabled') yield* Effect.try(() => keys(indexing, ['mode']));
   else {
-    keys(indexing, ['mode', 'provider', 'required', 'probe', 'indexOrReuse', 'query']);
+    yield* Effect.try(() => keys(indexing, ['mode', 'provider', 'required', 'probe', 'indexOrReuse', 'query']));
     if (indexing.mode !== 'selected' || typeof indexing.required !== 'boolean')
-      throw new Error('Invalid indexing selection');
-    name(indexing.provider);
-    for (const key of ['probe', 'indexOrReuse', 'query']) operation(indexing[key]);
+      return yield* Effect.fail(new Error('Invalid indexing selection'));
+    yield* Effect.try(() => name(indexing.provider));
+    for (const key of ['probe', 'indexOrReuse', 'query']) yield* operation(indexing[key]);
   }
   // The closed input checks establish the plan; native conversation controls are also validated by its executor.
   return input as unknown as WarmupRequest;
-}
+});
 
 function componentProbeAlias(id: string): string {
   // Native tool names allow 64 characters, including the legacy probe_ prefix.
@@ -77,7 +81,7 @@ interface PlannedOperation {
   readonly requires?: OperationObservation;
   readonly indexStage?: 'prepare' | 'query';
 }
-export function prepareWarmupTools(
+export const prepareWarmupTools = Effect.fnUntraced(function* (
   request: WarmupRequest,
   context: WarmupContext,
   components: WarmupReport['components'],
@@ -95,7 +99,7 @@ export function prepareWarmupTools(
     persistence: 'unknown',
     databasePath: null,
   };
-  function add(
+  const add = Effect.fnUntraced(function* (
     alias: string,
     operation: WarmupOperation,
     observation: OperationObservation,
@@ -103,8 +107,9 @@ export function prepareWarmupTools(
     indexStage?: 'prepare' | 'query',
   ) {
     const call = operation.call;
-    if (call.kind !== 'mcp') throw new Error('Warmup requires explicitly configured MCP operations');
-    const validate = compileSchema(operation.resultSchema, 16384);
+    if (call.kind !== 'mcp')
+      return yield* Effect.fail(new Error('Warmup requires explicitly configured MCP operations'));
+    const validate = yield* compileSchema(operation.resultSchema, 16384);
     if (!catalogs.get(call.connectionId)?.some((tool) => tool.name === call.name)) return false;
     plan.set(alias, {
       operation,
@@ -122,18 +127,18 @@ export function prepareWarmupTools(
       route: { kind: 'mcp', connectionId: call.connectionId, name: alias },
     });
     return true;
-  }
+  });
   for (const [id, component] of Object.entries(components)) {
     const operation = request.components[id];
-    if (operation != null && component.discovered) add(componentProbeAlias(id), operation, component.probe);
+    if (operation != null && component.discovered) yield* add(componentProbeAlias(id), operation, component.probe);
   }
   if (request.indexing.mode === 'selected') {
     const selected = request.indexing;
     if (
-      add('index_probe', selected.probe, indexing.probe) &&
-      add('index_prepare', selected.indexOrReuse, indexing.indexOrReuse, indexing.probe, 'prepare')
+      (yield* add('index_probe', selected.probe, indexing.probe)) &&
+      (yield* add('index_prepare', selected.indexOrReuse, indexing.indexOrReuse, indexing.probe, 'prepare'))
     )
-      add('index_query', selected.query, indexing.query, indexing.indexOrReuse, 'query');
+      yield* add('index_query', selected.query, indexing.query, indexing.indexOrReuse, 'query');
   }
   const observationError = (): ReviewToolResult => ({
     status: 'tool-error',
@@ -163,50 +168,51 @@ export function prepareWarmupTools(
             return result;
           }
           const changes: Partial<typeof metadata> = {};
-          yield* Effect.try({
-            try: () => {
-              jsonBytes(result.structuredContent, 65536);
-              if (!selected.validate(result.structuredContent)) throw new Error('Invalid warmup observation');
-              if (selected.indexStage === undefined) return;
-              const data = record(result.structuredContent);
-              const snapshot = toolContext.capture.contextSnapshot;
+          yield* Effect.gen(function* () {
+            yield* Effect.try(() => jsonBytes(result.structuredContent, 65536));
+            if (!selected.validate(result.structuredContent))
+              return yield* Effect.fail(new Error('Invalid warmup observation'));
+            if (selected.indexStage === undefined) return;
+            const data = yield* Effect.try(() => record(result.structuredContent));
+            const snapshot = toolContext.capture.contextSnapshot;
+            if (
+              snapshot === undefined ||
+              data.repository !== snapshot.repository ||
+              data.head !== snapshot.head ||
+              data.sourceDirectory !== toolContext.capture.sourceDirectory
+            )
+              return yield* Effect.fail(new Error('Warmup identity mismatch'));
+            if (selected.indexStage === 'prepare') {
+              if (data.action !== 'index' && data.action !== 'reuse')
+                return yield* Effect.fail(new Error('Missing index operation'));
+              changes.action = data.action;
+            } else if (
+              data.action !== 'query' ||
+              !Array.isArray(data.matches) ||
+              data.matches.length === 0 ||
+              data.matches.some((path: unknown) => typeof path !== 'string')
+            )
+              return yield* Effect.fail(new Error('Missing query evidence'));
+            if (data.persistence !== undefined) {
               if (
-                snapshot === undefined ||
-                data.repository !== snapshot.repository ||
-                data.head !== snapshot.head ||
-                data.sourceDirectory !== toolContext.capture.sourceDirectory
+                data.persistence !== 'shared' &&
+                data.persistence !== 'session-only' &&
+                data.persistence !== 'unknown'
               )
-                throw new Error('Warmup identity mismatch');
-              if (selected.indexStage === 'prepare') {
-                if (data.action !== 'index' && data.action !== 'reuse') throw new Error('Missing index operation');
-                changes.action = data.action;
-              } else if (
-                data.action !== 'query' ||
-                !Array.isArray(data.matches) ||
-                data.matches.length === 0 ||
-                data.matches.some((path: unknown) => typeof path !== 'string')
-              )
-                throw new Error('Missing query evidence');
-              if (data.persistence !== undefined) {
-                if (
-                  data.persistence !== 'shared' &&
-                  data.persistence !== 'session-only' &&
-                  data.persistence !== 'unknown'
-                )
-                  throw new Error('Invalid persistence observation');
-                changes.persistence = data.persistence;
-              }
-              if (data.databasePath !== undefined) {
-                if (data.databasePath !== null && typeof data.databasePath !== 'string')
-                  throw new Error('Invalid database path observation');
-                changes.databasePath = data.databasePath;
-              }
-            },
-            catch: () => {
+                return yield* Effect.fail(new Error('Invalid persistence observation'));
+              changes.persistence = data.persistence;
+            }
+            if (data.databasePath !== undefined) {
+              if (data.databasePath !== null && typeof data.databasePath !== 'string')
+                return yield* Effect.fail(new Error('Invalid database path observation'));
+              changes.databasePath = data.databasePath;
+            }
+          }).pipe(
+            Effect.mapError(() => {
               selected.observation.status = 'invalid';
               return new Error('Invalid warmup observation');
-            },
-          });
+            }),
+          );
           if (selected.indexStage === 'query') {
             // The result contract established a non-empty array of paths.
             const paths = record(result.structuredContent).matches as string[];
@@ -252,4 +258,4 @@ export function prepareWarmupTools(
       }),
   };
   return { definitions, tools, metadata };
-}
+});

@@ -66,9 +66,9 @@ export function withWarmupProgress<A, E, R>(
                 ? 'stopped'
                 : 'failed';
           output.write(`${output.isTTY ? '\r\u001b[2K' : ''}Warmup ${outcome}.\n`);
-          if (state.outputFailed) throw failed();
+          return state.outputFailed;
         },
         catch: failed,
-      }),
+      }).pipe(Effect.flatMap((outputFailed) => (outputFailed ? Effect.fail(failed()) : Effect.void))),
   );
 }

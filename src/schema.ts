@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import * as z from 'zod';
 
 const type = z.enum(['object', 'array', 'string', 'number', 'integer', 'boolean', 'null']);
@@ -53,127 +54,144 @@ function jsonKey(value: unknown): string | undefined {
 }
 
 /** JSON Schema wire contracts stay unchanged. Zod owns validation, not coercion or repair. */
-export function compileZodSchema(schema: unknown): SchemaValidator {
-  const compile = (raw: unknown): z.ZodType => {
-    if (typeof raw === 'boolean') return raw ? z.unknown() : z.never();
-    const node = nodeSchema.parse(raw);
-    const types = node.type === undefined ? [] : Array.isArray(node.type) ? node.type : [node.type];
-    if (new Set(types).size !== types.length || (types.length > 1 && (types.length !== 2 || !types.includes('null'))))
-      throw new Error('Unsupported schema types');
-    const uses = (names: (keyof SchemaNode)[], expected: string[]) => {
-      if (names.some((name) => node[name] !== undefined) && !types.some((name) => expected.includes(name)))
-        throw new Error('Schema keyword type mismatch');
-    };
-    uses(['properties', 'required', 'additionalProperties'], ['object']);
-    uses(['items', 'minItems', 'maxItems'], ['array']);
-    uses(['minLength', 'maxLength'], ['string']);
-    uses(['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf'], ['number', 'integer']);
-    if (node.required !== undefined && new Set(node.required).size !== node.required.length)
-      throw new Error('Duplicate required field');
-    const declared = typeof raw === 'object' && raw !== null && 'properties' in raw ? raw.properties : undefined;
-    if (
-      node.additionalProperties === false &&
-      node.required?.some((key) => declared === null || typeof declared !== 'object' || !Object.hasOwn(declared, key))
-    )
-      throw new Error('Undeclared required field');
-    const members = node.enum?.map(jsonKey);
-    const enumeration = members === undefined ? undefined : new Set(members);
-    if (members !== undefined && (enumeration?.size !== members.length || enumeration?.has(undefined) === true))
-      throw new Error('Invalid enum members');
-    const constant = Object.hasOwn(node, 'const') ? jsonKey(node.const) : undefined;
-    if (Object.hasOwn(node, 'const') && constant === undefined) throw new Error('Invalid constant');
-    const typed = (name: z.infer<typeof type>): z.ZodType => {
-      if (name === 'null') return z.null();
-      if (name === 'boolean') return z.boolean();
-      if (name === 'string') {
-        return z.string().superRefine((value, context) => {
-          // JSON Schema counts Unicode code points, not UTF-16 code units.
-          const length = Array.from(value).length;
-          if (node.minLength !== undefined && length < node.minLength)
-            context.addIssue({ code: 'custom', params: { keyword: 'minLength' }, message: 'minLength' });
-          if (node.maxLength !== undefined && length > node.maxLength)
-            context.addIssue({ code: 'custom', params: { keyword: 'maxLength' }, message: 'maxLength' });
-        });
-      }
-      if (name === 'number' || name === 'integer') {
-        return z.number().superRefine((value, context) => {
-          const fail = (keyword: string) => context.addIssue({ code: 'custom', params: { keyword }, message: keyword });
-          if (name === 'integer' && !Number.isInteger(value)) fail('type');
-          if (node.minimum !== undefined && value < node.minimum) fail('minimum');
-          if (node.maximum !== undefined && value > node.maximum) fail('maximum');
-          if (node.exclusiveMinimum !== undefined && value <= node.exclusiveMinimum) fail('exclusiveMinimum');
-          if (node.exclusiveMaximum !== undefined && value >= node.exclusiveMaximum) fail('exclusiveMaximum');
-          if (node.multipleOf !== undefined && !Number.isInteger(value / node.multipleOf)) fail('multipleOf');
-        });
-      }
-      if (name === 'array') {
-        let array = z.array(node.items === undefined ? z.unknown() : compile(node.items));
-        if (node.minItems !== undefined) array = array.min(node.minItems);
-        if (node.maxItems !== undefined) array = array.max(node.maxItems);
-        return array;
-      }
-      const shape = Object.fromEntries(
-        Object.entries(node.properties ?? {}).map(([key, child]) => [key, compile(child)]),
-      );
-      const required = new Set(node.required ?? []);
-      for (const [key, child] of Object.entries(shape)) if (!required.has(key)) shape[key] = child.optional();
-      const additional =
-        node.additionalProperties !== undefined && typeof node.additionalProperties !== 'boolean'
-          ? compile(node.additionalProperties)
-          : undefined;
-      let object: z.ZodType =
-        node.additionalProperties === false
-          ? z.strictObject(shape)
-          : additional !== undefined
-            ? z.object(shape).catchall(additional)
-            : z.looseObject(shape);
-      const requiredProperties = z.unknown().superRefine((value, context) => {
-        if (value === null || typeof value !== 'object' || Array.isArray(value)) return;
-        // Zod omits this own key before catchall validation. Validate it without changing the input.
-        if (additional !== undefined && Object.hasOwn(value, '__proto__') && !Object.hasOwn(shape, '__proto__')) {
-          const checked = additional.safeParse(Reflect.get(value, '__proto__'));
-          if (!checked.success)
-            for (const issue of checked.error.issues)
-              context.addIssue({ ...issue, path: ['__proto__', ...issue.path] });
-        }
-        for (const key of required)
-          if (!Object.hasOwn(value, key) || Reflect.get(value, key) === undefined)
-            context.addIssue({ code: 'custom', path: [key], params: { keyword: 'required' }, message: 'required' });
+export const compileZodSchema = Effect.fnUntraced(function* (
+  schema: unknown,
+): Effect.fn.Return<SchemaValidator, Error> {
+  const compile = (raw: unknown): Effect.Effect<z.ZodType, Error> =>
+    Effect.gen(function* () {
+      if (typeof raw === 'boolean') return raw ? z.unknown() : z.never();
+      const node = yield* Effect.try({
+        try: () => nodeSchema.parse(raw),
+        catch: () => new Error('Invalid schema node'),
       });
-      // Presence does not declare a property or permit it under additionalProperties: false.
-      // Copy own data only; inherited values cannot satisfy JSON Schema properties.
-      object = z.preprocess(
-        (value) =>
-          value !== null && typeof value === 'object' && !Array.isArray(value)
-            ? Object.assign(Object.create(null) as Record<string, unknown>, Object.fromEntries(Object.entries(value)))
-            : value,
-        object,
-      );
-      return requiredProperties.pipe(object);
-    };
-    const nonNull = types.find((name) => name !== 'null');
-    const first = types[0];
-    const result: z.ZodType =
-      first === undefined
-        ? z.unknown()
-        : types.length === 1
-          ? typed(first)
-          : nonNull === undefined
-            ? z.null()
-            : typed(nonNull).nullable();
-    // Zod's JSON Schema importer short-circuits enum/const siblings and literal object equality.
-    // Keep every sibling constraint and JSON structural equality, including null-prototype data.
-    const equality = z.unknown().superRefine((value, context) => {
-      if (enumeration === undefined && constant === undefined) return;
-      const key = jsonKey(value);
-      if (enumeration !== undefined && !enumeration.has(key))
-        context.addIssue({ code: 'custom', params: { keyword: 'enum' }, message: 'enum' });
-      if (constant !== undefined && key !== constant)
-        context.addIssue({ code: 'custom', params: { keyword: 'const' }, message: 'const' });
+      const types = node.type === undefined ? [] : Array.isArray(node.type) ? node.type : [node.type];
+      if (new Set(types).size !== types.length || (types.length > 1 && (types.length !== 2 || !types.includes('null'))))
+        return yield* Effect.fail(new Error('Unsupported schema types'));
+      const uses = Effect.fnUntraced(function* (names: (keyof SchemaNode)[], expected: string[]) {
+        if (names.some((name) => node[name] !== undefined) && !types.some((name) => expected.includes(name)))
+          return yield* Effect.fail(new Error('Schema keyword type mismatch'));
+      });
+      yield* uses(['properties', 'required', 'additionalProperties'], ['object']);
+      yield* uses(['items', 'minItems', 'maxItems'], ['array']);
+      yield* uses(['minLength', 'maxLength'], ['string']);
+      yield* uses(['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf'], ['number', 'integer']);
+      if (node.required !== undefined && new Set(node.required).size !== node.required.length)
+        return yield* Effect.fail(new Error('Duplicate required field'));
+      const declared = typeof raw === 'object' && raw !== null && 'properties' in raw ? raw.properties : undefined;
+      if (
+        node.additionalProperties === false &&
+        node.required?.some((key) => declared === null || typeof declared !== 'object' || !Object.hasOwn(declared, key))
+      )
+        return yield* Effect.fail(new Error('Undeclared required field'));
+      const members = node.enum?.map(jsonKey);
+      const enumeration = members === undefined ? undefined : new Set(members);
+      if (members !== undefined && (enumeration?.size !== members.length || enumeration?.has(undefined) === true))
+        return yield* Effect.fail(new Error('Invalid enum members'));
+      const constant = Object.hasOwn(node, 'const') ? jsonKey(node.const) : undefined;
+      if (Object.hasOwn(node, 'const') && constant === undefined)
+        return yield* Effect.fail(new Error('Invalid constant'));
+      const typed = (name: z.infer<typeof type>): Effect.Effect<z.ZodType, Error> =>
+        Effect.gen(function* () {
+          if (name === 'null') return z.null();
+          if (name === 'boolean') return z.boolean();
+          if (name === 'string') {
+            return z.string().superRefine((value, context) => {
+              // JSON Schema counts Unicode code points, not UTF-16 code units.
+              const length = Array.from(value).length;
+              if (node.minLength !== undefined && length < node.minLength)
+                context.addIssue({ code: 'custom', params: { keyword: 'minLength' }, message: 'minLength' });
+              if (node.maxLength !== undefined && length > node.maxLength)
+                context.addIssue({ code: 'custom', params: { keyword: 'maxLength' }, message: 'maxLength' });
+            });
+          }
+          if (name === 'number' || name === 'integer') {
+            return z.number().superRefine((value, context) => {
+              const fail = (keyword: string) =>
+                context.addIssue({ code: 'custom', params: { keyword }, message: keyword });
+              if (name === 'integer' && !Number.isInteger(value)) fail('type');
+              if (node.minimum !== undefined && value < node.minimum) fail('minimum');
+              if (node.maximum !== undefined && value > node.maximum) fail('maximum');
+              if (node.exclusiveMinimum !== undefined && value <= node.exclusiveMinimum) fail('exclusiveMinimum');
+              if (node.exclusiveMaximum !== undefined && value >= node.exclusiveMaximum) fail('exclusiveMaximum');
+              if (node.multipleOf !== undefined && !Number.isInteger(value / node.multipleOf)) fail('multipleOf');
+            });
+          }
+          if (name === 'array') {
+            let array = z.array(node.items === undefined ? z.unknown() : yield* compile(node.items));
+            if (node.minItems !== undefined) array = array.min(node.minItems);
+            if (node.maxItems !== undefined) array = array.max(node.maxItems);
+            return array;
+          }
+          const shape: Record<string, z.ZodType> = {};
+          for (const [key, child] of Object.entries(node.properties ?? {}))
+            Object.defineProperty(shape, key, {
+              value: yield* compile(child),
+              enumerable: true,
+              configurable: true,
+              writable: true,
+            });
+          const required = new Set(node.required ?? []);
+          for (const [key, child] of Object.entries(shape)) if (!required.has(key)) shape[key] = child.optional();
+          const additional =
+            node.additionalProperties !== undefined && typeof node.additionalProperties !== 'boolean'
+              ? yield* compile(node.additionalProperties)
+              : undefined;
+          let object: z.ZodType =
+            node.additionalProperties === false
+              ? z.strictObject(shape)
+              : additional !== undefined
+                ? z.object(shape).catchall(additional)
+                : z.looseObject(shape);
+          const requiredProperties = z.unknown().superRefine((value, context) => {
+            if (value === null || typeof value !== 'object' || Array.isArray(value)) return;
+            // Zod omits this own key before catchall validation. Validate it without changing the input.
+            if (additional !== undefined && Object.hasOwn(value, '__proto__') && !Object.hasOwn(shape, '__proto__')) {
+              const checked = additional.safeParse(Reflect.get(value, '__proto__'));
+              if (!checked.success)
+                for (const issue of checked.error.issues)
+                  context.addIssue({ ...issue, path: ['__proto__', ...issue.path] });
+            }
+            for (const key of required)
+              if (!Object.hasOwn(value, key) || Reflect.get(value, key) === undefined)
+                context.addIssue({ code: 'custom', path: [key], params: { keyword: 'required' }, message: 'required' });
+          });
+          // Presence does not declare a property or permit it under additionalProperties: false.
+          // Copy own data only; inherited values cannot satisfy JSON Schema properties.
+          object = z.preprocess(
+            (value) =>
+              value !== null && typeof value === 'object' && !Array.isArray(value)
+                ? Object.assign(
+                    Object.create(null) as Record<string, unknown>,
+                    Object.fromEntries(Object.entries(value)),
+                  )
+                : value,
+            object,
+          );
+          return requiredProperties.pipe(object);
+        });
+      const nonNull = types.find((name) => name !== 'null');
+      const first = types[0];
+      const result: z.ZodType =
+        first === undefined
+          ? z.unknown()
+          : types.length === 1
+            ? yield* typed(first)
+            : nonNull === undefined
+              ? z.null()
+              : (yield* typed(nonNull)).nullable();
+      // Zod's JSON Schema importer short-circuits enum/const siblings and literal object equality.
+      // Keep every sibling constraint and JSON structural equality, including null-prototype data.
+      const equality = z.unknown().superRefine((value, context) => {
+        if (enumeration === undefined && constant === undefined) return;
+        const key = jsonKey(value);
+        if (enumeration !== undefined && !enumeration.has(key))
+          context.addIssue({ code: 'custom', params: { keyword: 'enum' }, message: 'enum' });
+        if (constant !== undefined && key !== constant)
+          context.addIssue({ code: 'custom', params: { keyword: 'const' }, message: 'const' });
+      });
+      return equality.pipe(result);
     });
-    return equality.pipe(result);
-  };
-  const compiled = compile(schema);
+  const compiled = yield* compile(schema);
   const location = (issue: z.core.$ZodIssue, input: unknown): SchemaIssue => {
     let current = schema,
       value = input,
@@ -223,4 +241,4 @@ export function compileZodSchema(schema: unknown): SchemaValidator {
     { schema, errors: null as readonly SchemaIssue[] | null },
   );
   return validate;
-}
+});

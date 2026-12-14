@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { Effect } from 'effect';
 
 export const REVIEW_ELIGIBILITY_POLICY_VERSION = 1 as const;
 export const DEFAULT_REVIEW_ELIGIBILITY_PATH = '.redline/review-eligibility.json';
@@ -43,75 +44,78 @@ function isRecord(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function assertOnlyKeys(value: JsonObject, allowed: readonly string[], label: string): void {
+const assertOnlyKeys = Effect.fnUntraced(function* (value: JsonObject, allowed: readonly string[], label: string) {
   const allowedKeys = new Set(allowed);
   for (const key of Object.keys(value)) {
-    if (!allowedKeys.has(key)) throw new Error(`${label} contains an unsupported field: ${key}`);
+    if (!allowedKeys.has(key)) return yield* Effect.fail(new Error(`${label} contains an unsupported field: ${key}`));
   }
-}
+});
 
-function boundedText(value: unknown, maximum: number, label: string): string {
+const boundedText = Effect.fnUntraced(function* (value: unknown, maximum: number, label: string) {
   if (typeof value !== 'string' || value.length === 0 || value.length > maximum) {
-    throw new Error(`${label} is invalid`);
+    return yield* Effect.fail(new Error(`${label} is invalid`));
   }
   if (value !== value.trim() || CONTROL_CHARACTER_PATTERN.test(value)) {
-    throw new Error(`${label} is invalid`);
+    return yield* Effect.fail(new Error(`${label} is invalid`));
   }
   return value;
-}
+});
 
-function validatePattern(value: unknown, label: string): string {
-  const pattern = boundedText(value, MAX_REVIEW_ELIGIBILITY_PATTERN_CHARS, label);
+const validatePattern = Effect.fnUntraced(function* (value: unknown, label: string) {
+  const pattern = yield* boundedText(value, MAX_REVIEW_ELIGIBILITY_PATTERN_CHARS, label);
   if (pattern.startsWith('/') || pattern.endsWith('/') || pattern.includes('\\')) {
-    throw new Error(`${label} must be a repository-relative slash-separated glob`);
+    return yield* Effect.fail(new Error(`${label} must be a repository-relative slash-separated glob`));
   }
   const segments = pattern.split('/');
   if (segments.some((segment) => segment.length === 0 || segment === '.' || segment === '..')) {
-    throw new Error(`${label} contains an invalid path segment`);
+    return yield* Effect.fail(new Error(`${label} contains an invalid path segment`));
   }
   if (segments.some((segment) => segment.includes('**') && segment !== '**')) {
-    throw new Error(`${label} supports ** only as a complete path segment`);
+    return yield* Effect.fail(new Error(`${label} supports ** only as a complete path segment`));
   }
   return pattern;
-}
+});
 
-export function parseReviewEligibilityPolicy(raw: string): ReviewEligibilityPolicy {
+export const parseReviewEligibilityPolicy = Effect.fnUntraced(function* (
+  raw: string,
+): Effect.fn.Return<ReviewEligibilityPolicy, Error> {
   if (Buffer.byteLength(raw, 'utf8') > MAX_REVIEW_ELIGIBILITY_BYTES) {
-    throw new Error('review eligibility policy exceeds its byte limit');
+    return yield* Effect.fail(new Error('review eligibility policy exceeds its byte limit'));
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw) as unknown;
-  } catch {
-    throw new Error('review eligibility policy must be valid JSON');
-  }
-  if (!isRecord(parsed)) throw new Error('review eligibility policy must be an object');
-  assertOnlyKeys(parsed, ['version', 'include', 'exclude'], 'review eligibility policy');
+  const parsed = yield* Effect.try({
+    try: (): unknown => JSON.parse(raw),
+    catch: () => new Error('review eligibility policy must be valid JSON'),
+  });
+  if (!isRecord(parsed)) return yield* Effect.fail(new Error('review eligibility policy must be an object'));
+  yield* assertOnlyKeys(parsed, ['version', 'include', 'exclude'], 'review eligibility policy');
   if (parsed.version !== REVIEW_ELIGIBILITY_POLICY_VERSION) {
-    throw new Error('review eligibility policy uses an unsupported version');
+    return yield* Effect.fail(new Error('review eligibility policy uses an unsupported version'));
   }
   if (!Array.isArray(parsed.include) || parsed.include.length > MAX_REVIEW_ELIGIBILITY_INCLUDE_RULES) {
-    throw new Error(
-      `review eligibility policy include must contain at most ${MAX_REVIEW_ELIGIBILITY_INCLUDE_RULES} rules`,
+    return yield* Effect.fail(
+      new Error(`review eligibility policy include must contain at most ${MAX_REVIEW_ELIGIBILITY_INCLUDE_RULES} rules`),
     );
   }
   if (!Array.isArray(parsed.exclude) || parsed.exclude.length > MAX_REVIEW_ELIGIBILITY_EXCLUDE_RULES) {
-    throw new Error(
-      `review eligibility policy exclude must contain at most ${MAX_REVIEW_ELIGIBILITY_EXCLUDE_RULES} rules`,
+    return yield* Effect.fail(
+      new Error(`review eligibility policy exclude must contain at most ${MAX_REVIEW_ELIGIBILITY_EXCLUDE_RULES} rules`),
     );
   }
-  const include = parsed.include.map((value, index) => validatePattern(value, `include[${index}]`));
-  const exclude = parsed.exclude.map((value, index): ReviewEligibilityExcludeRule => {
+  const include: string[] = [];
+  for (const [index, value] of parsed.include.entries())
+    include.push(yield* validatePattern(value, `include[${index}]`));
+  const exclude: ReviewEligibilityExcludeRule[] = [];
+  for (const [index, value] of parsed.exclude.entries()) {
     const label = `exclude[${index}]`;
-    if (!isRecord(value)) throw new Error(`${label} must be an object`);
-    assertOnlyKeys(value, ['pattern', 'reason'], label);
-    return {
-      pattern: validatePattern(value.pattern, `${label}.pattern`),
-      reason: boundedText(value.reason, MAX_REVIEW_ELIGIBILITY_REASON_CHARS, `${label}.reason`),
-    };
-  });
+    if (!isRecord(value)) return yield* Effect.fail(new Error(`${label} must be an object`));
+    yield* assertOnlyKeys(value, ['pattern', 'reason'], label);
+    exclude.push({
+      pattern: yield* validatePattern(value.pattern, `${label}.pattern`),
+      reason: yield* boundedText(value.reason, MAX_REVIEW_ELIGIBILITY_REASON_CHARS, `${label}.reason`),
+    });
+  }
   return Object.freeze({ version: REVIEW_ELIGIBILITY_POLICY_VERSION, include, exclude });
-}
+});
 
 function segmentPattern(pattern: string): RegExp {
   let source = '^';

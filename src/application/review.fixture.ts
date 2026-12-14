@@ -299,7 +299,7 @@ export async function runReviewFixture(
           mcp,
           tools: new ToolDispatcher(),
           warmup: new WarmupService(),
-          budget: new RunBudget(configuration.run),
+          budget: Effect.runSync(RunBudget.make(configuration.run)),
           codeContext: new CodeContextProvider(),
           engine: new ReviewEngine(),
           writer: new ReviewWriter(),

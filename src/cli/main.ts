@@ -147,8 +147,8 @@ function printReview(
   configuration: ReviewConfiguration,
   color: boolean,
   verbose: boolean,
-): Effect.Effect<void> {
-  return Effect.sync(() => {
+): Effect.Effect<void, Error> {
+  return Effect.gen(function* () {
     const redaction = new ToolAllowance();
     redaction.register(configuration.selectedCredentials);
     const redactedDirectory = redaction.redact(result.outputDirectory);
@@ -157,7 +157,7 @@ function printReview(
     const provenanceSha256 = typeof redactedDigest === 'string' ? redactedDigest : undefined;
     if (result.projection !== undefined)
       process.stdout.write(
-        formatCliReview(result.projection, {
+        yield* formatCliReview(result.projection, {
           isTTY: process.stdout.isTTY === true,
           color,
           columns: process.stdout.columns,

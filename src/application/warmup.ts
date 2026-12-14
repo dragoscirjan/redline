@@ -69,16 +69,18 @@ export class WarmupService {
   run(value: WarmupRequest, context: WarmupContext): Effect.Effect<WarmupReport, Error, Scope.Scope> {
     const execute = Effect.gen(function* () {
       const started = performance.now();
-      const request = yield* Effect.try({
-        try: () => snapshotWarmupRequest(value),
-        catch: () => new Error('Invalid warmup request'),
-      });
+      const request = yield* snapshotWarmupRequest(value).pipe(
+        Effect.mapError(() => new Error('Invalid warmup request')),
+      );
       yield* context.budget.check();
+      yield* Effect.try({
+        try: () => jsonBytes(context.secrets, 1048576),
+        catch: () => new Error('Invalid warmup redaction context'),
+      });
+      if (context.secrets.length > 1024 || context.secrets.some((value) => typeof value !== 'string'))
+        return yield* Effect.fail(new Error('Invalid warmup redaction context'));
       const redaction = yield* Effect.try({
         try: () => {
-          jsonBytes(context.secrets, 1048576);
-          if (context.secrets.length > 1024 || context.secrets.some((value) => typeof value !== 'string'))
-            throw new Error('Invalid credentials');
           const allowance = new ToolAllowance();
           for (const value of context.secrets) {
             allowance.register({ value });
@@ -158,10 +160,9 @@ export class WarmupService {
         persistence: 'unknown',
         databasePath: null,
       };
-      const planned = yield* Effect.try({
-        try: () => prepareWarmupTools(request, context, components, indexing, catalogs),
-        catch: () => new Error('Invalid warmup plan'),
-      });
+      const planned = yield* prepareWarmupTools(request, context, components, indexing, catalogs).pipe(
+        Effect.mapError(() => new Error('Invalid warmup plan')),
+      );
       const result = yield* context.conversation
         .run(
           request.binding,

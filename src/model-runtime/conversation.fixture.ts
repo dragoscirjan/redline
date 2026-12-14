@@ -1,6 +1,7 @@
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Effect } from 'effect';
 import { RunBudget } from '../application/budget.ts';
 import { McpClient } from '../mcp/client.ts';
 import { ToolDispatcher } from '../mcp/tools.ts';
@@ -51,7 +52,7 @@ export async function conversationContext(): Promise<{ context: ConversationCont
     context: {
       driver: new OpenAiDriver(),
       tools: new ToolDispatcher(),
-      budget: new RunBudget(conversationLimits),
+      budget: Effect.runSync(RunBudget.make(conversationLimits)),
       toolContext: {
         capture: { reviewDirectory, sourceDirectory, dispose: () => rm(root, { recursive: true, force: true }) },
         mcp: new McpClient({ profile: 'local' }),

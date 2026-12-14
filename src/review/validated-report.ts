@@ -48,11 +48,11 @@ function freeze(value: unknown): void {
 }
 
 /** A schema parse or a copied handle cannot establish captured-source authority. */
-export function readReviewProjection(projection: ValidatedReviewProjection): ReviewPresentation {
+export const readReviewProjection = Effect.fnUntraced(function* (projection: ValidatedReviewProjection) {
   const view = projections.get(projection);
-  if (view === undefined) throw new Error('Expected a core-validated review projection');
+  if (view === undefined) return yield* Effect.fail(new Error('Expected a core-validated review projection'));
   return view;
-}
+});
 
 function redactDocument(value: ReviewDocument, redaction: RedactionContext): ReviewDocument {
   const allowance = new ToolAllowance();
@@ -73,18 +73,19 @@ function redactDocument(value: ReviewDocument, redaction: RedactionContext): Rev
   return document;
 }
 
-function present(document: ReviewDocument) {
+const present = Effect.fnUntraced(function* (document: ReviewDocument) {
   const aggregate = document.records.flatMap((record) =>
     record.findings.map((finding) => ({ ...finding, triggerFileId: record.fileId, triggerPath: record.path })),
   );
-  if (JSON.stringify(aggregate) !== JSON.stringify(document.findings)) throw new Error('Aggregate findings mismatch');
+  if (JSON.stringify(aggregate) !== JSON.stringify(document.findings))
+    return yield* Effect.fail(new Error('Aggregate findings mismatch'));
   if (
     JSON.stringify(derivePullRequestVerdict(document.findings, document.coverage)) !==
       JSON.stringify(document.verdict) ||
     JSON.stringify(synthesizeReview(document.findings, document.synthesis.budgets)) !==
       JSON.stringify(document.synthesis)
   )
-    throw new Error('Review policy projection mismatch');
+    return yield* Effect.fail(new Error('Review policy projection mismatch'));
   const view: ReviewPresentation = {
     status: document.status,
     identity: document.identity,
@@ -111,7 +112,7 @@ function present(document: ReviewDocument) {
   const projection = Object.freeze({ [validated]: true as const });
   projections.set(projection, view);
   return { document, projection };
-}
+});
 
 function validationError(error: unknown): Error {
   return error instanceof Error ? error : new Error('Review validation failed');
@@ -168,41 +169,46 @@ export const validateReviewForPresentation = Effect.fnUntraced(function* (
       candidates,
       record.impactAnalysis?.callers,
     );
-    yield* Effect.try({
-      try: () => {
-        if (record.sourceDigest !== undefined && authorityDigest(context) !== record.sourceDigest)
-          throw new Error('Captured source changed before persistence');
-        if (record.outcome !== 'omitted' && record.sourceDigest === undefined)
-          throw new Error('Missing source provenance');
-        if (record.impactAnalysis !== undefined)
-          validateImpact(record.impactAnalysis, context, false, record.impactAnalysis.indexQueryObserved);
-        else if (record.outcome !== 'omitted') throw new Error('Missing impact report');
-        for (const [index, candidate] of candidates.entries()) {
-          const checked = validator.validateFinding(candidate, context);
-          const published = record.findings[index];
-          if (published === undefined || checked.id !== published.id) throw new Error('Finding identity mismatch');
-          if (published.suggestion !== undefined) {
-            const revision = published.side === 'RIGHT' ? context.head : context.base;
-            const path =
-              published.side === 'RIGHT' ? context.file.newPath : (context.file.oldPath ?? context.file.newPath);
-            const span = context.sources
-              .find((source) => source.revision === revision && source.path === path)
-              ?.text.split('\n')
-              .slice(published.startLine - 1, published.endLine);
-            const lines = published.suggestion.split('\n');
-            if (
-              span === undefined ||
-              span.length > 200 ||
-              Buffer.byteLength(span.join('\n')) > 16384 ||
-              span.some((line, index) => lines[index] !== '-' + line) ||
-              lines.slice(span.length).some((line) => !line.startsWith('+'))
-            )
-              throw new Error('Replacement differs from the authoritative span');
-          }
+    yield* Effect.gen(function* () {
+      if (record.sourceDigest !== undefined && authorityDigest(context) !== record.sourceDigest)
+        return yield* Effect.fail(new Error('Captured source changed before persistence'));
+      if (record.outcome !== 'omitted' && record.sourceDigest === undefined)
+        return yield* Effect.fail(new Error('Missing source provenance'));
+      const impact = record.impactAnalysis;
+      if (impact !== undefined)
+        yield* Effect.try({
+          try: () => validateImpact(impact, context, false, impact.indexQueryObserved),
+          catch: validationError,
+        });
+      else if (record.outcome !== 'omitted') return yield* Effect.fail(new Error('Missing impact report'));
+      for (const [index, candidate] of candidates.entries()) {
+        const checked = yield* Effect.try({
+          try: () => validator.validateFinding(candidate, context),
+          catch: validationError,
+        });
+        const published = record.findings[index];
+        if (published === undefined || checked.id !== published.id)
+          return yield* Effect.fail(new Error('Finding identity mismatch'));
+        if (published.suggestion !== undefined) {
+          const revision = published.side === 'RIGHT' ? context.head : context.base;
+          const path =
+            published.side === 'RIGHT' ? context.file.newPath : (context.file.oldPath ?? context.file.newPath);
+          const span = context.sources
+            .find((source) => source.revision === revision && source.path === path)
+            ?.text.split('\n')
+            .slice(published.startLine - 1, published.endLine);
+          const lines = published.suggestion.split('\n');
+          if (
+            span === undefined ||
+            span.length > 200 ||
+            Buffer.byteLength(span.join('\n')) > 16384 ||
+            span.some((line, index) => lines[index] !== '-' + line) ||
+            lines.slice(span.length).some((line) => !line.startsWith('+'))
+          )
+            return yield* Effect.fail(new Error('Replacement differs from the authoritative span'));
         }
-      },
-      catch: validationError,
+      }
     });
   }
-  return yield* Effect.try({ try: () => present(document), catch: validationError });
+  return yield* present(document);
 });

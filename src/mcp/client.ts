@@ -149,11 +149,16 @@ export class McpClient {
                 name(tool.name);
                 if (state.tools.has(tool.name)) throw new McpFailure('tool-collision');
                 this.allowance.chargeCatalog(jsonBytes(tool, this.allowance.limits.catalogBytes));
-                const input = compileSchema(tool.inputSchema, this.allowance.limits.schemaBytes);
+                const input = await Effect.runPromise(
+                  compileSchema(tool.inputSchema, this.allowance.limits.schemaBytes),
+                  { signal },
+                );
                 const output =
                   tool.outputSchema === undefined
                     ? undefined
-                    : compileSchema(tool.outputSchema, this.allowance.limits.schemaBytes);
+                    : await Effect.runPromise(compileSchema(tool.outputSchema, this.allowance.limits.schemaBytes), {
+                        signal,
+                      });
                 if (tool.execution?.taskSupport === 'required') throw new McpFailure('unsupported-task-tool');
                 const definition: McpToolDefinition = {
                   connectionId: state.configuration.id,

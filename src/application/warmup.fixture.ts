@@ -170,15 +170,17 @@ export async function warmupFixture(options: WarmupFixtureOptions = {}) {
         },
   };
   const mcp = new McpClient({ profile: 'local' });
-  const budget = new RunBudget({
-    timeoutMs: options.budgetTimeoutMs ?? 15000,
-    maxModelCalls: 15,
-    maxToolCalls: options.maxToolCalls ?? 15,
-    maxOutputTokens: 7500,
-    maxRequestBytes: 3000000,
-    maxResponseBytes: 3000000,
-    maxConversationBytes: 1000000,
-  });
+  const budget = Effect.runSync(
+    RunBudget.make({
+      timeoutMs: options.budgetTimeoutMs ?? 15000,
+      maxModelCalls: 15,
+      maxToolCalls: options.maxToolCalls ?? 15,
+      maxOutputTokens: 7500,
+      maxRequestBytes: 3000000,
+      maxResponseBytes: 3000000,
+      maxConversationBytes: 1000000,
+    }),
+  );
   const capture = { reviewDirectory, sourceDirectory, contextSnapshot: identity, dispose: async () => undefined };
   return {
     root,

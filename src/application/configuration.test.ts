@@ -8,7 +8,14 @@ import { describe, expect, it } from 'vitest';
 import { ModelBindingResolver } from '../model-runtime/bindings.ts';
 import { OpenAiDriver } from '../model-runtime/drivers/openai.ts';
 import { localConfiguration } from './configuration.fixture.ts';
-import { parseConfiguration, loadConfiguration } from './configuration.ts';
+import { parseConfiguration as parseConfigurationEffect, loadConfiguration } from './configuration.ts';
+const parseConfiguration = (...args: Parameters<typeof parseConfigurationEffect>) =>
+  Effect.runSync(parseConfigurationEffect(...args));
+
+it('returns invalid configuration in the recoverable error channel without exposing input', () => {
+  const result = Effect.runSync(Effect.result(parseConfigurationEffect(undefined)));
+  expect(result).toMatchObject({ _tag: 'Failure', failure: { code: 'config-invalid-value', field: 'configuration' } });
+});
 
 describe('trusted local configuration', () => {
   it('accepts one model for every review phase without role selection', () => {

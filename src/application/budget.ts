@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { Effect, Result } from 'effect';
 import type { ModelResponse } from '../model-runtime/types.ts';
 
 export interface RunLimits {
@@ -97,19 +97,29 @@ export class RunBudget {
     reasoningTokens: 0,
   };
 
-  constructor(limits: RunLimits) {
-    const fields = [
-      'timeoutMs',
-      'maxModelCalls',
-      'maxToolCalls',
-      'maxOutputTokens',
-      'maxRequestBytes',
-      'maxResponseBytes',
-      'maxConversationBytes',
-    ] as const;
-    data(limits, fields, 'invalid-limits');
-    for (const key of fields) count(limits[key], 'invalid-limits', key === 'maxToolCalls' ? 0 : 1);
+  private constructor(limits: RunLimits) {
     this.limits = Object.freeze({ ...limits });
+  }
+
+  static make(limits: RunLimits): Effect.Effect<RunBudget, BudgetFailure> {
+    return Effect.suspend(() =>
+      Effect.fromResult(
+        Result.gen(function* () {
+          const fields = [
+            'timeoutMs',
+            'maxModelCalls',
+            'maxToolCalls',
+            'maxOutputTokens',
+            'maxRequestBytes',
+            'maxResponseBytes',
+            'maxConversationBytes',
+          ] as const;
+          yield* data(limits, fields, 'invalid-limits');
+          for (const key of fields) yield* count(limits[key], 'invalid-limits', key === 'maxToolCalls' ? 0 : 1);
+          return new RunBudget(limits);
+        }),
+      ),
+    );
   }
 
   cancel(): Effect.Effect<void> {
@@ -119,13 +129,14 @@ export class RunBudget {
   }
 
   check(conversationBytes = 0): Effect.Effect<void, BudgetFailure> {
-    return Effect.try({
-      try: () => {
-        this.checkNow();
-        this.conversationNow(conversationBytes);
-      },
-      catch: budgetFailure,
-    });
+    return Effect.suspend(() =>
+      Effect.fromResult(
+        Result.gen(this, function* () {
+          yield* this.checkNow();
+          yield* this.conversationNow(conversationBytes);
+        }),
+      ),
+    );
   }
 
   reserve(input: {
@@ -134,53 +145,62 @@ export class RunBudget {
     readonly requestBytes: number;
     readonly conversationBytes: number;
   }): Effect.Effect<BudgetReservation, BudgetFailure> {
-    return Effect.try({
-      try: () => {
-        this.checkNow();
-        data(input, ['kind', 'outputTokens', 'requestBytes', 'conversationBytes'], 'invalid-usage');
-        if (input.kind !== 'model' && input.kind !== 'tool') throw new BudgetFailure('invalid-usage');
-        count(input.outputTokens, 'invalid-usage', input.kind === 'model' ? 1 : 0);
-        if (input.kind === 'tool' && input.outputTokens !== 0) throw new BudgetFailure('invalid-usage');
-        count(input.requestBytes, 'invalid-usage');
-        count(input.conversationBytes, 'invalid-usage');
-        if (input.kind === 'model' && this.modelCalls >= this.limits.maxModelCalls)
-          throw this.failure('model-calls', 1);
-        if (input.kind === 'tool' && this.toolCalls >= this.limits.maxToolCalls) throw this.failure('tool-calls', 1);
-        if (input.outputTokens > this.limits.maxOutputTokens - this.reservedOutputTokens)
-          throw this.failure('output-tokens', input.outputTokens);
-        if (this.requestBytes + input.requestBytes > this.limits.maxRequestBytes)
-          throw this.failure('request-bytes', input.requestBytes);
-        this.conversationNow(input.conversationBytes);
-        if (input.kind === 'model') this.modelCalls++;
-        else this.toolCalls++;
-        this.reservedOutputTokens += input.outputTokens;
-        this.requestBytes += input.requestBytes;
-        const reservation = Object.freeze({ kind: input.kind, outputTokens: input.outputTokens });
-        this.pending.add(reservation);
-        return reservation;
-      },
-      catch: budgetFailure,
-    });
+    return Effect.suspend(() =>
+      Effect.fromResult(
+        Result.gen(this, function* () {
+          yield* this.checkNow();
+          yield* data(input, ['kind', 'outputTokens', 'requestBytes', 'conversationBytes'], 'invalid-usage');
+          if (input.kind !== 'model' && input.kind !== 'tool')
+            return yield* Result.fail(new BudgetFailure('invalid-usage'));
+          yield* count(input.outputTokens, 'invalid-usage', input.kind === 'model' ? 1 : 0);
+          if (input.kind === 'tool' && input.outputTokens !== 0)
+            return yield* Result.fail(new BudgetFailure('invalid-usage'));
+          yield* count(input.requestBytes, 'invalid-usage');
+          yield* count(input.conversationBytes, 'invalid-usage');
+          if (input.kind === 'model' && this.modelCalls >= this.limits.maxModelCalls)
+            return yield* Result.fail(this.failure('model-calls', 1));
+          if (input.kind === 'tool' && this.toolCalls >= this.limits.maxToolCalls)
+            return yield* Result.fail(this.failure('tool-calls', 1));
+          if (input.outputTokens > this.limits.maxOutputTokens - this.reservedOutputTokens)
+            return yield* Result.fail(this.failure('output-tokens', input.outputTokens));
+          if (this.requestBytes + input.requestBytes > this.limits.maxRequestBytes)
+            return yield* Result.fail(this.failure('request-bytes', input.requestBytes));
+          yield* this.conversationNow(input.conversationBytes);
+          if (input.kind === 'model') this.modelCalls++;
+          else this.toolCalls++;
+          this.reservedOutputTokens += input.outputTokens;
+          this.requestBytes += input.requestBytes;
+          const reservation = Object.freeze({ kind: input.kind, outputTokens: input.outputTokens });
+          this.pending.add(reservation);
+          return reservation;
+        }),
+      ),
+    );
   }
 
   record(input: RunUsage): Effect.Effect<void, BudgetFailure> {
-    return Effect.try({
-      try: () => {
-        data(
+    return Effect.suspend(() => {
+      const result = Result.gen(this, function* () {
+        const hasUsage = yield* Result.try({
+          try: () => input.usage !== undefined,
+          catch: () => new BudgetFailure('invalid-usage'),
+        });
+        yield* data(
           input,
-          input.usage === undefined ? ['reservation', 'responseBytes'] : ['reservation', 'responseBytes', 'usage'],
+          !hasUsage ? ['reservation', 'responseBytes'] : ['reservation', 'responseBytes', 'usage'],
           'invalid-usage',
         );
-        if (!this.pending.has(input.reservation)) throw new BudgetFailure('invalid-reservation');
-        count(input.responseBytes, 'invalid-usage');
-        if (!Number.isSafeInteger(this.responseBytes + input.responseBytes)) throw new BudgetFailure('invalid-usage');
+        if (!this.pending.has(input.reservation)) return yield* Result.fail(new BudgetFailure('invalid-reservation'));
+        yield* count(input.responseBytes, 'invalid-usage');
+        if (!Number.isSafeInteger(this.responseBytes + input.responseBytes))
+          return yield* Result.fail(new BudgetFailure('invalid-usage'));
         if (input.usage !== undefined) {
-          data(input.usage, usageFields, 'invalid-usage');
+          yield* data(input.usage, usageFields, 'invalid-usage');
           for (const key of usageFields) {
             const value = input.usage[key];
-            if (value !== null) count(value, 'invalid-usage');
+            if (value !== null) yield* count(value, 'invalid-usage');
             if (value !== null && this.usage[key] !== null && !Number.isSafeInteger(value + this.usage[key]))
-              throw new BudgetFailure('invalid-usage');
+              return yield* Result.fail(new BudgetFailure('invalid-usage'));
           }
         }
         const outputTokens = input.reservation.kind === 'model' ? input.usage?.outputTokens : undefined;
@@ -188,7 +208,7 @@ export class RunBudget {
           outputTokens == null
             ? this.reservedOutputTokens
             : this.reservedOutputTokens - input.reservation.outputTokens + outputTokens;
-        if (!Number.isSafeInteger(nextReserved)) throw new BudgetFailure('invalid-usage');
+        if (!Number.isSafeInteger(nextReserved)) return yield* Result.fail(new BudgetFailure('invalid-usage'));
         this.pending.delete(input.reservation);
         this.responseBytes += input.responseBytes;
         if (input.reservation.kind === 'model') {
@@ -200,28 +220,29 @@ export class RunBudget {
           }
           this.reservedOutputTokens = nextReserved;
         }
-        if (this.responseBytes > this.limits.maxResponseBytes) throw this.failure('response-bytes');
-        if (this.reservedOutputTokens > this.limits.maxOutputTokens) throw this.failure('output-tokens');
+        if (this.responseBytes > this.limits.maxResponseBytes)
+          return yield* Result.fail(this.failure('response-bytes'));
+        if (this.reservedOutputTokens > this.limits.maxOutputTokens)
+          return yield* Result.fail(this.failure('output-tokens'));
         if (
           input.reservation.kind === 'model' &&
           input.usage?.outputTokens != null &&
           input.usage.outputTokens > input.reservation.outputTokens
         )
-          throw new BudgetFailure('output-tokens', {
-            resource: 'output-tokens',
-            scope: 'response',
-            unit: 'tokens',
-            limit: input.reservation.outputTokens,
-            used: input.usage.outputTokens,
-            reserved: 0,
-            requested: 0,
-          });
-      },
-      catch: (error) => {
-        const failure = budgetFailure(error);
-        if (failure.code === 'invalid-usage') this.accountingInvalid = true;
-        return failure;
-      },
+          return yield* Result.fail(
+            new BudgetFailure('output-tokens', {
+              resource: 'output-tokens',
+              scope: 'response',
+              unit: 'tokens',
+              limit: input.reservation.outputTokens,
+              used: input.usage.outputTokens,
+              reserved: 0,
+              requested: 0,
+            }),
+          );
+      });
+      if (Result.isFailure(result) && result.failure.code === 'invalid-usage') this.accountingInvalid = true;
+      return Effect.fromResult(result);
     });
   }
 
@@ -281,36 +302,46 @@ export class RunBudget {
     return total;
   }
 
-  private conversationNow(bytes: number): void {
-    count(bytes, 'invalid-usage');
-    this.peakConversationBytes = Math.max(bytes, this.peakConversationBytes);
-    if (bytes > this.limits.maxConversationBytes) throw this.failure('conversation-bytes');
+  private conversationNow(bytes: number): Result.Result<void, BudgetFailure> {
+    return Result.gen(this, function* () {
+      yield* count(bytes, 'invalid-usage');
+      this.peakConversationBytes = Math.max(bytes, this.peakConversationBytes);
+      if (bytes > this.limits.maxConversationBytes) return yield* Result.fail(this.failure('conversation-bytes'));
+    });
   }
 
-  private checkNow(): void {
-    if (this.accountingInvalid) throw new BudgetFailure('invalid-usage');
-    if (this.cancelled) throw new BudgetFailure('cancelled');
-    if (performance.now() - this.started >= this.limits.timeoutMs) throw this.failure('deadline');
-    if (this.responseBytes > this.limits.maxResponseBytes) throw this.failure('response-bytes');
-    if (this.reservedOutputTokens > this.limits.maxOutputTokens) throw this.failure('output-tokens');
+  private checkNow(): Result.Result<void, BudgetFailure> {
+    return Result.gen(this, function* () {
+      if (this.accountingInvalid) return yield* Result.fail(new BudgetFailure('invalid-usage'));
+      if (this.cancelled) return yield* Result.fail(new BudgetFailure('cancelled'));
+      if (performance.now() - this.started >= this.limits.timeoutMs)
+        return yield* Result.fail(this.failure('deadline'));
+      if (this.responseBytes > this.limits.maxResponseBytes) return yield* Result.fail(this.failure('response-bytes'));
+      if (this.reservedOutputTokens > this.limits.maxOutputTokens)
+        return yield* Result.fail(this.failure('output-tokens'));
+    });
   }
 }
-function data(value: unknown, fields: readonly string[], code: BudgetFailureCode): void {
-  if (
-    value === null ||
-    typeof value !== 'object' ||
-    ![Object.prototype, null].includes(Object.getPrototypeOf(value)) ||
-    Reflect.ownKeys(value).length !== fields.length ||
-    fields.some((key) => !Object.hasOwn(value, key)) ||
-    Object.values(Object.getOwnPropertyDescriptors(value)).some(
-      (descriptor) => !('value' in descriptor) || !descriptor.enumerable,
-    )
-  )
-    throw new BudgetFailure(code);
+function data(value: unknown, fields: readonly string[], code: BudgetFailureCode): Result.Result<void, BudgetFailure> {
+  return Result.gen(function* () {
+    const invalid = yield* Result.try({
+      try: () =>
+        value === null ||
+        typeof value !== 'object' ||
+        ![Object.prototype, null].includes(Object.getPrototypeOf(value)) ||
+        Reflect.ownKeys(value).length !== fields.length ||
+        fields.some((key) => !Object.hasOwn(value, key)) ||
+        Object.values(Object.getOwnPropertyDescriptors(value)).some(
+          (descriptor) => !('value' in descriptor) || !descriptor.enumerable,
+        ),
+      catch: () => new BudgetFailure(code),
+    });
+    if (invalid) return yield* Result.fail(new BudgetFailure(code));
+  });
 }
-function count(value: unknown, code: BudgetFailureCode, minimum = 0): void {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum) throw new BudgetFailure(code);
-}
-function budgetFailure(error: unknown): BudgetFailure {
-  return error instanceof BudgetFailure ? error : new BudgetFailure('invalid-usage');
+function count(value: unknown, code: BudgetFailureCode, minimum = 0): Result.Result<void, BudgetFailure> {
+  return Result.gen(function* () {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum)
+      return yield* Result.fail(new BudgetFailure(code));
+  });
 }

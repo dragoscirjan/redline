@@ -29,12 +29,18 @@ interface Entry {
 }
 
 /** Git terminates path output with a newline; other whitespace belongs to the path. */
-function gitPath(raw: Buffer): string {
-  const value = decode.decode(raw);
-  if (!value.endsWith('\n')) throw new LocalOperationError('Git returned an unterminated path');
+function decodeGit(raw: Buffer): Effect.Effect<string, LocalOperationError> {
+  return Effect.try({
+    try: () => decode.decode(raw),
+    catch: () => new LocalOperationError('Git returned invalid UTF-8'),
+  });
+}
+const gitPath = Effect.fnUntraced(function* (raw: Buffer) {
+  const value = yield* decodeGit(raw);
+  if (!value.endsWith('\n')) return yield* Effect.fail(new LocalOperationError('Git returned an unterminated path'));
   const ending = process.platform === 'win32' && value.endsWith('\r\n') ? 2 : 1;
   return value.slice(0, -ending);
-}
+});
 
 function missing(error: Error): boolean {
   return 'code' in error && error.code === 'ENOENT';
@@ -86,26 +92,32 @@ const indexDigest = Effect.fnUntraced(function* (path: string) {
   );
 });
 
-function entries(raw: Buffer, index: boolean): Entry[] {
-  const values = decode.decode(raw).split('\0').filter(Boolean);
-  if (values.length > MAX_FILES) throw new LocalOperationError('Git capture exceeded its file count limit');
-  return values.map((value) => {
+const entries = Effect.fnUntraced(function* (
+  raw: Buffer,
+  index: boolean,
+): Effect.fn.Return<Entry[], LocalOperationError> {
+  const values = (yield* decodeGit(raw)).split('\0').filter(Boolean);
+  if (values.length > MAX_FILES)
+    return yield* Effect.fail(new LocalOperationError('Git capture exceeded its file count limit'));
+  const parsed: Entry[] = [];
+  for (const value of values) {
     const match = (
       index ? /^(\d{6}) ([0-9a-f]{40,64}) (\d)\t(.+)$/su : /^(\d{6}) (?:blob|commit) ([0-9a-f]{40,64})\t(.+)$/su
     ).exec(value);
     if (match === null || (index && match[3] !== '0'))
-      throw new LocalOperationError('unmerged or unsupported Git index/tree');
+      return yield* Effect.fail(new LocalOperationError('unmerged or unsupported Git index/tree'));
     const path = match[index ? 4 : 3]!;
     if (
       isAbsolute(path) ||
       path.split('/').some((part) => part === '..' || part.toLowerCase() === '.git') ||
       path.includes('\\')
     ) {
-      throw new LocalOperationError('unsafe Git capture path');
+      return yield* Effect.fail(new LocalOperationError('unsafe Git capture path'));
     }
-    return { mode: match[1]!, oid: match[2]!, path };
-  });
-}
+    parsed.push({ mode: match[1]!, oid: match[2]!, path });
+  }
+  return parsed;
+});
 
 const fileBytes = Effect.fnUntraced(function* (root: string, path: string) {
   const full = resolve(root, path);
@@ -157,7 +169,7 @@ const fileBytes = Effect.fnUntraced(function* (root: string, path: string) {
 
 /** Shallow grafts are history data, not repository configuration. Copy only bounded commit IDs. */
 const shallowBoundary = Effect.fnUntraced(function* (git: GitCommand, root: string, oidLength: number) {
-  const path = resolve(root, gitPath(yield* git.run(['rev-parse', '--git-path', 'shallow'])));
+  const path = resolve(root, yield* gitPath(yield* git.run(['rev-parse', '--git-path', 'shallow'])));
   const maximumBytes = MAX_FILES * (oidLength + 2);
   const info = yield* fileOperation(() => lstat(path)).pipe(Effect.catchIf(missing, () => Effect.void));
   if (info === undefined) return undefined;
@@ -218,7 +230,7 @@ const selectRevisions = Effect.fnUntraced(function* (
   const resolveCommit = Effect.fnUntraced(function* (ref: string) {
     if (ref.length > 1024 || /\p{Cc}/u.test(ref))
       return yield* Effect.fail(new LocalOperationError('invalid revision'));
-    return decode.decode(yield* git.run(['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`])).trim();
+    return (yield* decodeGit(yield* git.run(['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`]))).trim();
   });
   const requestedBase = yield* resolveCommit(options.base);
   const requestedHead = yield* resolveCommit(options.target.kind === 'revision' ? options.target.head : 'HEAD');
@@ -238,7 +250,7 @@ const selectRevisions = Effect.fnUntraced(function* (
     base = bases[0]!;
   } else if (options.target.kind === 'worktree') {
     const target = options.target;
-    const indexFile = resolve(root, gitPath(yield* original.run(['rev-parse', '--git-path', 'index'])));
+    const indexFile = resolve(root, yield* gitPath(yield* original.run(['rev-parse', '--git-path', 'index'])));
     capturedIndex = yield* indexDigest(indexFile);
     const debug = (yield* original.run(['ls-files', '--debug'])).toString('utf8');
     if (
@@ -249,12 +261,12 @@ const selectRevisions = Effect.fnUntraced(function* (
       );
     }
     const indexBefore = yield* original.run(['ls-files', '--stage', '-z']);
-    const indexEntries = entries(indexBefore, true);
+    const indexEntries = yield* entries(indexBefore, true);
     const indexedModes = new Map(indexEntries.map((entry) => [entry.path, entry.mode]));
     // Rebuild the index from object IDs: no copied index extensions, hooks, filters, or fsmonitor state.
     yield* git.run(['read-tree', '--empty']);
     yield* git.run(['update-index', '-z', '--index-info'], indexBefore);
-    const indexTree = decode.decode(yield* git.run(['write-tree'])).trim();
+    const indexTree = (yield* decodeGit(yield* git.run(['write-tree']))).trim();
     const commit = Effect.fnUntraced(function* (tree: string, parent: string) {
       return decode
         .decode(
@@ -273,7 +285,7 @@ const selectRevisions = Effect.fnUntraced(function* (
     if (target.mode === 'staged') head = yield* commit(indexTree, base);
     else {
       const untrackedBefore = yield* original.run(['ls-files', '--others', '--exclude-standard', '-z']);
-      const untracked = decode.decode(untrackedBefore).split('\0').filter(Boolean);
+      const untracked = (yield* decodeGit(untrackedBefore)).split('\0').filter(Boolean);
       if (untracked.length > MAX_FILES)
         return yield* Effect.fail(new LocalOperationError('untracked file selection exceeded its count limit'));
       ignoredUntracked = target.untracked ? [] : untracked;
@@ -293,7 +305,7 @@ const selectRevisions = Effect.fnUntraced(function* (
           bytes += captured.data.length;
           if (bytes > MAX_TOTAL_BYTES)
             return yield* Effect.fail(new LocalOperationError('working-tree capture exceeded its total byte limit'));
-          const oid = decode.decode(yield* git.run(['hash-object', '-w', '--stdin'], captured.data)).trim();
+          const oid = (yield* decodeGit(yield* git.run(['hash-object', '-w', '--stdin'], captured.data))).trim();
           // Windows working-file permissions do not encode Git executable modes.
           const mode =
             process.platform === 'win32' && captured.mode !== '120000'
@@ -302,7 +314,7 @@ const selectRevisions = Effect.fnUntraced(function* (
           yield* git.run(['update-index', '--add', '--cacheinfo', mode, oid, path]);
         }
       }
-      const tree = decode.decode(yield* git.run(['write-tree'])).trim();
+      const tree = (yield* decodeGit(yield* git.run(['write-tree']))).trim();
       head = yield* commit(tree, base);
       // Read bytes again, not just timestamps: concurrent same-size writes must not pass.
       for (const [path, fingerprint] of fingerprints) {
@@ -321,7 +333,7 @@ const selectRevisions = Effect.fnUntraced(function* (
     if (
       indexAfter !== capturedIndex ||
       !(yield* original.run(['ls-files', '--stage', '-z'])).equals(indexBefore) ||
-      decode.decode(yield* original.run(['rev-parse', '--verify', 'HEAD'])).trim() !== originalHead
+      (yield* decodeGit(yield* original.run(['rev-parse', '--verify', 'HEAD']))).trim() !== originalHead
     )
       return yield* Effect.fail(new LocalOperationError('Git index or HEAD changed during capture'));
   }
@@ -341,12 +353,12 @@ const exportSnapshot = Effect.fnUntraced(function* (git: GitCommand, revision: s
   const omittedPaths = new Set<string>();
   let inertSubmodules = 0;
   const links: { path: string; target: string }[] = [];
-  for (const entry of entries(yield* git.run(['ls-tree', '-r', '-z', revision]), false)) {
+  for (const entry of yield* entries(yield* git.run(['ls-tree', '-r', '-z', revision]), false)) {
     if (entry.mode === '160000') {
       inertSubmodules += 1;
       continue;
     }
-    const size = Number(decode.decode(yield* git.run(['cat-file', '-s', entry.oid])).trim());
+    const size = Number((yield* decodeGit(yield* git.run(['cat-file', '-s', entry.oid]))).trim());
     if (!Number.isSafeInteger(size) || size > 128 * 1024) {
       omittedPaths.add(entry.path);
       continue;
@@ -356,7 +368,7 @@ const exportSnapshot = Effect.fnUntraced(function* (git: GitCommand, revision: s
     if (writtenBytes > MAX_TOTAL_BYTES)
       return yield* Effect.fail(new LocalOperationError('captured source exceeded its total byte limit'));
     if (entry.mode === '120000') {
-      links.push({ path: entry.path, target: decode.decode(data) });
+      links.push({ path: entry.path, target: yield* decodeGit(data) });
       continue;
     }
     yield* writeCaptureFile(join(directory, entry.path), data, 'wx');
@@ -411,7 +423,7 @@ export class GitRevisionSource implements RevisionSource {
       const command = yield* executable('git', this.environment.PATH ?? '', root);
       const env = gitEnvironment(command, this.environment);
       const original = new GitCommand(command, root, env);
-      const originalHead = decode.decode(yield* original.run(['rev-parse', '--verify', 'HEAD'])).trim();
+      const originalHead = (yield* decodeGit(yield* original.run(['rev-parse', '--verify', 'HEAD']))).trim();
       const refs = decode
         .decode(yield* original.run(['for-each-ref', '--format=%(objectname) %(refname)']))
         .trim()
@@ -420,7 +432,7 @@ export class GitRevisionSource implements RevisionSource {
       if (refs.length > MAX_FILES || refs.some((ref) => !/^[0-9a-f]{40,64} refs\/[^\s]+$/u.test(ref))) {
         return yield* Effect.fail(new LocalOperationError('unsupported or excessive Git refs'));
       }
-      const objects = gitPath(yield* original.run(['rev-parse', '--git-path', 'objects']));
+      const objects = yield* gitPath(yield* original.run(['rev-parse', '--git-path', 'objects']));
       const objectPath = yield* fileOperation(() => realpath(resolve(root, objects)));
       if (/[\r\n]/u.test(objectPath))
         return yield* Effect.fail(new LocalOperationError('unsupported object-directory path'));
@@ -451,7 +463,7 @@ export class GitRevisionSource implements RevisionSource {
               Effect.uninterruptible,
             );
             const git = new GitCommand(command, scratch, env);
-            const format = decode.decode(yield* original.run(['rev-parse', '--show-object-format'])).trim();
+            const format = (yield* decodeGit(yield* original.run(['rev-parse', '--show-object-format']))).trim();
             if (format !== 'sha1' && format !== 'sha256')
               return yield* Effect.fail(new LocalOperationError('unsupported Git object format'));
             yield* git.run(['init', '--quiet', `--object-format=${format}`, '--template=']);
@@ -502,7 +514,7 @@ export class GitRevisionSource implements RevisionSource {
             ) {
               return yield* Effect.fail(new LocalOperationError('Git shallow boundary changed during capture'));
             }
-            const common = gitPath(yield* original.run(['rev-parse', '--git-common-dir']));
+            const common = yield* gitPath(yield* original.run(['rev-parse', '--git-common-dir']));
             const commonDirectory = yield* fileOperation(() => realpath(resolve(root, common)));
             const repositoryIdentity = `local/${digest(Buffer.from(commonDirectory))}`;
             const omittedRequiredSourceFiles = files.filter(

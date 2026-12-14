@@ -43,18 +43,18 @@ export class ModelBindingResolver {
     });
   }
   resolveCredential(reference: CredentialReference): Effect.Effect<SelectedCredential, Error> {
-    return Effect.try({
-      try: () => {
-        const selected = credentialReference(reference);
-        if (selected.kind === 'none') return { kind: 'none' } as const;
-        const value = Object.hasOwn(this.credentials, selected.reference)
-          ? this.credentials[selected.reference]
-          : undefined;
-        const checked = text(value, 'invalid-binding', 16384);
-        if (checked === '') throw new Error('Missing selected credential');
-        return { kind: 'api-key', value: checked } as const;
-      },
-      catch: () => new Error('Selected credential unavailable'),
-    });
+    return Effect.gen({ self: this }, function* () {
+      const selected = yield* credentialReference(reference);
+      if (selected.kind === 'none') return { kind: 'none' } as const;
+      const value = Object.hasOwn(this.credentials, selected.reference)
+        ? this.credentials[selected.reference]
+        : undefined;
+      const checked = yield* Effect.try({
+        try: () => text(value, 'invalid-binding', 16384),
+        catch: () => new Error('Selected credential unavailable'),
+      });
+      if (checked === '') return yield* Effect.fail(new Error('Selected credential unavailable'));
+      return { kind: 'api-key', value: checked } as const;
+    }).pipe(Effect.mapError(() => new Error('Selected credential unavailable')));
   }
 }

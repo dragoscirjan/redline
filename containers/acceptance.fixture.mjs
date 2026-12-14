@@ -43,24 +43,24 @@ const configuration = (protocol = 'openai-chat-completions') => ({
       maxOutputTokens: 4096,
       reasoning: { effort: 'high' },
       limits: {
-        timeoutMs: 20000,
-        maxRequestBytes: 1048576,
-        maxResponseBytes: 1048576,
-        toolTimeoutMs: 5000,
-        maxToolResultBytes: 65536,
+        timeout: 20000,
+        maxRequest: 1048576,
+        maxResponse: 1048576,
+        toolTimeout: 5000,
+        maxToolResult: 65536,
       },
     },
   },
   run: {
-    timeoutMs: 60000,
+    timeout: 60000,
     maxModelCalls: 20,
     maxToolCalls: 20,
     maxOutputTokens: 20000,
-    maxRequestBytes: 16777216,
-    maxResponseBytes: 16777216,
-    maxConversationBytes: 2097152,
+    maxRequest: 16777216,
+    maxResponse: 16777216,
+    maxConversation: 2097152,
   },
-  review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrementMs: 100 },
+  review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrement: 100 },
   mcp: [
     {
       id: 'fixture',
@@ -125,7 +125,7 @@ function prepare(root) {
   for (const scenario of scenarios) {
     const value = configuration(scenario === 'responses' ? 'openai-responses' : 'openai-chat-completions');
     if (scenario === 'model-budget') value.run.maxModelCalls = 1;
-    if (scenario === 'deadline') value.run.timeoutMs = 1000;
+    if (scenario === 'deadline') value.run.timeout = 1000;
     writeFileSync(join(root, 'configuration', scenario + '.json'), JSON.stringify(value));
   }
   console.log(JSON.stringify({ kind: 'synthetic-fixture', base, head }));

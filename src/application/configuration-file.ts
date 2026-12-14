@@ -7,7 +7,29 @@ import { ConfigurationFailure, parseConfiguration, readConfigurationDocument } f
 export const readConfigurationFile = Effect.fnUntraced(function* (path: string) {
   const resolved = yield* Effect.tryPromise(() => realpath(path));
   const { stored, parsed } = yield* readConfigurationDocument(resolved).pipe(Effect.timeout('30 seconds'));
-  const effective = Struct.omit(parsed, ['selectedCredentials']);
+  const effective = {
+    ...Struct.omit(parsed, ['selectedCredentials']),
+    run: Struct.renameKeys(parsed.run, {
+      timeoutMs: 'timeout',
+      maxRequestBytes: 'maxRequest',
+      maxResponseBytes: 'maxResponse',
+      maxConversationBytes: 'maxConversation',
+    }),
+    review: Struct.renameKeys(parsed.review, { timeoutIncrementMs: 'timeoutIncrement' }),
+    model: {
+      ...parsed.model,
+      controls: {
+        ...parsed.model.controls,
+        limits: Struct.renameKeys(parsed.model.controls.limits, {
+          timeoutMs: 'timeout',
+          maxRequestBytes: 'maxRequest',
+          maxResponseBytes: 'maxResponse',
+          toolTimeoutMs: 'toolTimeout',
+          maxToolResultBytes: 'maxToolResult',
+        }),
+      },
+    },
+  };
   return { path: resolved, stored, effective };
 });
 

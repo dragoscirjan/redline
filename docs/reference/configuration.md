@@ -25,6 +25,58 @@ apply. Missing selected files exit `2` before any model/MCP work.
 Only `model` is required at the root. Omission uses defaults;
 explicit invalid values, including `null`, and unknown settings fail.
 
+## Quantity values
+
+The next-release source candidate for [issue #322](https://github.com/dragoscirjan/redline/issues/322)
+accepts readable quantity strings as well as JSON numbers. Published
+`@dragoscirjan/redline@1.2.2` does not provide this format.
+
+Numeric durations are milliseconds; numeric sizes are bytes. Counts are decimal.
+Strings are normalized before the existing safe-integer, minimum and shared-budget
+checks. Fractions are allowed only when the converted result is an integer.
+For example, `"1.5s"` is 1500 milliseconds and `"0.5KiB"` is 512 bytes;
+`"0.1ms"` and `"0.1B"` fail. Values are not rounded to fit a limit.
+
+- Durations apply to `run.timeout`, `review.timeoutIncrement`, and
+  `model.controls.limits.timeout` and `toolTimeout`. Use units such as `ms`, `s`,
+  `m`, `h` and `d`, including compound values such as `"1m30s"`. Parsing can
+  ignore text around recognized durations. Use explicit numeric-unit values,
+  not prose, to avoid an unintended result. A unitless duration string uses
+  milliseconds.
+- Byte sizes apply to `run.maxRequest`, `run.maxResponse`, `run.maxConversation`,
+  and `model.controls.limits.maxRequest`, `maxResponse` and `maxToolResult`.
+  Decimal units include `kB`, `MB` and `GB`; binary units include `KiB`, `MiB`
+  and `GiB`. Casing is strict: `"1MB"` is 1000000 bytes, `"1MiB"` is 1048576
+  bytes, and `"1Mb"` fails. Bits are not supported. The trailing `B` is optional;
+  use it in examples to make byte quantities explicit.
+- Abbreviated counts apply to `run.maxModelCalls`, `run.maxToolCalls`,
+  `run.maxOutputTokens`, `model.controls.maxOutputTokens`, `review.concurrency`
+  and `review.maxAttempts`. The suffixes `k`/`K`, `m`/`M`, `b`/`B` or `g`/`G`,
+  and `t`/`T` mean thousand, million, billion and trillion. For example,
+  `"20k"` is 20000 and `"1m"` is 1000000. In a duration field, `"1m"` means
+  one minute instead. Numeric strings without suffixes are also accepted.
+
+Conversion applies only to these Redline settings. Model IDs, credentials,
+MCP arguments and warmup schemas are not reinterpreted. `version` and
+`model.controls.temperature` still require their original numeric types.
+The compatibility-only `toolTimeout` and `maxToolResult` settings do not gain
+new enforcement.
+
+### Rename older quantity keys
+
+Remove the trailing `Ms` or `Bytes` from every old quantity key. For example,
+rename `run.timeoutMs` to `run.timeout`, `run.maxConversationBytes` to
+`run.maxConversation`, `review.timeoutIncrementMs` to `review.timeoutIncrement`,
+and `model.controls.limits.maxRequestBytes` to `model.controls.limits.maxRequest`.
+The same rule applies to `maxResponseBytes`, `toolTimeoutMs` and
+`maxToolResultBytes` in their corresponding groups.
+
+Old names are rejected, even when the new name is also present. There are no
+aliases or automatic migrations. Edit an older JSON file directly before using
+`config get` or `config set`, because both commands validate the selected file.
+Existing numeric values can remain unchanged. Review-report fields are a
+separate contract and retain their unit suffixes.
+
 ## Initialize, inspect, and edit
 
 `redline init` and `redline config init` validate and create a minimal
@@ -61,7 +113,9 @@ setting after full validation. Keys use dots and numeric array indices, such as
 settings and invalid edits fail without changing the existing file. Successful
 edits atomically replace the selected resolved file without writing unrelated
 defaults. Credential references can be inspected without their values being set;
-resolved credential values never appear in this output.
+resolved credential values never appear in this output. Stored quantity strings
+retain their notation; effective output uses normalized numbers under the new
+suffix-free names.
 
 All configuration commands use the same default path or explicit `--config`.
 Reviews never initialize a missing default automatically. See the
@@ -130,15 +184,15 @@ downgrade. A provider can still reject a declared capability.
 
 ### Control fields
 
-| Field                                               | Meaning                                                                                     |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `maxOutputTokens`                                   | Positive safe-integer per-request output cap; the model cannot exceed `run.maxOutputTokens` |
-| `limits.timeoutMs`                                  | Positive safe-integer model-request deadline in milliseconds                                |
-| `limits.maxRequestBytes`, `limits.maxResponseBytes` | Positive safe-integer per-request/response byte bounds                                      |
-| `reasoning.effort`                                  | Optional explicitly declared effort                                                         |
-| `reasoning.summary`                                 | Optional explicitly declared Responses summary                                              |
-| `temperature`                                       | Optional finite number from 0 to 2 with declared support                                    |
-| `limits.toolTimeoutMs`, `limits.maxToolResultBytes` | Optional positive safe-integer compatibility inputs; no longer impose tool-specific limits  |
+| Field                                        | Meaning                                                                                     |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `maxOutputTokens`                            | Positive safe-integer per-request output cap; the model cannot exceed `run.maxOutputTokens` |
+| `limits.timeout`                             | Positive safe-integer model-request deadline in milliseconds                                |
+| `limits.maxRequest`, `limits.maxResponse`    | Positive safe-integer per-request/response byte bounds                                      |
+| `reasoning.effort`                           | Optional explicitly declared effort                                                         |
+| `reasoning.summary`                          | Optional explicitly declared Responses summary                                              |
+| `temperature`                                | Optional finite number from 0 to 2 with declared support                                    |
+| `limits.toolTimeout`, `limits.maxToolResult` | Optional positive safe-integer compatibility inputs; no longer impose tool-specific limits  |
 
 There is no implicit reasoning or temperature selection. Redline forwards the
 chosen output cap unchanged rather than guessing a model maximum. The remaining
@@ -160,25 +214,25 @@ alone does not select the mode. See the [selection guide](../guides/models-and-b
 
 ## Defaults
 
-| Setting                                                     | Default                           |
-| ----------------------------------------------------------- | --------------------------------- |
-| `version`, `profile`, `outputMode`                          | `1`, `"local"`, `"portable-json"` |
-| `run.timeoutMs`                                             | `120000`                          |
-| `run.maxModelCalls`, `run.maxToolCalls`                     | `20`, `50`                        |
-| `run.maxOutputTokens`                                       | `20000`                           |
-| `run.maxRequestBytes`, `run.maxResponseBytes`               | `16777216` each                   |
-| `run.maxConversationBytes`                                  | `2097152`                         |
-| `model.controls.maxOutputTokens`                            | `4096`                            |
-| `model.controls.limits.timeoutMs`                           | `30000`                           |
-| `model.controls.limits.maxRequestBytes`, `maxResponseBytes` | `1048576` each                    |
-| `review.findingScope`, `review.concurrency`                 | `"defects"`, `1`                  |
-| `review.maxAttempts`, `review.timeoutIncrementMs`           | `2`, `1000`                       |
-| `mcp`                                                       | `[]`                              |
-| `warmup.components`, `warmup.indexing`                      | `{}`, `{ "mode": "disabled" }`    |
+| Setting                                           | Default                           |
+| ------------------------------------------------- | --------------------------------- |
+| `version`, `profile`, `outputMode`                | `1`, `"local"`, `"portable-json"` |
+| `run.timeout`                                     | `120000`                          |
+| `run.maxModelCalls`, `run.maxToolCalls`           | `20`, `50`                        |
+| `run.maxOutputTokens`                             | `20000`                           |
+| `run.maxRequest`, `run.maxResponse`               | `16777216` each                   |
+| `run.maxConversation`                             | `2097152`                         |
+| `model.controls.maxOutputTokens`                  | `4096`                            |
+| `model.controls.limits.timeout`                   | `30000`                           |
+| `model.controls.limits.maxRequest`, `maxResponse` | `1048576` each                    |
+| `review.findingScope`, `review.concurrency`       | `"defects"`, `1`                  |
+| `review.maxAttempts`, `review.timeoutIncrement`   | `2`, `1000`                       |
+| `mcp`                                             | `[]`                              |
+| `warmup.components`, `warmup.indexing`            | `{}`, `{ "mode": "disabled" }`    |
 
-For example, adding `"run": { "timeoutMs": 600000 }` changes only the whole-run
-deadline. Adding `"controls": { "limits": { "timeoutMs": 60000 } }` inside a
-binding changes only that binding's model-request deadline. Neither fragment is
+For example, adding `"run": { "timeout": 600000 }` changes only the whole-run
+deadline. Adding `"controls": { "limits": { "timeout": 60000 } }` inside the
+model changes only its model-request deadline. Neither fragment is
 a complete configuration. Other defaults and explicit selected controls remain.
 
 ## Run and review settings
@@ -189,20 +243,20 @@ zero. All configured timeouts/call/token/byte budgets accept values up to
 They are not monetary or input-token caps. Capture, schema and source-validation
 bounds remain separate.
 
-`timeoutMs` covers setup through finalization. Calls reserve before dispatch;
+`timeout` covers setup through finalization. Calls reserve before dispatch;
 failed work remains charged. Each model call reserves its full selected output
 cap and refunds only known unused tokens. Unknown usage keeps the reservation.
 Request/response totals count serialized model/tool envelopes, including repeated
-history, not exact network bytes or billing. `maxConversationBytes` bounds
+history, not exact network bytes or billing. `maxConversation` bounds
 conversation size, not total process memory. No compaction or
 history truncation grants more work.
 
-| `review` field       | Contract                                                                                                  |
-| -------------------- | --------------------------------------------------------------------------------------------------------- |
-| `findingScope`       | `"defects"` or `"defects-and-risks"`; selects the existing policy scope, not arbitrary focus instructions |
-| `concurrency`        | Positive safe integer; concurrent files share run limits                                                  |
-| `maxAttempts`        | Positive safe integer per-file allowance shared by initial work, retries and correction                   |
-| `timeoutIncrementMs` | Nonnegative safe integer added for retry request deadlines, clamped to remaining run time                 |
+| `review` field     | Contract                                                                                                  |
+| ------------------ | --------------------------------------------------------------------------------------------------------- |
+| `findingScope`     | `"defects"` or `"defects-and-risks"`; selects the existing policy scope, not arbitrary focus instructions |
+| `concurrency`      | Positive safe integer; concurrent files share run limits                                                  |
+| `maxAttempts`      | Positive safe integer per-file allowance shared by initial work, retries and correction                   |
+| `timeoutIncrement` | Nonnegative safe integer added for retry request deadlines, clamped to remaining run time                 |
 
 At most one corrective continuation per file consumes that existing allowance.
 No retry or correction resets run limits. The application reserves up to 10% of

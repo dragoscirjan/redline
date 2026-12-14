@@ -60,6 +60,53 @@ it('initializes a minimal no-auth default configuration without a running model'
   }
 });
 
+it('round trips readable quantities through stored and effective suffix-free keys', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'redline-readable-config-'));
+  try {
+    const init = await run(home, [
+      'init',
+      '--non-interactive',
+      '--endpoint',
+      'http://127.0.0.1:1/v1',
+      '--model',
+      'local',
+    ]);
+    expect(init.exitCode).toBe(0);
+    for (const [key, notation, normalized] of [
+      ['run.timeout', '2m', 120000],
+      ['run.maxRequest', '16MiB', 16777216],
+      ['model.controls.maxOutputTokens', '4k', 4000],
+      ['model.controls.limits.timeout', '1m30s', 90000],
+      ['review.timeoutIncrement', '0s', 0],
+    ] as const) {
+      expect((await run(home, ['config', 'set', key, notation])).exitCode).toBe(0);
+      const stored = await run(home, ['config', 'get', key, '--stored']);
+      expect(stored.exitCode).toBe(0);
+      expect(JSON.parse(stored.stdout)).toBe(notation);
+      const effective = await run(home, ['config', 'get', key]);
+      expect(effective.exitCode).toBe(0);
+      expect(JSON.parse(effective.stdout)).toBe(normalized);
+    }
+    const effective = JSON.parse((await run(home, ['config', 'get'])).stdout);
+    expect(effective.run).not.toHaveProperty('timeoutMs');
+    expect(effective.run).not.toHaveProperty('maxRequestBytes');
+    expect(effective.model.controls.limits).not.toHaveProperty('timeoutMs');
+    expect(effective.review).not.toHaveProperty('timeoutIncrementMs');
+    const path = join(home, '.config/redline/redline.json');
+    const before = await readFile(path, 'utf8');
+    for (const [key, value] of [
+      ['run.timeoutMs', '120000'],
+      ['run.maxRequest', '16Mb'],
+      ['run.maxOutputTokens', '3k'],
+    ] as const) {
+      expect((await run(home, ['config', 'set', key, value])).exitCode).toBe(2);
+      expect(await readFile(path, 'utf8')).toBe(before);
+    }
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 it.each([['init'], ['config', 'init']])(
   'never overwrites an existing target through %j',
   async (...prefix: string[]) => {

@@ -249,10 +249,10 @@ it('groups recorded omission reasons without listing every file or implying a cl
       maxModelCalls: 39,
       maxToolCalls: 50,
       maxOutputTokens: 100000,
-      timeoutMs: 600000,
-      maxRequestBytes: 16777216,
-      maxResponseBytes: 16777216,
-      maxConversationBytes: 2097152,
+      timeout: 600000,
+      maxRequest: 16777216,
+      maxResponse: 16777216,
+      maxConversation: 2097152,
     });
   });
   try {

@@ -100,6 +100,9 @@ redline config get model.model
 redline config get review.concurrency
 redline config get --stored
 redline config set review.concurrency 2
+redline config set run.timeout 2m
+redline config set run.maxRequest 16MiB
+redline config get run.timeout
 ```
 
 `get` prints JSON with effective defaults. `--stored` shows only what the file
@@ -109,6 +112,14 @@ Quote a JSON string explicitly when its text would otherwise parse as a number,
 boolean, or null. Unknown keys and invalid values fail without changing the file.
 Successful edits validate the whole result and replace the file atomically.
 Unlike initialization, `set` is an explicit request to edit an existing file.
+
+The next-release quantity format uses keys without `Ms` or `Bytes` suffixes.
+For example, `run.timeout` accepts `"2m"` and `run.maxRequest` accepts `"16MiB"`.
+The commands above retain those strings in the file; `get run.timeout` prints
+`120000`, while `get run.timeout --stored` prints `"2m"`. This format is not in
+published `@dragoscirjan/redline@1.2.2`. See the
+[quantity syntax and key migration](../reference/configuration.md#quantity-values)
+before updating an older file.
 
 Use `--help` on any command, for example `redline config init --help`.
 

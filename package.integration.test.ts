@@ -1162,7 +1162,7 @@ describe('package distribution', () => {
     it('exits 1 rather than claiming completion when the shared deadline expires', async () => {
       const fixture = await reviewFixture(undefined, { delayReviewMs: 10000 });
       try {
-        fixture.configuration.run.timeoutMs = 1000;
+        fixture.configuration.run.timeout = 1000;
         await writeFile(join(fixture.root, 'configuration.json'), JSON.stringify(fixture.configuration));
         const result = await reviewCommand(runtime, fixture);
         expect(result.exitCode).toBe(1);

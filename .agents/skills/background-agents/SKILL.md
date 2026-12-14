@@ -1,7 +1,7 @@
 ---
 name: background-agents
 description: "Compact background delegation with parent-owned decisions, worker handoffs, and recoverable task state."
-disable-model-invocation: true
+disable-model-invocation: false
 compatibility: Requires asynchronous child execution, completion delivery, correlated parent-worker controls, confirmed stopping, durable task storage, and parent-controlled recovery.
 metadata:
   author: dragoscirjan

@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { Deferred, Effect } from 'effect';
@@ -23,6 +24,7 @@ const capture = { sourceDirectory: unitSource, reviewDirectory: unitBundle, disp
 const call = (request: CapturedToolCall, allowance = new ToolAllowance(), signal = new AbortController().signal) =>
   Effect.runPromise(callCapturedTool(capture, request, allowance, signal), { signal });
 const read = { name: 'read_file', arguments: { path: 'example.ts', startLine: 1, endLine: 2 } } as const;
+const list = { name: 'list_files', arguments: { prefix: '', limit: 1 } } as const;
 
 describe('captured-source module, unit with in-memory filesystem boundary', () => {
   it('defers access until execution and closes a fresh handle per invocation', async () => {
@@ -135,6 +137,41 @@ describe('captured-source module, unit with in-memory filesystem boundary', () =
     expect(handle.read).not.toHaveBeenCalled();
   });
 
+  it.each(['interruption', 'deadline'])('closes a late directory without reading it after %s', async (cause) => {
+    const cancellation = new AbortController();
+    const deadline = new AbortController();
+    const expired = new Error('call deadline');
+    const started = Effect.runSync(Deferred.make<void>());
+    const directory = { read: vi.fn(async () => null), close: vi.fn(async () => undefined) };
+    const opened = Effect.runSync(Deferred.make<typeof directory>());
+    memoryFs.opendir.mockImplementationOnce(() => {
+      Effect.runSync(Deferred.succeed(started, undefined));
+      return Effect.runPromise(Deferred.await(opened));
+    });
+    const result = Effect.runPromise(callCapturedTool(capture, list, new ToolAllowance(), deadline.signal), {
+      signal: cancellation.signal,
+    });
+    await Effect.runPromise(Deferred.await(started));
+    try {
+      if (cause === 'deadline') deadline.abort(expired);
+      else cancellation.abort();
+      await expect(result).rejects.toThrow(cause === 'deadline' ? expired : undefined);
+    } finally {
+      Effect.runSync(Deferred.succeed(opened, directory));
+    }
+    await vi.waitFor(() => expect(directory.close).toHaveBeenCalledOnce());
+    expect(directory.read).not.toHaveBeenCalled();
+    expect(getEventListeners(deadline.signal, 'abort')).toHaveLength(0);
+  });
+
+  it('preserves directory open errors and releases the deadline listener', async () => {
+    const { signal } = new AbortController();
+    const denied = Object.assign(new Error('permission denied'), { code: 'EACCES' });
+    memoryFs.opendir.mockRejectedValueOnce(denied);
+    await expect(Effect.runPromise(callCapturedTool(capture, list, new ToolAllowance(), signal))).rejects.toBe(denied);
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
+  });
+
   it('releases a handle when cancellation happens during a read', async () => {
     const controller = new AbortController();
     const handle = new MemoryHandle(Buffer.from('one\n'));
@@ -161,7 +198,7 @@ describe('captured-source module, unit with in-memory filesystem boundary', () =
   });
   it('sorts and filters files, with explicit omissions and inert entries', async () => {
     memoryFs.links.add(join(unitSource, 'link'));
-    expect(await call({ name: 'list_files', arguments: { prefix: '', limit: 1 } })).toMatchObject({
+    expect(await call(list)).toMatchObject({
       files: ['example.ts'],
       omitted: 1,
       inert: 1,
@@ -248,9 +285,7 @@ describe('captured-source module, unit with in-memory filesystem boundary', () =
         })(),
       ),
     );
-    await expect(call({ name: 'list_files', arguments: { prefix: '', limit: 1 } })).rejects.toThrow(
-      'source-file-limit',
-    );
+    await expect(call(list)).rejects.toThrow('source-file-limit');
     expect(closed).toBe(true);
     expect(reachedSentinel).toBe(false);
   });

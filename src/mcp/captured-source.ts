@@ -66,7 +66,14 @@ const files = Effect.fnUntraced(function* (root: string, allowance: ToolAllowanc
         }),
       );
     });
-  yield* visit('', 0);
+  // The MCP deadline can expire while opendir is still waiting for its first handle.
+  const aborted = Effect.callback<void, Error>((resume) => {
+    const abort = () => resume(checked(() => signal.throwIfAborted()));
+    if (signal.aborted) return abort();
+    signal.addEventListener('abort', abort, { once: true });
+    return Effect.sync(() => signal.removeEventListener('abort', abort));
+  });
+  yield* Effect.raceFirst(aborted, visit('', 0));
   return { paths: paths.sort(), inert };
 });
 

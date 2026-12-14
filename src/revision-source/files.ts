@@ -18,7 +18,7 @@ export function forEachDirectoryEntry(
   visit: (entry: Dirent) => Effect.Effect<void, Error>,
 ): Effect.Effect<void, Error> {
   return Effect.acquireUseRelease(
-    fileOperation(() => opendir(path)),
+    openCapturedHandle(() => opendir(path)),
     (directory) =>
       Effect.gen(function* () {
         const next = fileOperation(() => directory.read());
@@ -78,12 +78,12 @@ function readChunk(
   );
 }
 
-// Node cannot cancel open(). If the caller leaves first, the pending operation
-// still owns the handle and must close it as soon as it arrives.
-function openCapturedFile(path: string): Effect.Effect<FileHandle, Error> {
+// Node cannot cancel open() or opendir(). If the caller leaves first, the
+// pending operation still owns the handle and must close it when it arrives.
+function openCapturedHandle<A extends { close(): Promise<void> }>(acquire: () => Promise<A>): Effect.Effect<A, Error> {
   return Effect.interruptible(
-    Effect.callback<FileHandle, Error>((resume) => {
-      const pending = open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    Effect.callback<A, Error>((resume) => {
+      const pending = acquire();
       void pending.then(
         (handle) => resume(Effect.succeed(handle)),
         (error: unknown) => resume(Effect.fail(asError(error))),
@@ -116,7 +116,7 @@ export function readCapturedTextEffect(
     if ((yield* inspectName).isSymbolicLink()) return yield* Effect.fail(new McpFailure('symlink-denied'));
 
     return yield* Effect.acquireUseRelease(
-      openCapturedFile(destination),
+      openCapturedHandle(() => open(destination, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)),
       (handle) =>
         Effect.gen(function* () {
           const before = yield* fileOperation(() => handle.stat());

@@ -453,15 +453,6 @@ export const configurationPath = Effect.fnUntraced(function* (
   return join(home, '.config', 'redline', 'redline.json');
 });
 
-/** Preserve the field diagnostics from synchronous configuration validators. */
-export function configurationCheck<A>(check: () => A): Effect.Effect<A, ConfigurationFailure> {
-  return Effect.try({
-    try: check,
-    catch: (error) =>
-      error instanceof ConfigurationFailure ? error : new ConfigurationFailure('config-invalid', 'configuration'),
-  });
-}
-
 /** Callers must resolve the path and enforce any repository exclusion before reading. */
 export const readConfigurationDocument = Effect.fnUntraced(function* (path: string) {
   const raw = yield* readCapturedTextEffect(dirname(path), basename(path), 1048576);

@@ -240,27 +240,33 @@ export function createLocalReviewLayer(
   environment: NodeJS.ProcessEnv,
   progress?: ReviewProgressObserver,
 ): Layer.Layer<ReviewApplication, Error> {
-  if (request.outputDirectory === undefined) throw new Error('Explicit output directory required');
-  return createReviewLayer(
-    configuration,
-    {
-      capture: new GitRevisionSource(
-        { ...request, outputDirectory: request.outputDirectory },
-        { PATH: environment.PATH, SystemRoot: environment.SystemRoot },
-      ).captureEffect(),
-      drivers: [new OpenAiDriver()],
-      modelBinding: new ModelBindingResolver(configuration.selectedCredentials),
-      conversation: new ModelConversation(),
-      mcp: new McpClient({ profile: 'local' }),
-      tools: new ToolDispatcher(),
-      warmup: new WarmupService(),
-      budget: new RunBudget(configuration.run),
-      codeContext: new CodeContextProvider(),
-      engine: new ReviewEngine(),
-      writer: new ReviewWriter(),
-      reuse: new ReviewReuseStore(),
-      events: new OperationalEvents(),
-    },
-    progress,
+  return Layer.unwrap(
+    Effect.gen(function* () {
+      if (request.outputDirectory === undefined)
+        return yield* Effect.fail(new Error('Explicit output directory required'));
+      const budget = yield* RunBudget.make(configuration.run);
+      return createReviewLayer(
+        configuration,
+        {
+          capture: new GitRevisionSource(
+            { ...request, outputDirectory: request.outputDirectory },
+            { PATH: environment.PATH, SystemRoot: environment.SystemRoot },
+          ).captureEffect(),
+          drivers: [new OpenAiDriver()],
+          modelBinding: new ModelBindingResolver(configuration.selectedCredentials),
+          conversation: new ModelConversation(),
+          mcp: new McpClient({ profile: 'local' }),
+          tools: new ToolDispatcher(),
+          warmup: new WarmupService(),
+          budget,
+          codeContext: new CodeContextProvider(),
+          engine: new ReviewEngine(),
+          writer: new ReviewWriter(),
+          reuse: new ReviewReuseStore(),
+          events: new OperationalEvents(),
+        },
+        progress,
+      );
+    }),
   );
 }

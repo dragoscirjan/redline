@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { name } from '../mcp/contracts.ts';
 import { compileSchema, jsonBytes } from '../mcp/schema.ts';
 import type { JsonObject } from '../model-runtime/types.ts';
@@ -119,8 +120,8 @@ export const warmupReportSchema = object({
   elapsedMs: { type: 'number', minimum: 0 },
   warnings: { type: 'array', items: text, maxItems: 32 },
 });
-const validateClaims = compileSchema(savedClaimsSchema, 16384);
-const validateReport = compileSchema(warmupReportSchema, 32768);
+const validateClaims = Effect.runSync(compileSchema(savedClaimsSchema, 16384));
+const validateReport = Effect.runSync(compileSchema(warmupReportSchema, 32768));
 export function parseWarmupClaims(value: unknown): WarmupClaims {
   jsonBytes(value, 32768);
   if (!validateClaims(value)) throw new Error('Invalid warmup claims');

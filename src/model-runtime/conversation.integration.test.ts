@@ -122,7 +122,7 @@ it.each(['chat', 'responses'] as const)(
     cleanup.push(model.close);
     const fixture = await conversationContext();
     cleanup.push(fixture.close);
-    const budget = new RunBudget({ ...conversationLimits, maxModelCalls: 2, maxToolCalls: 1 });
+    const budget = Effect.runSync(RunBudget.make({ ...conversationLimits, maxModelCalls: 2, maxToolCalls: 1 }));
     const context = { ...fixture.context, budget };
     const checkpoints: ConversationCheckpoint[] = [];
     const binding = fixtureBinding(model.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses');
@@ -305,7 +305,7 @@ it('interrupts active SDK HTTP work at the original run deadline and does not re
   cleanup.push(model.close);
   const fixture = await conversationContext();
   cleanup.push(fixture.close);
-  const budget = new RunBudget({ ...conversationLimits, timeoutMs: 1_000 });
+  const budget = Effect.runSync(RunBudget.make({ ...conversationLimits, timeoutMs: 1_000 }));
   await expect(
     Effect.runPromise(
       Effect.scoped(
@@ -446,7 +446,7 @@ it('cancels a dispatched MCP operation at the run deadline and releases its sess
         },
         {
           ...fixture.context,
-          budget: new RunBudget({ ...conversationLimits, timeoutMs: 100 }),
+          budget: Effect.runSync(RunBudget.make({ ...conversationLimits, timeoutMs: 100 })),
           toolContext: { ...fixture.context.toolContext, sessions: new Map([['fixture', session]]) },
         },
       );
@@ -523,7 +523,7 @@ it.each([
     });
     const fixture = await conversationContext();
     cleanup.push(fixture.close);
-    const budget = new RunBudget({ ...conversationLimits, ...override });
+    const budget = Effect.runSync(RunBudget.make({ ...conversationLimits, ...override }));
     await expect(
       Effect.runPromise(
         Effect.scoped(
@@ -668,7 +668,7 @@ it.each([
             {
               ...fixture.context,
               ...(toolName === 'large'
-                ? { budget: new RunBudget({ ...conversationLimits, maxResponseBytes: 5000 }) }
+                ? { budget: Effect.runSync(RunBudget.make({ ...conversationLimits, maxResponseBytes: 5000 })) }
                 : {}),
               toolContext: { ...fixture.context.toolContext, sessions: new Map([['fixture', session]]) },
             },
@@ -689,7 +689,7 @@ it('rejects oversized schema-recovery state before publishing a checkpoint', asy
   const fixture = await conversationContext();
   cleanup.push(fixture.close);
   const checkpoints: ConversationCheckpoint[] = [];
-  const budget = new RunBudget({ ...conversationLimits, maxConversationBytes: 1_000 });
+  const budget = Effect.runSync(RunBudget.make({ ...conversationLimits, maxConversationBytes: 1_000 }));
   await expect(
     Effect.runPromise(
       Effect.scoped(
@@ -730,7 +730,7 @@ it('rejects terminal state that exceeds the conversation-growth allowance', asyn
   cleanup.push(model.close);
   const fixture = await conversationContext();
   cleanup.push(fixture.close);
-  const budget = new RunBudget({ ...conversationLimits, maxConversationBytes: 1_000 });
+  const budget = Effect.runSync(RunBudget.make({ ...conversationLimits, maxConversationBytes: 1_000 }));
   await expect(
     Effect.runPromise(
       Effect.scoped(

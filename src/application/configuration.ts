@@ -9,7 +9,7 @@ import { REVIEW_DOCUMENT_SCHEMA } from '../review/document.ts';
 import type { FindingScope } from '../review/types.ts';
 import { readCapturedTextEffect } from '../revision-source/files.ts';
 import { inside, repositoryRootEffect } from '../revision-source/process.ts';
-import { RunBudget, type RunLimits } from './budget.ts';
+import type { RunLimits } from './budget.ts';
 import { snapshotWarmupRequest } from './warmup-tools.ts';
 import type { WarmupRequest } from './warmup.ts';
 
@@ -52,16 +52,21 @@ export class ConfigurationFailure extends Error {
     this.range = range;
   }
 }
-function configurationInteger(value: unknown, field: string, maximum: number, minimum = 1): number {
-  try {
-    return integer(value, 'invalid-request', maximum, minimum);
-  } catch {
-    throw new ConfigurationFailure('config-value-out-of-range', field, {
-      minimum,
-      maximum,
-      ...(typeof value === 'number' && Number.isFinite(value) ? { configured: value } : {}),
-    });
-  }
+function configurationInteger(
+  value: unknown,
+  field: string,
+  maximum: number,
+  minimum = 1,
+): Effect.Effect<number, ConfigurationFailure> {
+  return Effect.try({
+    try: () => integer(value, 'invalid-request', maximum, minimum),
+    catch: () =>
+      new ConfigurationFailure('config-value-out-of-range', field, {
+        minimum,
+        maximum,
+        ...(typeof value === 'number' && Number.isFinite(value) ? { configured: value } : {}),
+      }),
+  });
 }
 
 export class MissingConfigurationFile extends Error {
@@ -140,108 +145,150 @@ function mergeDefaults(
   }
   return merged;
 }
-export function credentialReference(value: unknown): ModelBinding['credential'] {
-  const input = object(value, code);
-  if (input.kind === 'none') {
-    keys(input, ['kind'], code);
-    return { kind: 'none' };
-  }
-  keys(input, ['kind', 'reference'], code);
+export const credentialReference = Effect.fnUntraced(function* (
+  value: unknown,
+): Effect.fn.Return<ModelBinding['credential'], Error> {
+  const input = yield* Effect.try({
+    try: () => object(value, code),
+    catch: () => new Error('Invalid credential reference'),
+  });
+  yield* Effect.try({
+    try: () => keys(input, input.kind === 'none' ? ['kind'] : ['kind', 'reference'], code),
+    catch: () => new Error('Invalid credential reference'),
+  });
+  if (input.kind === 'none') return { kind: 'none' };
   if (
     input.kind !== 'api-key' ||
     typeof input.reference !== 'string' ||
     !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(input.reference)
   )
-    throw new Error('Invalid credential reference');
+    return yield* Effect.fail(new Error('Invalid credential reference'));
   return { kind: 'api-key', reference: input.reference };
-}
-export function parseConfiguration(value: unknown): ReviewConfiguration {
+});
+export const parseConfiguration = Effect.fnUntraced(function* (
+  value: unknown,
+): Effect.fn.Return<ReviewConfiguration, ConfigurationFailure> {
   let field = 'configuration';
-  try {
+  const checking = <A, Args extends unknown[]>(
+    parser: (...args: Args) => A,
+    ...args: Args
+  ): Effect.Effect<A, ConfigurationFailure> =>
+    Effect.try({
+      try: () => parser(...args),
+      catch: (error) =>
+        error instanceof ConfigurationFailure ? error : new ConfigurationFailure('config-invalid-value', field),
+    });
+  return yield* Effect.gen(function* () {
     // Preserve known numeric paths before the generic JSON guard rejects non-finite numbers.
-    const counts = (candidate: unknown, defaults: Readonly<Record<string, unknown>>, prefix: string) => {
-      if (candidate === null || typeof candidate !== 'object' || Array.isArray(candidate)) return;
+    const counts = Effect.fnUntraced(function* (
+      candidate: unknown,
+      defaults: Readonly<Record<string, unknown>>,
+      prefix: string,
+    ) {
+      if (candidate === null || typeof candidate !== 'object') return;
+      if (yield* checking(Array.isArray, candidate)) return;
       for (const [key, fallback] of Object.entries(defaults)) {
-        if (typeof fallback !== 'number' || !Object.hasOwn(candidate, key)) continue;
-        const count: unknown = Reflect.get(candidate, key);
+        if (typeof fallback !== 'number') continue;
+        const count: unknown = yield* checking(() =>
+          Object.hasOwn(candidate, key) ? Reflect.get(candidate, key) : undefined,
+        );
         if (typeof count === 'number' && !Number.isFinite(count))
-          configurationInteger(
+          yield* configurationInteger(
             count,
             `${prefix}.${key}`,
             Number.MAX_SAFE_INTEGER,
             key === 'maxToolCalls' || key === 'timeoutIncrementMs' ? 0 : 1,
           );
       }
-    };
-    const raw = object(value, code);
-    counts(raw.run, DEFAULT_CONFIGURATION.run, 'run');
-    counts(raw.review, DEFAULT_CONFIGURATION.review, 'review');
-    if (raw.model !== null && typeof raw.model === 'object' && !Array.isArray(raw.model)) {
-      const controls: unknown = Reflect.get(raw.model, 'controls');
-      counts(controls, DEFAULT_BINDING_CONTROLS, 'model.controls');
-      if (controls !== null && typeof controls === 'object' && !Array.isArray(controls))
-        counts(
-          Reflect.get(controls, 'limits'),
+    });
+    const raw = yield* checking(object, value, code);
+    yield* counts(yield* checking(() => raw.run), DEFAULT_CONFIGURATION.run, 'run');
+    yield* counts(yield* checking(() => raw.review), DEFAULT_CONFIGURATION.review, 'review');
+    const rawModel: unknown = yield* checking(() => raw.model);
+    if (rawModel !== null && typeof rawModel === 'object' && !(yield* checking(Array.isArray, rawModel))) {
+      const controls: unknown = yield* checking(Reflect.get, rawModel, 'controls');
+      yield* counts(controls, DEFAULT_BINDING_CONTROLS, 'model.controls');
+      if (controls !== null && typeof controls === 'object' && !(yield* checking(Array.isArray, controls)))
+        yield* counts(
+          yield* checking(Reflect.get, controls, 'limits'),
           { ...DEFAULT_BINDING_CONTROLS.limits, toolTimeoutMs: 1 },
           'model.controls.limits',
         );
     }
-    const input = mergeDefaults(DEFAULT_CONFIGURATION, object(json(value, code), code));
-    keys(input, ['version', 'profile', 'outputMode', 'model', 'run', 'review', 'mcp', 'warmup'], code, [
-      'version',
-      'profile',
-      'model',
-      'run',
-      'review',
-      'mcp',
-      'warmup',
-    ]);
+    const input = yield* checking(
+      mergeDefaults,
+      DEFAULT_CONFIGURATION,
+      yield* checking(object, yield* checking(json, value, code), code),
+    );
+    yield* checking(
+      keys,
+      input,
+      ['version', 'profile', 'outputMode', 'model', 'run', 'review', 'mcp', 'warmup'],
+      code,
+      ['version', 'profile', 'model', 'run', 'review', 'mcp', 'warmup'],
+    );
     field = 'outputMode';
     const outputMode = input.outputMode;
-    if (outputMode !== 'portable-json' && outputMode !== 'json-object') throw new Error('Unsupported output mode');
-    if (input.version !== 1) throw new ConfigurationFailure('config-invalid-value', 'version');
-    if (input.profile !== 'local') throw new ConfigurationFailure('config-invalid-value', 'profile');
+    if (outputMode !== 'portable-json' && outputMode !== 'json-object')
+      return yield* Effect.fail(new Error('Unsupported output mode'));
+    if (input.version !== 1) return yield* Effect.fail(new ConfigurationFailure('config-invalid-value', 'version'));
+    if (input.profile !== 'local')
+      return yield* Effect.fail(new ConfigurationFailure('config-invalid-value', 'profile'));
     field = 'model';
-    const model: ConfiguredBinding = (() => {
-      const entry = mergeDefaults({ controls: DEFAULT_BINDING_CONTROLS }, object(input.model, code));
-      keys(
+    const model: ConfiguredBinding = yield* Effect.gen(function* () {
+      const entry = yield* checking(
+        mergeDefaults,
+        { controls: DEFAULT_BINDING_CONTROLS },
+        yield* checking(object, input.model, code),
+      );
+      yield* checking(
+        keys,
         entry,
         ['id', 'driver', 'protocol', 'provider', 'baseURL', 'model', 'credential', 'capabilities', 'controls'],
         code,
       );
       const { controls: rawControls, credential: rawCredential, ...binding } = entry;
       field = 'model.credential';
-      const credential = credentialReference(rawCredential);
+      const credential = yield* credentialReference(rawCredential);
       field = 'model';
-      const parsed = parseModelBinding({ ...binding, credential: { kind: 'none' } });
+      const parsed = yield* checking(parseModelBinding, { ...binding, credential: { kind: 'none' } });
       if (parsed.driver !== 'openai' || !['openai-chat-completions', 'openai-responses'].includes(parsed.protocol))
-        throw new ConfigurationFailure('config-driver-unavailable', 'model.driver');
+        return yield* Effect.fail(new ConfigurationFailure('config-driver-unavailable', 'model.driver'));
       field = 'model.controls';
-      const controls = object(rawControls, code);
-      keys(controls, ['maxOutputTokens', 'limits', 'reasoning', 'temperature'], code, ['maxOutputTokens', 'limits']);
-      field = 'model.controls.limits';
-      const limits = object(controls.limits, code);
-      keys(limits, ['timeoutMs', 'maxRequestBytes', 'maxResponseBytes', 'toolTimeoutMs', 'maxToolResultBytes'], code, [
-        'timeoutMs',
-        'maxRequestBytes',
-        'maxResponseBytes',
+      const controls = yield* checking(object, rawControls, code);
+      yield* checking(keys, controls, ['maxOutputTokens', 'limits', 'reasoning', 'temperature'], code, [
+        'maxOutputTokens',
+        'limits',
       ]);
+      field = 'model.controls.limits';
+      const limits = yield* checking(object, controls.limits, code);
+      yield* checking(
+        keys,
+        limits,
+        ['timeoutMs', 'maxRequestBytes', 'maxResponseBytes', 'toolTimeoutMs', 'maxToolResultBytes'],
+        code,
+        ['timeoutMs', 'maxRequestBytes', 'maxResponseBytes'],
+      );
       field = 'model.controls';
-      const request = parseModelRequest({
+      const request = yield* checking(parseModelRequest, {
         ...controls,
-        maxOutputTokens: configurationInteger(
+        maxOutputTokens: yield* configurationInteger(
           controls.maxOutputTokens,
           'model.controls.maxOutputTokens',
           Number.MAX_SAFE_INTEGER,
         ),
         limits: {
-          timeoutMs: configurationInteger(limits.timeoutMs, 'model.controls.limits.timeoutMs', Number.MAX_SAFE_INTEGER),
-          maxRequestBytes: configurationInteger(
+          timeoutMs: yield* configurationInteger(
+            limits.timeoutMs,
+            'model.controls.limits.timeoutMs',
+            Number.MAX_SAFE_INTEGER,
+          ),
+          maxRequestBytes: yield* configurationInteger(
             limits.maxRequestBytes,
             'model.controls.limits.maxRequestBytes',
             Number.MAX_SAFE_INTEGER,
           ),
-          maxResponseBytes: configurationInteger(
+          maxResponseBytes: yield* configurationInteger(
             limits.maxResponseBytes,
             'model.controls.limits.maxResponseBytes',
             Number.MAX_SAFE_INTEGER,
@@ -259,7 +306,7 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
           (parsed.protocol !== 'openai-responses' ||
             !parsed.capabilities.reasoningSummaries.includes(request.reasoning.summary)))
       )
-        throw new ConfigurationFailure('config-unsupported-control', 'model.controls');
+        return yield* Effect.fail(new ConfigurationFailure('config-unsupported-control', 'model.controls'));
       return {
         ...parsed,
         credential,
@@ -270,7 +317,7 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
             ...(limits.toolTimeoutMs === undefined
               ? {}
               : {
-                  toolTimeoutMs: configurationInteger(
+                  toolTimeoutMs: yield* configurationInteger(
                     limits.toolTimeoutMs,
                     'model.controls.limits.toolTimeoutMs',
                     Number.MAX_SAFE_INTEGER,
@@ -279,7 +326,7 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
             ...(limits.maxToolResultBytes === undefined
               ? {}
               : {
-                  maxToolResultBytes: configurationInteger(
+                  maxToolResultBytes: yield* configurationInteger(
                     limits.maxToolResultBytes,
                     'model.controls.limits.maxToolResultBytes',
                     Number.MAX_SAFE_INTEGER,
@@ -290,15 +337,16 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
           ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
         },
       };
-    })();
+    });
     if (
       outputMode === 'json-object' &&
       (model.protocol !== 'openai-chat-completions' || model.capabilities.jsonObject !== true)
     )
-      throw new ConfigurationFailure('config-unsupported-control', 'outputMode');
+      return yield* Effect.fail(new ConfigurationFailure('config-unsupported-control', 'outputMode'));
     field = 'run';
-    const run = object(input.run, code);
-    keys(
+    const run = yield* checking(object, input.run, code);
+    yield* checking(
+      keys,
       run,
       [
         'timeoutMs',
@@ -312,46 +360,54 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
       code,
     );
     const limits: RunLimits = {
-      timeoutMs: configurationInteger(run.timeoutMs, 'run.timeoutMs', Number.MAX_SAFE_INTEGER),
-      maxModelCalls: configurationInteger(run.maxModelCalls, 'run.maxModelCalls', Number.MAX_SAFE_INTEGER),
-      maxToolCalls: configurationInteger(run.maxToolCalls, 'run.maxToolCalls', Number.MAX_SAFE_INTEGER, 0),
-      maxOutputTokens: configurationInteger(run.maxOutputTokens, 'run.maxOutputTokens', Number.MAX_SAFE_INTEGER),
-      maxRequestBytes: configurationInteger(run.maxRequestBytes, 'run.maxRequestBytes', Number.MAX_SAFE_INTEGER),
-      maxResponseBytes: configurationInteger(run.maxResponseBytes, 'run.maxResponseBytes', Number.MAX_SAFE_INTEGER),
-      maxConversationBytes: configurationInteger(
+      timeoutMs: yield* configurationInteger(run.timeoutMs, 'run.timeoutMs', Number.MAX_SAFE_INTEGER),
+      maxModelCalls: yield* configurationInteger(run.maxModelCalls, 'run.maxModelCalls', Number.MAX_SAFE_INTEGER),
+      maxToolCalls: yield* configurationInteger(run.maxToolCalls, 'run.maxToolCalls', Number.MAX_SAFE_INTEGER, 0),
+      maxOutputTokens: yield* configurationInteger(run.maxOutputTokens, 'run.maxOutputTokens', Number.MAX_SAFE_INTEGER),
+      maxRequestBytes: yield* configurationInteger(run.maxRequestBytes, 'run.maxRequestBytes', Number.MAX_SAFE_INTEGER),
+      maxResponseBytes: yield* configurationInteger(
+        run.maxResponseBytes,
+        'run.maxResponseBytes',
+        Number.MAX_SAFE_INTEGER,
+      ),
+      maxConversationBytes: yield* configurationInteger(
         run.maxConversationBytes,
         'run.maxConversationBytes',
         Number.MAX_SAFE_INTEGER,
       ),
     };
-    new RunBudget(limits);
     if (model.controls.maxOutputTokens > limits.maxOutputTokens)
-      throw new ConfigurationFailure('config-token-budget-conflict', 'model.controls.maxOutputTokens', {
-        minimum: 1,
-        maximum: limits.maxOutputTokens,
-        configured: model.controls.maxOutputTokens,
-      });
+      return yield* Effect.fail(
+        new ConfigurationFailure('config-token-budget-conflict', 'model.controls.maxOutputTokens', {
+          minimum: 1,
+          maximum: limits.maxOutputTokens,
+          configured: model.controls.maxOutputTokens,
+        }),
+      );
     field = 'review';
-    const review = object(input.review, code);
-    keys(review, ['findingScope', 'concurrency', 'maxAttempts', 'timeoutIncrementMs'], code);
+    const review = yield* checking(object, input.review, code);
+    yield* checking(keys, review, ['findingScope', 'concurrency', 'maxAttempts', 'timeoutIncrementMs'], code);
     if (review.findingScope !== 'defects' && review.findingScope !== 'defects-and-risks')
-      throw new Error('Unknown finding scope');
+      return yield* Effect.fail(new Error('Unknown finding scope'));
     field = 'mcp';
-    if (!Array.isArray(input.mcp)) throw new Error('Invalid MCP configuration');
-    const mcp = input.mcp.map((value, index) => {
+    if (!Array.isArray(input.mcp)) return yield* Effect.fail(new Error('Invalid MCP configuration'));
+    const mcp: McpServerConfiguration[] = [];
+    for (const [index, value] of input.mcp.entries()) {
       field = `mcp[${index}]`;
-      return parseMcpServer(value, 'local');
-    });
+      mcp.push(yield* checking(parseMcpServer, value, 'local'));
+    }
     field = 'mcp';
-    if (new Set(mcp.map((server) => server.id)).size !== mcp.length) throw new Error('Duplicate MCP connection');
+    if (new Set(mcp.map((server) => server.id)).size !== mcp.length)
+      return yield* Effect.fail(new Error('Duplicate MCP connection'));
     for (const server of mcp)
       for (const reference of Object.values(server.transport.credentials))
-        if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(reference)) throw new Error('Invalid tool credential reference');
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(reference))
+          return yield* Effect.fail(new Error('Invalid tool credential reference'));
     field = 'warmup';
-    const warmup = object(input.warmup, code);
-    keys(warmup, ['components', 'indexing'], code);
+    const warmup = yield* checking(object, input.warmup, code);
+    yield* checking(keys, warmup, ['components', 'indexing'], code);
     const { controls: warmupControls, ...warmupBinding } = model;
-    const request = snapshotWarmupRequest({
+    const request = yield* snapshotWarmupRequest({
       binding: { ...warmupBinding, credential: { kind: 'none' } },
       controls: warmupControls,
       outputMode,
@@ -366,9 +422,9 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
       run: limits,
       review: {
         findingScope: review.findingScope,
-        concurrency: configurationInteger(review.concurrency, 'review.concurrency', Number.MAX_SAFE_INTEGER),
-        maxAttempts: configurationInteger(review.maxAttempts, 'review.maxAttempts', Number.MAX_SAFE_INTEGER),
-        timeoutIncrementMs: configurationInteger(
+        concurrency: yield* configurationInteger(review.concurrency, 'review.concurrency', Number.MAX_SAFE_INTEGER),
+        maxAttempts: yield* configurationInteger(review.maxAttempts, 'review.maxAttempts', Number.MAX_SAFE_INTEGER),
+        timeoutIncrementMs: yield* configurationInteger(
           review.timeoutIncrementMs,
           'review.timeoutIncrementMs',
           Number.MAX_SAFE_INTEGER,
@@ -378,32 +434,28 @@ export function parseConfiguration(value: unknown): ReviewConfiguration {
       mcp,
       warmup: { components: request.components, indexing: request.indexing },
       selectedCredentials: {},
-    };
-  } catch (error) {
-    if (error instanceof ConfigurationFailure) throw error;
-    throw new ConfigurationFailure('config-invalid-value', field);
-  }
-}
+    } satisfies ReviewConfiguration;
+  }).pipe(
+    Effect.mapError((error) =>
+      error instanceof ConfigurationFailure ? error : new ConfigurationFailure('config-invalid-value', field),
+    ),
+  );
+});
 
-export function configurationPath(path: string | undefined, environment: NodeJS.ProcessEnv): string {
+export const configurationPath = Effect.fnUntraced(function* (
+  path: string | undefined,
+  environment: NodeJS.ProcessEnv,
+) {
   if (path !== undefined) {
-    if (!isAbsolute(path)) throw new ConfigurationFailure('config-absolute-path-required', 'configuration.path');
+    if (!isAbsolute(path))
+      return yield* Effect.fail(new ConfigurationFailure('config-absolute-path-required', 'configuration.path'));
     return path;
   }
   const home = process.platform === 'win32' ? environment.USERPROFILE : environment.HOME;
   if (typeof home !== 'string' || !isAbsolute(home))
-    throw new ConfigurationFailure('config-home-unavailable', 'configuration.path');
+    return yield* Effect.fail(new ConfigurationFailure('config-home-unavailable', 'configuration.path'));
   return join(home, '.config', 'redline', 'redline.json');
-}
-
-/** Preserve the field diagnostics from synchronous configuration validators. */
-export function configurationCheck<A>(check: () => A): Effect.Effect<A, ConfigurationFailure> {
-  return Effect.try({
-    try: check,
-    catch: (error) =>
-      error instanceof ConfigurationFailure ? error : new ConfigurationFailure('config-invalid', 'configuration'),
-  });
-}
+});
 
 /** Callers must resolve the path and enforce any repository exclusion before reading. */
 export const readConfigurationDocument = Effect.fnUntraced(function* (path: string) {
@@ -412,7 +464,7 @@ export const readConfigurationDocument = Effect.fnUntraced(function* (path: stri
     try: () => JSON.parse(raw),
     catch: () => new ConfigurationFailure('config-json-invalid', 'configuration'),
   });
-  const parsed = yield* configurationCheck(() => parseConfiguration(stored));
+  const parsed = yield* parseConfiguration(stored);
   return { stored, parsed };
 });
 
@@ -420,7 +472,7 @@ export function loadConfiguration(
   inputs: ConfigurationInputs,
 ): Effect.Effect<ReviewConfiguration, ConfigurationFailure | MissingConfigurationFile> {
   return Effect.gen(function* () {
-    const selectedPath = yield* configurationCheck(() => configurationPath(inputs.path, inputs.environment));
+    const selectedPath = yield* configurationPath(inputs.path, inputs.environment);
     if (!isAbsolute(inputs.repository))
       return yield* Effect.fail(new ConfigurationFailure('config-absolute-path-required', 'repository'));
     const repository = yield* repositoryRootEffect(inputs.repository, inputs.environment).pipe(

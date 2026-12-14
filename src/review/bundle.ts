@@ -69,198 +69,224 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function assertOnlyKeys(record: Record<string, unknown>, allowed: readonly string[], label: string): void {
+export const assertOnlyKeys = Effect.fnUntraced(function* (
+  record: Record<string, unknown>,
+  allowed: readonly string[],
+  label: string,
+): Effect.fn.Return<void, Error> {
   const allowedKeys = new Set(allowed);
   const unknown = Object.keys(record).filter((key) => !allowedKeys.has(key));
-  if (unknown.length > 0) throw new Error(`${label} contains unsupported fields`);
-}
-
-function requiredString(record: Record<string, unknown>, key: string, label: string): string {
+  if (unknown.length > 0) return yield* Effect.fail(new Error(`${label} contains unsupported fields`));
+});
+const requiredString = Effect.fnUntraced(function* (
+  record: Record<string, unknown>,
+  key: string,
+  label: string,
+): Effect.fn.Return<string, Error> {
   const value = record[key];
-  if (typeof value !== 'string' || value.length === 0) throw new Error(`${label}.${key} must be a non-empty string`);
+  if (typeof value !== 'string' || value.length === 0)
+    return yield* Effect.fail(new Error(`${label}.${key} must be a non-empty string`));
   return value;
-}
-
-function nullableString(record: Record<string, unknown>, key: string, label: string): string | null {
+});
+const nullableString = Effect.fnUntraced(function* (
+  record: Record<string, unknown>,
+  key: string,
+  label: string,
+): Effect.fn.Return<string | null, Error> {
   const value = record[key];
   if (value === null) return null;
-  if (typeof value !== 'string' || value.length === 0) throw new Error(`${label}.${key} must be a string or null`);
+  if (typeof value !== 'string' || value.length === 0)
+    return yield* Effect.fail(new Error(`${label}.${key} must be a string or null`));
   return value;
-}
-
-function nullableNonNegativeInteger(record: Record<string, unknown>, key: string, label: string): number | null {
+});
+const nullableNonNegativeInteger = Effect.fnUntraced(function* (
+  record: Record<string, unknown>,
+  key: string,
+  label: string,
+): Effect.fn.Return<number | null, Error> {
   const value = record[key];
   if (value === null) return null;
   if (!Number.isSafeInteger(value) || (value as number) < 0) {
-    throw new Error(`${label}.${key} must be a non-negative integer or null`);
+    return yield* Effect.fail(new Error(`${label}.${key} must be a non-negative integer or null`));
   }
   return value as number;
-}
-
-function validateRepositoryPath(value: string | null, label: string): void {
+});
+const validateRepositoryPath = Effect.fnUntraced(function* (
+  value: string | null,
+  label: string,
+): Effect.fn.Return<void, Error> {
   if (value === null) return;
-  if (value.includes('\0')) throw new Error(`${label} contains a NUL byte`);
-  if (byteLength(value) > MAX_REPOSITORY_PATH_BYTES) throw new Error(`${label} exceeds the path byte limit`);
-}
-
-function parseEligibilityMetadata(value: unknown): ReviewEligibilityPolicyMetadata {
-  if (!isRecord(value)) throw new Error('manifest.eligibility must be an object');
-  assertOnlyKeys(
+  if (value.includes('\0')) return yield* Effect.fail(new Error(`${label} contains a NUL byte`));
+  if (byteLength(value) > MAX_REPOSITORY_PATH_BYTES)
+    return yield* Effect.fail(new Error(`${label} exceeds the path byte limit`));
+});
+const parseEligibilityMetadata = Effect.fnUntraced(function* (
+  value: unknown,
+): Effect.fn.Return<ReviewEligibilityPolicyMetadata, Error> {
+  if (!isRecord(value)) return yield* Effect.fail(new Error('manifest.eligibility must be an object'));
+  yield* assertOnlyKeys(
     value,
     ['version', 'source', 'path', 'digest', 'includeRules', 'excludeRules'],
     'manifest.eligibility',
   );
-  if (value.version !== 1) throw new Error('manifest.eligibility uses an unsupported version');
+  if (value.version !== 1) return yield* Effect.fail(new Error('manifest.eligibility uses an unsupported version'));
   if (value.source !== 'built-in' && value.source !== 'trusted-base' && value.source !== 'trusted-workflow') {
-    throw new Error('manifest.eligibility.source is unsupported');
+    return yield* Effect.fail(new Error('manifest.eligibility.source is unsupported'));
   }
-  const path = nullableString(value, 'path', 'manifest.eligibility');
-  const digest = nullableString(value, 'digest', 'manifest.eligibility');
+  const path = yield* nullableString(value, 'path', 'manifest.eligibility');
+  const digest = yield* nullableString(value, 'digest', 'manifest.eligibility');
   if (digest !== null && !/^[0-9a-f]{64}$/u.test(digest)) {
-    throw new Error('manifest.eligibility.digest must be a SHA-256 digest or null');
+    return yield* Effect.fail(new Error('manifest.eligibility.digest must be a SHA-256 digest or null'));
   }
-  const includeRules = nullableNonNegativeInteger(value, 'includeRules', 'manifest.eligibility');
-  const excludeRules = nullableNonNegativeInteger(value, 'excludeRules', 'manifest.eligibility');
+  const includeRules = yield* nullableNonNegativeInteger(value, 'includeRules', 'manifest.eligibility');
+  const excludeRules = yield* nullableNonNegativeInteger(value, 'excludeRules', 'manifest.eligibility');
   if (includeRules === null || excludeRules === null) {
-    throw new Error('manifest.eligibility rule counts must be non-negative integers');
+    return yield* Effect.fail(new Error('manifest.eligibility rule counts must be non-negative integers'));
   }
   if (value.source === 'built-in' && (path !== null || digest !== null || includeRules !== 0 || excludeRules !== 0)) {
-    throw new Error('built-in manifest eligibility metadata is inconsistent');
+    return yield* Effect.fail(new Error('built-in manifest eligibility metadata is inconsistent'));
   }
   if (value.source === 'trusted-base' && path === null) {
-    throw new Error('trusted-base manifest eligibility metadata requires a path');
+    return yield* Effect.fail(new Error('trusted-base manifest eligibility metadata requires a path'));
   }
   if (value.source === 'trusted-workflow' && path !== null) {
-    throw new Error('trusted-workflow manifest eligibility metadata cannot expose a host path');
+    return yield* Effect.fail(new Error('trusted-workflow manifest eligibility metadata cannot expose a host path'));
   }
   return { version: 1, source: value.source, path, digest, includeRules, excludeRules };
-}
-
-export function parseReviewManifest(value: unknown): ReviewManifest {
-  if (!isRecord(value)) throw new Error('manifest.json must contain an object');
+});
+export const parseReviewManifest = Effect.fnUntraced(function* (
+  value: unknown,
+): Effect.fn.Return<ReviewManifest, Error> {
+  if (!isRecord(value)) return yield* Effect.fail(new Error('manifest.json must contain an object'));
   if (value.version !== LEGACY_REVIEW_BUNDLE_VERSION && value.version !== REVIEW_BUNDLE_VERSION) {
-    throw new Error('manifest.json uses an unsupported version');
+    return yield* Effect.fail(new Error('manifest.json uses an unsupported version'));
   }
   const legacy = value.version === LEGACY_REVIEW_BUNDLE_VERSION;
-  assertOnlyKeys(
+  yield* assertOnlyKeys(
     value,
     legacy ? ['version', 'base', 'head', 'files'] : ['version', 'base', 'head', 'eligibility', 'files'],
     'manifest',
   );
-
-  const base = requiredString(value, 'base', 'manifest');
-  const head = requiredString(value, 'head', 'manifest');
+  const base = yield* requiredString(value, 'base', 'manifest');
+  const head = yield* requiredString(value, 'head', 'manifest');
   if (!COMMIT_PATTERN.test(base) || !COMMIT_PATTERN.test(head)) {
-    throw new Error('manifest.json base and head must be full commit identifiers');
+    return yield* Effect.fail(new Error('manifest.json base and head must be full commit identifiers'));
   }
-  if (!Array.isArray(value.files)) throw new Error('manifest.files must be an array');
-  if (value.files.length > MAX_MANIFEST_FILES) throw new Error('manifest.files exceeds the file-count limit');
-
+  if (!Array.isArray(value.files)) return yield* Effect.fail(new Error('manifest.files must be an array'));
+  if (value.files.length > MAX_MANIFEST_FILES)
+    return yield* Effect.fail(new Error('manifest.files exceeds the file-count limit'));
   const eligibility = legacy
     ? { version: 1 as const, source: 'built-in' as const, path: null, digest: null, includeRules: 0, excludeRules: 0 }
-    : parseEligibilityMetadata(value.eligibility);
+    : yield* parseEligibilityMetadata(value.eligibility);
   const seenIds = new Set<string>();
-  const files = value.files.map((item, index): ReviewManifestFile => {
-    const label = `manifest.files[${index}]`;
-    if (!isRecord(item)) throw new Error(`${label} must be an object`);
-    assertOnlyKeys(
-      item,
-      [
-        'id',
-        'status',
-        'oldPath',
-        'newPath',
-        'similarity',
-        'additions',
-        'deletions',
-        'binary',
-        'diffFile',
-        'baseFile',
-        'reviewed',
-        ...(legacy ? [] : ['exclusionReason']),
-      ],
-      label,
-    );
-    const id = requiredString(item, 'id', label);
-    if (!FILE_ID_PATTERN.test(id) || seenIds.has(id)) throw new Error(`${label}.id must be a unique six-digit value`);
-    seenIds.add(id);
-
-    const status = requiredString(item, 'status', label);
-    if (!FILE_STATUSES.has(status)) throw new Error(`${label}.status is unsupported`);
-    const oldPath = nullableString(item, 'oldPath', label);
-    const newPath = nullableString(item, 'newPath', label);
-    validateRepositoryPath(oldPath, `${label}.oldPath`);
-    validateRepositoryPath(newPath, `${label}.newPath`);
-    if (oldPath === null && newPath === null) throw new Error(`${label} must identify at least one repository path`);
-
-    const similarity = nullableNonNegativeInteger(item, 'similarity', label);
-    if (similarity !== null && similarity > 100) throw new Error(`${label}.similarity cannot exceed 100`);
-    const additions = nullableNonNegativeInteger(item, 'additions', label);
-    const deletions = nullableNonNegativeInteger(item, 'deletions', label);
-    if (typeof item.binary !== 'boolean') throw new Error(`${label}.binary must be a boolean`);
-    if (item.reviewed !== undefined && typeof item.reviewed !== 'boolean') {
-      throw new Error(`${label}.reviewed must be a boolean when present`);
-    }
-    const reviewed = item.reviewed ?? true;
-    const exclusionReason = legacy
-      ? reviewed
-        ? null
-        : item.binary
-          ? 'binary diff; not reviewable as text'
-          : 'excluded by legacy bundle policy'
-      : nullableString(item, 'exclusionReason', label);
-    if (reviewed && exclusionReason !== null)
-      throw new Error(`${label}.exclusionReason must be null for reviewed files`);
-    if (!reviewed && exclusionReason === null)
-      throw new Error(`${label}.exclusionReason is required for excluded files`);
-
-    const diffFile = requiredString(item, 'diffFile', label);
-    if (diffFile !== `diffs/${id}.diff`) throw new Error(`${label}.diffFile does not match its file id`);
-    const baseFile = nullableString(item, 'baseFile', label);
-    if (baseFile !== null && baseFile !== `base-files/${id}`) {
-      throw new Error(`${label}.baseFile does not match its file id`);
-    }
-
-    return {
-      id,
-      status,
-      oldPath,
-      newPath,
-      similarity,
-      additions,
-      deletions,
-      binary: item.binary,
-      reviewed,
-      exclusionReason,
-      diffFile,
-      baseFile,
-    };
-  });
-
+  const files = yield* Effect.forEach(
+    value.files,
+    Effect.fnUntraced(function* (item, index): Effect.fn.Return<ReviewManifestFile, Error> {
+      const label = `manifest.files[${index}]`;
+      if (!isRecord(item)) return yield* Effect.fail(new Error(`${label} must be an object`));
+      yield* assertOnlyKeys(
+        item,
+        [
+          'id',
+          'status',
+          'oldPath',
+          'newPath',
+          'similarity',
+          'additions',
+          'deletions',
+          'binary',
+          'diffFile',
+          'baseFile',
+          'reviewed',
+          ...(legacy ? [] : ['exclusionReason']),
+        ],
+        label,
+      );
+      const id = yield* requiredString(item, 'id', label);
+      if (!FILE_ID_PATTERN.test(id) || seenIds.has(id))
+        return yield* Effect.fail(new Error(`${label}.id must be a unique six-digit value`));
+      seenIds.add(id);
+      const status = yield* requiredString(item, 'status', label);
+      if (!FILE_STATUSES.has(status)) return yield* Effect.fail(new Error(`${label}.status is unsupported`));
+      const oldPath = yield* nullableString(item, 'oldPath', label);
+      const newPath = yield* nullableString(item, 'newPath', label);
+      yield* validateRepositoryPath(oldPath, `${label}.oldPath`);
+      yield* validateRepositoryPath(newPath, `${label}.newPath`);
+      if (oldPath === null && newPath === null)
+        return yield* Effect.fail(new Error(`${label} must identify at least one repository path`));
+      const similarity = yield* nullableNonNegativeInteger(item, 'similarity', label);
+      if (similarity !== null && similarity > 100)
+        return yield* Effect.fail(new Error(`${label}.similarity cannot exceed 100`));
+      const additions = yield* nullableNonNegativeInteger(item, 'additions', label);
+      const deletions = yield* nullableNonNegativeInteger(item, 'deletions', label);
+      if (typeof item.binary !== 'boolean') return yield* Effect.fail(new Error(`${label}.binary must be a boolean`));
+      if (item.reviewed !== undefined && typeof item.reviewed !== 'boolean') {
+        return yield* Effect.fail(new Error(`${label}.reviewed must be a boolean when present`));
+      }
+      const reviewed = item.reviewed ?? true;
+      const exclusionReason = legacy
+        ? reviewed
+          ? null
+          : item.binary
+            ? 'binary diff; not reviewable as text'
+            : 'excluded by legacy bundle policy'
+        : yield* nullableString(item, 'exclusionReason', label);
+      if (reviewed && exclusionReason !== null)
+        return yield* Effect.fail(new Error(`${label}.exclusionReason must be null for reviewed files`));
+      if (!reviewed && exclusionReason === null)
+        return yield* Effect.fail(new Error(`${label}.exclusionReason is required for excluded files`));
+      const diffFile = yield* requiredString(item, 'diffFile', label);
+      if (diffFile !== `diffs/${id}.diff`)
+        return yield* Effect.fail(new Error(`${label}.diffFile does not match its file id`));
+      const baseFile = yield* nullableString(item, 'baseFile', label);
+      if (baseFile !== null && baseFile !== `base-files/${id}`) {
+        return yield* Effect.fail(new Error(`${label}.baseFile does not match its file id`));
+      }
+      return {
+        id,
+        status,
+        oldPath,
+        newPath,
+        similarity,
+        additions,
+        deletions,
+        binary: item.binary,
+        reviewed,
+        exclusionReason,
+        diffFile,
+        baseFile,
+      };
+    }),
+  );
   return { version: value.version, base, head, eligibility, files };
-}
-
-function parseRevisions(value: string): { base: string; head: string } {
+});
+const parseRevisions = Effect.fnUntraced(function* (value: string): Effect.fn.Return<
+  {
+    base: string;
+    head: string;
+  },
+  Error
+> {
   const entries = new Map<string, string>();
   for (const line of value.split(/\r?\n/u)) {
     if (!line) continue;
     const separator = line.indexOf('=');
-    if (separator <= 0) throw new Error('revisions.txt is malformed');
+    if (separator <= 0) return yield* Effect.fail(new Error('revisions.txt is malformed'));
     const key = line.slice(0, separator);
     const item = line.slice(separator + 1);
-    if (entries.has(key)) throw new Error(`revisions.txt repeats ${key}`);
+    if (entries.has(key)) return yield* Effect.fail(new Error(`revisions.txt repeats ${key}`));
     entries.set(key, item);
   }
   if (entries.size !== 2 || !entries.has('base') || !entries.has('head')) {
-    throw new Error('revisions.txt must contain only base and head');
+    return yield* Effect.fail(new Error('revisions.txt must contain only base and head'));
   }
   const base = entries.get('base') as string;
   const head = entries.get('head') as string;
   if (!COMMIT_PATTERN.test(base) || !COMMIT_PATTERN.test(head)) {
-    throw new Error('revisions.txt base and head must be full commit identifiers');
+    return yield* Effect.fail(new Error('revisions.txt base and head must be full commit identifiers'));
   }
   return { base, head };
-}
+});
 
 function hash(text: string): string {
   return createHash('sha256').update(text).digest('hex');
@@ -277,9 +303,10 @@ function byteBudget(label: string) {
 export const loadReviewBundle = Effect.fnUntraced(function* (capture: CapturedRevision) {
   const { reviewDirectory: root, sourceDirectory: sourceRoot, contextSnapshot: snapshot } = capture;
   const manifestText = yield* readCapturedTextEffect(root, 'manifest.json', MAX_MANIFEST_BYTES);
-  const manifest = yield* Effect.try(() => parseReviewManifest(JSON.parse(manifestText)));
+  const manifestValue: unknown = yield* Effect.try(() => JSON.parse(manifestText));
+  const manifest = yield* parseReviewManifest(manifestValue);
   const revisionText = yield* readCapturedTextEffect(root, 'revisions.txt', MAX_REVISIONS_BYTES);
-  const revisions = yield* Effect.try(() => parseRevisions(revisionText));
+  const revisions = yield* parseRevisions(revisionText);
   if (
     snapshot === undefined ||
     manifest.base !== revisions.base ||

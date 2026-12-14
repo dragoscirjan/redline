@@ -38,7 +38,13 @@ import { ReviewRpcService, type RpcRunHandle } from '../rpc/service.ts';
 import { createReviewLayer } from './composition.ts';
 import type { ReviewDependencies } from './composition.ts';
 import { localConfiguration } from './configuration.fixture.ts';
-import { loadConfiguration, parseConfiguration, validateOfflineProfile } from './configuration.ts';
+import {
+  loadConfiguration,
+  parseConfiguration as parseConfigurationEffect,
+  validateOfflineProfile,
+} from './configuration.ts';
+const parseConfiguration = (...args: Parameters<typeof parseConfigurationEffect>) =>
+  Effect.runSync(parseConfigurationEffect(...args));
 import type { ReviewApplication } from './review.ts';
 import { WarmupService, type WarmupReport } from './warmup.ts';
 
@@ -93,7 +99,11 @@ describe('architecture prototypes', () => {
     ['file', formatFileReview],
     ['GitHub', formatGitHubReview],
   ] as const)('rejects missing core-validated input for the %s report projection', (_name, format) => {
-    expect(() => Reflect.apply(format, undefined, [undefined])).toThrow('Expected a core-validated review projection');
+    const result = Effect.runSync(Effect.result(Reflect.apply(format, undefined, [undefined])));
+    expect(result).toMatchObject({
+      _tag: 'Failure',
+      failure: { message: 'Expected a core-validated review projection' },
+    });
   });
   it('keeps publication replay separate from model and tool dependencies', async () => {
     await expect(

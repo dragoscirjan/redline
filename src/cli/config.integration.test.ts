@@ -2,9 +2,12 @@ import { mkdtemp, readFile, rm, writeFile, readdir, symlink } from 'node:fs/prom
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Effect } from 'effect';
 import { execa } from 'execa';
 import { expect, it } from 'vitest';
-import { parseConfiguration } from '../application/configuration.ts';
+import { parseConfiguration as parseConfigurationEffect } from '../application/configuration.ts';
+const parseConfiguration = (...args: Parameters<typeof parseConfigurationEffect>) =>
+  Effect.runSync(parseConfigurationEffect(...args));
 import { reviewFixture } from '../application/review.fixture.ts';
 
 const binary = fileURLToPath(new URL('../../bin/redline.mjs', import.meta.url));

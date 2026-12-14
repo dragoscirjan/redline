@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { compileZodSchema, type SchemaValidator } from '../schema.ts';
 import { McpFailure } from './contracts.ts';
 
@@ -73,28 +74,32 @@ const keywords = new Set([
 ]);
 
 /** A deliberately finite JSON Schema 2020-12 subset, with no references, regexes or executable extensions. */
-export function compileSchema(schema: unknown, limit: number): SchemaValidator {
-  jsonBytes(schema, limit);
+export const compileSchema = Effect.fnUntraced(function* (
+  schema: unknown,
+  limit: number,
+): Effect.fn.Return<SchemaValidator, McpFailure> {
+  yield* Effect.try({
+    try: () => jsonBytes(schema, limit),
+    catch: (error) => (error instanceof McpFailure ? error : new McpFailure('invalid-schema')),
+  });
   let nodes = 0;
-  const visit = (value: unknown, depth: number): void => {
-    if (depth > 16 || ++nodes > 2048 || value === null || typeof value !== 'object' || Array.isArray(value)) {
-      throw new McpFailure('invalid-schema');
-    }
-    for (const [key, item] of Object.entries(value)) {
-      if (!keywords.has(key)) throw new McpFailure('unsupported-schema');
-      if (key === '$schema' && item !== 'https://json-schema.org/draft/2020-12/schema')
-        throw new McpFailure('unsupported-schema');
-      if (key === 'properties') {
-        if (item === null || typeof item !== 'object' || Array.isArray(item)) throw new McpFailure('invalid-schema');
-        for (const child of Object.values(item)) visit(child, depth + 1);
-      } else if (key === 'items' || (key === 'additionalProperties' && typeof item !== 'boolean'))
-        visit(item, depth + 1);
-    }
-  };
-  visit(schema, 0);
-  try {
-    return compileZodSchema(schema);
-  } catch {
-    throw new McpFailure('invalid-schema');
-  }
-}
+  const visit = (value: unknown, depth: number): Effect.Effect<void, McpFailure> =>
+    Effect.gen(function* () {
+      if (depth > 16 || ++nodes > 2048 || value === null || typeof value !== 'object' || Array.isArray(value)) {
+        return yield* Effect.fail(new McpFailure('invalid-schema'));
+      }
+      for (const [key, item] of Object.entries(value)) {
+        if (!keywords.has(key)) return yield* Effect.fail(new McpFailure('unsupported-schema'));
+        if (key === '$schema' && item !== 'https://json-schema.org/draft/2020-12/schema')
+          return yield* Effect.fail(new McpFailure('unsupported-schema'));
+        if (key === 'properties') {
+          if (item === null || typeof item !== 'object' || Array.isArray(item))
+            return yield* Effect.fail(new McpFailure('invalid-schema'));
+          for (const child of Object.values(item)) yield* visit(child, depth + 1);
+        } else if (key === 'items' || (key === 'additionalProperties' && typeof item !== 'boolean'))
+          yield* visit(item, depth + 1);
+      }
+    });
+  yield* visit(schema, 0);
+  return yield* compileZodSchema(schema).pipe(Effect.mapError(() => new McpFailure('invalid-schema')));
+});

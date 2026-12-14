@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { Effect, Result } from 'effect';
 import { expect, it, vi } from 'vitest';
 import { RunBudget } from './budget.ts';
 
@@ -12,8 +12,28 @@ const limits = {
   maxConversationBytes: 10_000,
 };
 
+it('reports invalid limits through the typed factory failure channel', () => {
+  const result = Effect.runSync(Effect.result(RunBudget.make({ ...limits, maxOutputTokens: Number.NaN })));
+  expect(result).toMatchObject({ _tag: 'Failure', failure: { code: 'invalid-limits' } });
+});
+
+it('keeps lazy concurrent admission atomic and does not overspend a shared allowance', async () => {
+  const budget = Effect.runSync(RunBudget.make({ ...limits, maxModelCalls: 1 }));
+  const reserve = budget.reserve({ kind: 'model', outputTokens: 10, requestBytes: 1, conversationBytes: 1 });
+  expect(Effect.runSync(budget.snapshot()).modelCalls).toBe(0);
+  const results = await Effect.runPromise(
+    Effect.forEach(Array.from({ length: 100 }), () => Effect.result(reserve), { concurrency: 'unbounded' }),
+  );
+  expect(results.filter(Result.isSuccess)).toHaveLength(1);
+  expect(Effect.runSync(budget.snapshot())).toMatchObject({
+    modelCalls: 1,
+    reservedOutputTokens: 10,
+    pendingModelCalls: 1,
+  });
+});
+
 it('reserves model attempts before dispatch and does not reset a shared allowance', async () => {
-  const budget = new RunBudget(limits);
+  const budget = Effect.runSync(RunBudget.make(limits));
   await Effect.runPromise(budget.reserve({ kind: 'model', outputTokens: 60, requestBytes: 10, conversationBytes: 10 }));
   await expect(
     Effect.runPromise(budget.reserve({ kind: 'model', outputTokens: 60, requestBytes: 10, conversationBytes: 10 })),
@@ -22,7 +42,7 @@ it('reserves model attempts before dispatch and does not reset a shared allowanc
 });
 
 it('refunds known unused output tokens but keeps missing usage unknown and fully reserved', async () => {
-  const budget = new RunBudget(limits);
+  const budget = Effect.runSync(RunBudget.make(limits));
   const first = await Effect.runPromise(
     budget.reserve({ kind: 'model', outputTokens: 60, requestBytes: 10, conversationBytes: 10 }),
   );
@@ -58,8 +78,10 @@ it('refunds known unused output tokens but keeps missing usage unknown and fully
 });
 
 it('rejects invalid limits and reservations without granting negative or nonfinite allowances', async () => {
-  expect(() => new RunBudget({ ...limits, maxOutputTokens: Number.NaN })).toThrow('Budget invalid-limits');
-  const budget = new RunBudget(limits);
+  expect(() => Effect.runSync(RunBudget.make({ ...limits, maxOutputTokens: Number.NaN }))).toThrow(
+    'Budget invalid-limits',
+  );
+  const budget = Effect.runSync(RunBudget.make(limits));
   await expect(
     Effect.runPromise(budget.reserve({ kind: 'model', outputTokens: -1, requestBytes: 0, conversationBytes: 0 })),
   ).rejects.toThrow('Budget invalid-usage');
@@ -69,11 +91,11 @@ it('rejects invalid limits and reservations without granting negative or nonfini
 it('rejects hidden limit fields instead of losing them during its trusted-input snapshot', () => {
   const hidden = { ...limits };
   Object.defineProperty(hidden, 'maxOutputTokens', { value: 1, enumerable: false });
-  expect(() => new RunBudget(hidden)).toThrow('Budget invalid-limits');
+  expect(() => Effect.runSync(RunBudget.make(hidden))).toThrow('Budget invalid-limits');
 });
 
 it('retains observed output overrun accounting and fails the operation rather than granting extra tokens', async () => {
-  const budget = new RunBudget(limits);
+  const budget = Effect.runSync(RunBudget.make(limits));
   const reservation = await Effect.runPromise(
     budget.reserve({ kind: 'model', outputTokens: 10, requestBytes: 10, conversationBytes: 10 }),
   );
@@ -99,7 +121,9 @@ it('retains observed output overrun accounting and fails the operation rather th
 });
 
 it('rejects unrepresentable aggregate output accounting without rounding or admitting further work', async () => {
-  const budget = new RunBudget({ ...limits, maxOutputTokens: Number.MAX_SAFE_INTEGER, maxModelCalls: 3 });
+  const budget = Effect.runSync(
+    RunBudget.make({ ...limits, maxOutputTokens: Number.MAX_SAFE_INTEGER, maxModelCalls: 3 }),
+  );
   const first = await Effect.runPromise(
     budget.reserve({ kind: 'model', outputTokens: Number.MAX_SAFE_INTEGER - 1, requestBytes: 0, conversationBytes: 0 }),
   );
@@ -129,7 +153,9 @@ it('rejects unrepresentable aggregate output accounting without rounding or admi
 });
 
 it('refunds large reservations exactly and retains unknown usage at the safe integer boundary', async () => {
-  const budget = new RunBudget({ ...limits, maxOutputTokens: Number.MAX_SAFE_INTEGER, maxModelCalls: 3 });
+  const budget = Effect.runSync(
+    RunBudget.make({ ...limits, maxOutputTokens: Number.MAX_SAFE_INTEGER, maxModelCalls: 3 }),
+  );
   const first = await Effect.runPromise(
     budget.reserve({ kind: 'model', outputTokens: Number.MAX_SAFE_INTEGER, requestBytes: 0, conversationBytes: 0 }),
   );
@@ -162,7 +188,7 @@ it('refunds large reservations exactly and retains unknown usage at the safe int
 });
 
 it('rejects unrepresentable byte accounting without corrupting the last exact total', async () => {
-  const budget = new RunBudget({ ...limits, maxResponseBytes: Number.MAX_SAFE_INTEGER });
+  const budget = Effect.runSync(RunBudget.make({ ...limits, maxResponseBytes: Number.MAX_SAFE_INTEGER }));
   const first = await Effect.runPromise(
     budget.reserve({ kind: 'tool', outputTokens: 0, requestBytes: 0, conversationBytes: 0 }),
   );
@@ -178,7 +204,7 @@ it('rejects unrepresentable byte accounting without corrupting the last exact to
 });
 
 it('atomically enforces an owner-selected large run allowance across concurrent callers', async () => {
-  const budget = new RunBudget({ ...limits, maxOutputTokens: 1000000001 });
+  const budget = Effect.runSync(RunBudget.make({ ...limits, maxOutputTokens: 1000000001 }));
   const admitted = await Effect.runPromise(
     Effect.forEach(
       [1, 2],
@@ -197,12 +223,12 @@ it('atomically enforces an owner-selected large run allowance across concurrent 
 it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1])(
   'rejects invalid owner token counts without rounding: %s',
   (maxOutputTokens) => {
-    expect(() => new RunBudget({ ...limits, maxOutputTokens })).toThrow('Budget invalid-limits');
+    expect(() => Effect.runSync(RunBudget.make({ ...limits, maxOutputTokens }))).toThrow('Budget invalid-limits');
   },
 );
 
 it('bounds accumulated conversation state between calls, not only the next request', async () => {
-  const budget = new RunBudget(limits);
+  const budget = Effect.runSync(RunBudget.make(limits));
   await Effect.runPromise(budget.check(1_000));
   await expect(Effect.runPromise(budget.check(10_001))).rejects.toThrow('Budget conversation-bytes');
   expect(await Effect.runPromise(budget.snapshot())).toMatchObject({ peakConversationBytes: 10_001 });
@@ -211,10 +237,10 @@ it('bounds accumulated conversation state between calls, not only the next reque
 it('uses the original monotonic deadline and preserves cancellation across callers', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
   try {
-    const budget = new RunBudget(limits);
+    const budget = Effect.runSync(RunBudget.make(limits));
     clock.mockReturnValue(10_101);
     await expect(Effect.runPromise(budget.check())).rejects.toThrow('Budget deadline');
-    const cancelled = new RunBudget(limits);
+    const cancelled = Effect.runSync(RunBudget.make(limits));
     await Effect.runPromise(cancelled.cancel());
     await expect(Effect.runPromise(cancelled.check())).rejects.toThrow('Budget cancelled');
     expect(await Effect.runPromise(cancelled.snapshot())).toMatchObject({ cancelled: true });

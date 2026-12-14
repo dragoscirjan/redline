@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { compileSchema, jsonBytes } from '../mcp/schema.ts';
 import { MODEL_REJECTION_SUBCODES, TOOL_FAILURE_CODES } from '../model-runtime/types.ts';
 import { IMPACT_ANALYSIS_SCHEMA, PUBLISHED_FINDING_SCHEMA, SOURCE_EVIDENCE_SCHEMA } from './generation-schema.ts';
@@ -326,7 +327,7 @@ export const REVIEW_DOCUMENT_SCHEMA = object({
     }),
   ),
 });
-const validate = compileSchema(REVIEW_DOCUMENT_SCHEMA, 131072);
+const validate = Effect.runSync(compileSchema(REVIEW_DOCUMENT_SCHEMA, 131072));
 function validatePublishedCandidates(fileId: string, findings: readonly unknown[]): void {
   // Conditional and cross-field v4 rules are outside the deliberately finite schema dialect.
   const parsed = parseFileReviewDocument(

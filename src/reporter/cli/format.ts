@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { Chalk } from 'chalk';
+import { Effect } from 'effect';
 import stringWidth from 'string-width';
 import { readReviewProjection, type ValidatedReviewProjection } from '../../review/validated-report.ts';
 import {
@@ -102,7 +103,7 @@ function terminal(options: CliReviewOptions) {
     path: (label: string, value: string) => prefixed(value, '  ' + label.padEnd(10), 'info', true),
     section,
     bullet: (value: string) => prefixed(value, width > 4 ? '  • ' : '', 'warning'),
-    render: () => boundedOutput(lines.join('\n') + '\n'),
+    render: () => lines.join('\n') + '\n',
   };
 }
 
@@ -116,8 +117,12 @@ export function formatLocalExecutionWarning(options: CliReviewOptions = {}): str
 }
 
 /** Final report only. The entrypoint selects capabilities and supplies already-redacted artifact paths. */
-export function formatCliReview(projection: ValidatedReviewProjection, options: CliReviewOptions = {}): string {
-  const report = readReviewProjection(projection);
+/** Final report only. The entrypoint selects capabilities and supplies already-redacted artifact paths. */
+export const formatCliReview = Effect.fnUntraced(function* (
+  projection: ValidatedReviewProjection,
+  options: CliReviewOptions = {},
+): Effect.fn.Return<string, Error> {
+  const report = yield* readReviewProjection(projection);
   const output = terminal(options);
   const { line, section } = output;
   const statusTone =
@@ -149,12 +154,10 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
       'warning',
     );
   }
-
   const progress = omissionProgress(report);
   if (progress !== undefined) line(progress, 0, 'warning');
   const selection = selectionSummary(report);
   if (selection !== undefined) line(selection, 0, 'warning');
-
   const block = (value: string, diff = false) => {
     const parts = value.split('\n');
     for (const part of parts.slice(0, 20)) {
@@ -202,7 +205,6 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
       line();
     }
   }
-
   const omitted = report.records.filter((record) => record.outcome === 'omitted');
   if (options.verbose === true && omitted.length > 0) {
     section('Omitted files');
@@ -308,5 +310,5 @@ export function formatCliReview(projection: ValidatedReviewProjection, options: 
       }
     }
   }
-  return output.render();
-}
+  return yield* boundedOutput(output.render());
+});

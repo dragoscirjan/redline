@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import {
   readReviewProjection,
   type ReviewPresentation,
@@ -68,8 +69,11 @@ function findingMarkdown(finding: PresentationFinding): string {
 }
 
 /** Render only. Core retains source validation, credential redaction and filesystem ownership. */
-export function formatFileReview(projection: ValidatedReviewProjection): string {
-  const report = readReviewProjection(projection);
+/** Render only. Core retains source validation, credential redaction and filesystem ownership. */
+export const formatFileReview = Effect.fnUntraced(function* (
+  projection: ValidatedReviewProjection,
+): Effect.fn.Return<string, Error> {
+  const report = yield* readReviewProjection(projection);
   const progress = omissionProgress(report);
   const selection = selectionSummary(report);
   const lines = [
@@ -150,13 +154,16 @@ export function formatFileReview(projection: ValidatedReviewProjection): string 
       );
     lines.push('</details>', '');
   }
-  return boundedOutput(lines.join('\n') + '\n');
-}
+  return yield* boundedOutput(lines.join('\n') + '\n');
+});
 
-export function formatFileRecord(projection: ValidatedReviewProjection, fileId: string): string {
-  const report = readReviewProjection(projection);
+export const formatFileRecord = Effect.fnUntraced(function* (
+  projection: ValidatedReviewProjection,
+  fileId: string,
+): Effect.fn.Return<string, Error> {
+  const report = yield* readReviewProjection(projection);
   const record = report.records.find((record) => record.fileId === fileId);
-  if (record === undefined) throw new Error('Unknown presentation file');
+  if (record === undefined) return yield* Effect.fail(new Error('Unknown presentation file'));
   const findings = report.findings.filter((finding) => finding.triggerFileId === fileId);
   const lines = [
     '# ' + markdownText(record.path),
@@ -174,5 +181,5 @@ export function formatFileRecord(projection: ValidatedReviewProjection, fileId: 
     '',
     attemptMarkdown(record),
   ];
-  return boundedOutput(lines.join('\n') + '\n');
-}
+  return yield* boundedOutput(lines.join('\n') + '\n');
+});

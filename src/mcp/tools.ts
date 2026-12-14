@@ -17,31 +17,31 @@ export interface ToolExecutionContext {
 }
 export class ToolDispatcher {
   call(request: ReviewToolCall, context: ToolExecutionContext): Effect.Effect<ReviewToolResult, Error, Scope.Scope> {
-    return Effect.try({
-      try: () => {
-        const input = record(request);
-        keys(
-          input,
-          input.kind === 'capture' ? ['kind', 'name', 'arguments'] : ['kind', 'connectionId', 'name', 'arguments'],
-        );
-        if (input.kind === 'capture') {
-          if (
-            typeof input.name !== 'string' ||
-            !['list_files', 'read_file', 'search', 'read_diff'].includes(input.name)
-          )
-            throw new McpFailure('unknown-captured-tool');
-          // The checked discriminant and tool name establish this public union; each tool validates its own arguments.
-          return {
-            kind: 'capture' as const,
-            call: { name: input.name as CapturedToolCall['name'], arguments: input.arguments },
-          };
-        }
-        if (input.kind !== 'mcp') throw new McpFailure('unknown-tool-kind');
-        const session = context.sessions.get(name(input.connectionId));
-        if (session === undefined) throw new McpFailure('unknown-connection');
-        return { kind: 'mcp' as const, session, call: { name: name(input.name), arguments: input.arguments } };
-      },
-      catch: failure,
+    return Effect.gen(function* () {
+      const input = yield* Effect.try({ try: () => record(request), catch: failure });
+      yield* Effect.try({
+        try: () =>
+          keys(
+            input,
+            input.kind === 'capture' ? ['kind', 'name', 'arguments'] : ['kind', 'connectionId', 'name', 'arguments'],
+          ),
+        catch: failure,
+      });
+      if (input.kind === 'capture') {
+        if (typeof input.name !== 'string' || !['list_files', 'read_file', 'search', 'read_diff'].includes(input.name))
+          return yield* Effect.fail(new McpFailure('unknown-captured-tool'));
+        // The checked discriminant and tool name establish this public union; each tool validates its own arguments.
+        return {
+          kind: 'capture' as const,
+          call: { name: input.name as CapturedToolCall['name'], arguments: input.arguments },
+        };
+      }
+      if (input.kind !== 'mcp') return yield* Effect.fail(new McpFailure('unknown-tool-kind'));
+      const connectionId = yield* Effect.try({ try: () => name(input.connectionId), catch: failure });
+      const session = context.sessions.get(connectionId);
+      if (session === undefined) return yield* Effect.fail(new McpFailure('unknown-connection'));
+      const toolName = yield* Effect.try({ try: () => name(input.name), catch: failure });
+      return { kind: 'mcp' as const, session, call: { name: toolName, arguments: input.arguments } };
     }).pipe(
       Effect.flatMap((selected) =>
         selected.kind === 'capture'

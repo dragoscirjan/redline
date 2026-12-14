@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { compileSchema, jsonBytes } from '../mcp/schema.ts';
 import { object } from '../model-runtime/contracts.ts';
 import { FINDING_TRIGGER_SCHEMA, IMPACT_ANALYSIS_SCHEMA, SOURCE_EVIDENCE_SCHEMA } from './generation-schema.ts';
@@ -12,9 +13,9 @@ export interface FileImpactAnalysis {
   readonly limitation: string;
   readonly indexQueryObserved: boolean;
 }
-const validate = compileSchema(IMPACT_ANALYSIS_SCHEMA, 32768);
-const validateCitation = compileSchema(SOURCE_EVIDENCE_SCHEMA, 65536);
-const validateTrigger = compileSchema(FINDING_TRIGGER_SCHEMA, 4096);
+const validate = Effect.runSync(compileSchema(IMPACT_ANALYSIS_SCHEMA, 32768));
+const validateCitation = Effect.runSync(compileSchema(SOURCE_EVIDENCE_SCHEMA, 65536));
+const validateTrigger = Effect.runSync(compileSchema(FINDING_TRIGGER_SCHEMA, 4096));
 /** Independently valid citation shapes can guide correction of an otherwise rejected document. */
 export function impactCitationCandidates(value: unknown): readonly { target: string; evidence: SourceEvidence }[] {
   jsonBytes(value, 1048576);

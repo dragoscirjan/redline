@@ -76,33 +76,32 @@ function splitNul(value: Buffer): Buffer[] {
   return entries;
 }
 
-function decodePath(value: Buffer): string {
-  try {
-    return UTF8.decode(value);
-  } catch {
-    throw new Error('Git returned a path that is not valid UTF-8');
-  }
+function decodePath(value: Buffer): Effect.Effect<string, Error> {
+  return Effect.try({
+    try: () => UTF8.decode(value),
+    catch: () => new Error('Git returned a path that is not valid UTF-8'),
+  });
 }
 
-function parseNumber(value: Buffer, label: string): number | null {
+const parseNumber = Effect.fnUntraced(function* (value: Buffer, label: string) {
   const text = value.toString('ascii');
   if (text === '-') return null;
-  if (!/^(?:0|[1-9][0-9]*)$/u.test(text)) throw new Error(`${label} is invalid`);
+  if (!/^(?:0|[1-9][0-9]*)$/u.test(text)) return yield* Effect.fail(new Error(`${label} is invalid`));
   const result = Number(text);
-  if (!Number.isSafeInteger(result)) throw new Error(`${label} exceeds the safe integer range`);
+  if (!Number.isSafeInteger(result)) return yield* Effect.fail(new Error(`${label} exceeds the safe integer range`));
   return result;
-}
+});
 
-function parseNumstat(value: Buffer): { additions: number | null; deletions: number | null; path: Buffer } {
+const parseNumstat = Effect.fnUntraced(function* (value: Buffer) {
   const first = value.indexOf(9);
   const second = first === -1 ? -1 : value.indexOf(9, first + 1);
-  if (first === -1 || second === -1) throw new Error('Malformed NUL-delimited numstat data');
+  if (first === -1 || second === -1) return yield* Effect.fail(new Error('Malformed NUL-delimited numstat data'));
   return {
-    additions: parseNumber(value.subarray(0, first), 'numstat additions'),
-    deletions: parseNumber(value.subarray(first + 1, second), 'numstat deletions'),
+    additions: yield* parseNumber(value.subarray(0, first), 'numstat additions'),
+    deletions: yield* parseNumber(value.subarray(first + 1, second), 'numstat deletions'),
     path: value.subarray(second + 1),
   };
-}
+});
 
 interface LoadedEligibilityPolicy {
   readonly policy: ReviewEligibilityPolicy | undefined;
@@ -120,7 +119,7 @@ const parsePolicyFile = Effect.fnUntraced(function* (path: string) {
         if (info.size > MAX_REVIEW_ELIGIBILITY_BYTES)
           return yield* Effect.fail(new Error('review eligibility policy exceeds its byte limit'));
         const raw = yield* fileOperation(() => handle.readFile({ encoding: 'utf8' }));
-        return { raw, policy: parseReviewEligibilityPolicy(raw) };
+        return { raw, policy: yield* parseReviewEligibilityPolicy(raw) };
       }),
     (handle) => fileOperation(() => handle.close()),
   );
@@ -146,7 +145,7 @@ const loadEligibilityPolicy = Effect.fnUntraced(function* (
     };
   }
 
-  const entries = UTF8.decode(yield* git.run(['ls-tree', '-z', base, '--', DEFAULT_REVIEW_ELIGIBILITY_PATH]))
+  const entries = (yield* decodePath(yield* git.run(['ls-tree', '-z', base, '--', DEFAULT_REVIEW_ELIGIBILITY_PATH])))
     .split('\0')
     .filter((entry) => entry.length > 0);
   if (entries.length === 0) {
@@ -166,8 +165,8 @@ const loadEligibilityPolicy = Effect.fnUntraced(function* (
   if (match === null || match[2] !== DEFAULT_REVIEW_ELIGIBILITY_PATH) {
     return yield* Effect.fail(new Error('trusted base review eligibility policy must be one regular file'));
   }
-  const raw = UTF8.decode(yield* git.run(['show', `${base}:${DEFAULT_REVIEW_ELIGIBILITY_PATH}`]));
-  const policy = parseReviewEligibilityPolicy(raw);
+  const raw = yield* decodePath(yield* git.run(['show', `${base}:${DEFAULT_REVIEW_ELIGIBILITY_PATH}`]));
+  const policy = yield* parseReviewEligibilityPolicy(raw);
   return {
     policy,
     metadata: {
@@ -234,28 +233,28 @@ const buildManifest = Effect.fnUntraced(function* (
       const newRaw = nameStatus[nameIndex++];
       if (oldRaw === undefined || newRaw === undefined)
         return yield* Effect.fail(new Error('Truncated rename/copy record'));
-      oldPath = decodePath(oldRaw);
-      newPath = decodePath(newRaw);
+      oldPath = yield* decodePath(oldRaw);
+      newPath = yield* decodePath(newRaw);
     } else {
       const path = nameStatus[nameIndex++];
       if (path === undefined) return yield* Effect.fail(new Error('Truncated file path record'));
-      oldPath = decodePath(path);
+      oldPath = yield* decodePath(path);
       newPath = oldPath;
     }
 
     const statsRaw = numstat[numstatIndex++];
     if (statsRaw === undefined) return yield* Effect.fail(new Error('Missing numstat record'));
-    const stats = parseNumstat(statsRaw);
+    const stats = yield* parseNumstat(statsRaw);
     const binary = stats.additions === null || stats.deletions === null;
     if (stats.path.length === 0) {
       const oldRaw = numstat[numstatIndex++];
       const newRaw = numstat[numstatIndex++];
       if (oldRaw === undefined || newRaw === undefined)
         return yield* Effect.fail(new Error('Truncated rename numstat record'));
-      oldPath = decodePath(oldRaw);
-      newPath = decodePath(newRaw);
+      oldPath = yield* decodePath(oldRaw);
+      newPath = yield* decodePath(newRaw);
     } else if (status !== 'R' && status !== 'C') {
-      oldPath = decodePath(stats.path);
+      oldPath = yield* decodePath(stats.path);
       newPath = oldPath;
     }
 
@@ -270,7 +269,7 @@ const buildManifest = Effect.fnUntraced(function* (
     const eligibility = reviewedFile(binary, [oldPath, newPath], policy);
     let baseFile: string | null = null;
     if (status === 'D' || status === 'R' || (eligibility.reviewed && status !== 'A')) {
-      const entry = UTF8.decode(yield* git.run(['ls-tree', '-z', base, '--', oldPath]));
+      const entry = yield* decodePath(yield* git.run(['ls-tree', '-z', base, '--', oldPath]));
       const metadata = /^(100644|100755|120000|160000) (blob|commit) [0-9a-f]{40,64}\t([\s\S]+)\0$/u.exec(entry);
       if (
         metadata === null ||
@@ -312,8 +311,8 @@ export interface BundleGit {
 
 /** Build authoritative artifacts through the revision adapter's bounded Git commands. */
 export const buildBundle = Effect.fnUntraced(function* (args: BundleArguments, git: BundleGit) {
-  const base = UTF8.decode(yield* git.run(['rev-parse', '--verify', `${args.base}^{commit}`])).trim();
-  const head = UTF8.decode(yield* git.run(['rev-parse', '--verify', `${args.head}^{commit}`])).trim();
+  const base = (yield* decodePath(yield* git.run(['rev-parse', '--verify', `${args.base}^{commit}`]))).trim();
+  const head = (yield* decodePath(yield* git.run(['rev-parse', '--verify', `${args.head}^{commit}`]))).trim();
   yield* git.run(['cat-file', '-e', `${base}^{commit}`]);
   yield* git.run(['cat-file', '-e', `${head}^{commit}`]);
 
@@ -347,7 +346,7 @@ export const buildBundle = Effect.fnUntraced(function* (args: BundleArguments, g
     ),
   );
 
-  const commits = UTF8.decode(yield* fileOperation(() => readFile(commitIds)))
+  const commits = (yield* decodePath(yield* fileOperation(() => readFile(commitIds))))
     .split('\n')
     .filter((commit) => commit.length > 0);
   for (const commit of commits) {

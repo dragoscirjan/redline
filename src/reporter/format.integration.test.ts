@@ -5,12 +5,37 @@ import { Effect } from 'effect';
 import { expect, it } from 'vitest';
 import { parseReviewDocument } from '../review/document.ts';
 import { finding } from '../review/report.fixture.ts';
-import { readReviewProjection, validateReviewForPresentation } from '../review/validated-report.ts';
+import {
+  readReviewProjection as readReviewProjectionEffect,
+  validateReviewForPresentation,
+} from '../review/validated-report.ts';
 import { GitRevisionSource } from '../revision-source/git.ts';
-import { formatCliReview, formatLocalExecutionWarning } from './cli/format.ts';
-import { formatFileRecord, formatFileReview } from './file/format.ts';
-import { formatGitHubFinding, formatGitHubFile, formatGitHubReview } from './github/format.ts';
+import { formatCliReview as formatCliReviewEffect, formatLocalExecutionWarning } from './cli/format.ts';
+import {
+  formatFileRecord as formatFileRecordEffect,
+  formatFileReview as formatFileReviewEffect,
+} from './file/format.ts';
+import {
+  formatGitHubFinding as formatGitHubFindingEffect,
+  formatGitHubFile as formatGitHubFileEffect,
+  formatGitHubReview as formatGitHubReviewEffect,
+} from './github/format.ts';
 import { presentationFixture } from './review.fixture.ts';
+
+const readReviewProjection = (...args: Parameters<typeof readReviewProjectionEffect>) =>
+  Effect.runSync(readReviewProjectionEffect(...args));
+const formatCliReview = (...args: Parameters<typeof formatCliReviewEffect>) =>
+  Effect.runSync(formatCliReviewEffect(...args));
+const formatFileRecord = (...args: Parameters<typeof formatFileRecordEffect>) =>
+  Effect.runSync(formatFileRecordEffect(...args));
+const formatFileReview = (...args: Parameters<typeof formatFileReviewEffect>) =>
+  Effect.runSync(formatFileReviewEffect(...args));
+const formatGitHubFinding = (...args: Parameters<typeof formatGitHubFindingEffect>) =>
+  Effect.runSync(formatGitHubFindingEffect(...args));
+const formatGitHubFile = (...args: Parameters<typeof formatGitHubFileEffect>) =>
+  Effect.runSync(formatGitHubFileEffect(...args));
+const formatGitHubReview = (...args: Parameters<typeof formatGitHubReviewEffect>) =>
+  Effect.runSync(formatGitHubReviewEffect(...args));
 
 function stableBudgetTime(output: string): string {
   return output.replace(

@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import {
   readReviewProjection,
   type ReviewPresentation,
@@ -11,8 +12,11 @@ export interface GitHubReviewScope {
   readonly pullRequest: number;
   readonly head: string;
 }
-function scoped(projection: ValidatedReviewProjection, scope: GitHubReviewScope): ReviewPresentation {
-  const report = readReviewProjection(projection);
+const scoped = Effect.fnUntraced(function* (
+  projection: ValidatedReviewProjection,
+  scope: GitHubReviewScope,
+): Effect.fn.Return<ReviewPresentation, Error> {
+  const report = yield* readReviewProjection(projection);
   if (
     !/^[\w.-]+\/[\w.-]+$/u.test(scope.repository) ||
     !Number.isSafeInteger(scope.pullRequest) ||
@@ -20,13 +24,17 @@ function scoped(projection: ValidatedReviewProjection, scope: GitHubReviewScope)
     !/^[a-f\d]{40}(?:[a-f\d]{24})?$/u.test(scope.head) ||
     scope.head !== report.identity.head
   )
-    throw new Error('Invalid GitHub presentation scope');
+    return yield* Effect.fail(new Error('Invalid GitHub presentation scope'));
   return report;
-}
+});
 
 /** The headings, v2 summary marker and v1 file/finding markers retain the existing presentation contract. */
-export function formatGitHubReview(projection: ValidatedReviewProjection, scope: GitHubReviewScope): string {
-  const report = scoped(projection, scope);
+/** The headings, v2 summary marker and v1 file/finding markers retain the existing presentation contract. */
+export const formatGitHubReview = Effect.fnUntraced(function* (
+  projection: ValidatedReviewProjection,
+  scope: GitHubReviewScope,
+): Effect.fn.Return<string, Error> {
+  const report = yield* scoped(projection, scope);
   const lines = [
     '## Redline pull request review',
     '',
@@ -53,17 +61,17 @@ export function formatGitHubReview(projection: ValidatedReviewProjection, scope:
     '',
     `<!-- redline:summary:v2 repository=${encodeURIComponent(scope.repository)} pr=${scope.pullRequest} -->`,
   );
-  return boundedOutput(lines.join('\n') + '\n');
-}
+  return yield* boundedOutput(lines.join('\n') + '\n');
+});
 
-export function formatGitHubFile(
+export const formatGitHubFile = Effect.fnUntraced(function* (
   projection: ValidatedReviewProjection,
   scope: GitHubReviewScope,
   fileId: string,
-): string {
-  const record = scoped(projection, scope).records.find((record) => record.fileId === fileId);
-  if (record === undefined) throw new Error('Unknown presentation file');
-  return boundedOutput(
+): Effect.fn.Return<string, Error> {
+  const record = (yield* scoped(projection, scope)).records.find((record) => record.fileId === fileId);
+  if (record === undefined) return yield* Effect.fail(new Error('Unknown presentation file'));
+  return yield* boundedOutput(
     [
       '## Redline review: ' + markdownText(record.path),
       '',
@@ -75,16 +83,17 @@ export function formatGitHubFile(
       '',
     ].join('\n'),
   );
-}
+});
 
 /** Suggestions and adaptive fences are adapted from the existing GitHub renderer, without its publisher. */
-export function formatGitHubFinding(
+/** Suggestions and adaptive fences are adapted from the existing GitHub renderer, without its publisher. */
+export const formatGitHubFinding = Effect.fnUntraced(function* (
   projection: ValidatedReviewProjection,
   scope: GitHubReviewScope,
   findingId: string,
-): string {
-  const finding = scoped(projection, scope).findings.find((finding) => finding.id === findingId);
-  if (finding === undefined) throw new Error('Unknown presentation finding');
+): Effect.fn.Return<string, Error> {
+  const finding = (yield* scoped(projection, scope)).findings.find((finding) => finding.id === findingId);
+  if (finding === undefined) return yield* Effect.fail(new Error('Unknown presentation finding'));
   const lines = [
     '### ' + markdownText(finding.title),
     '',
@@ -128,5 +137,5 @@ export function formatGitHubFinding(
     '',
     `<!-- redline:finding:v1 id=${finding.id} head=${scope.head} -->`,
   );
-  return boundedOutput(lines.join('\n') + '\n');
-}
+  return yield* boundedOutput(lines.join('\n') + '\n');
+});

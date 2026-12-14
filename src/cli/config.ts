@@ -8,7 +8,7 @@ import {
   configurationValue,
   editConfiguration,
 } from '../application/configuration-file.ts';
-import { configurationCheck, ConfigurationFailure, configurationPath } from '../application/configuration.ts';
+import { ConfigurationFailure, configurationPath } from '../application/configuration.ts';
 import { withCancellation } from './cancellation.ts';
 import {
   apiKeyProviders,
@@ -193,7 +193,7 @@ const initialize = Effect.fnUntraced(function* (
   command: Command,
   environment: NodeJS.ProcessEnv,
 ) {
-  const path = yield* configurationCheck(() => configurationPath(options.config, environment));
+  const path = yield* configurationPath(options.config, environment);
   const existing = 'redline: warning: configuration target already exists; unchanged\n';
   if (yield* configurationExists(path)) {
     process.stderr.write(existing);
@@ -270,11 +270,10 @@ export function addConfigurationCommands(
     .action((key: string | undefined, options: { config?: string; stored?: boolean }) => {
       action(
         Effect.gen(function* () {
-          const path = yield* configurationCheck(() => configurationPath(options.config, environment));
+          const path = yield* configurationPath(options.config, environment);
           const document = yield* readConfigurationFile(path);
           const selected = options.stored ? document.stored : document.effective;
-          const value =
-            key === undefined ? selected : yield* configurationCheck(() => configurationValue(selected, key));
+          const value = key === undefined ? selected : yield* configurationValue(selected, key);
           process.stdout.write(JSON.stringify(value, null, 2) + '\n');
         }),
         'config-file-unreadable',
@@ -289,7 +288,7 @@ export function addConfigurationCommands(
     .action((key: string, value: string, options: { config?: string }) => {
       action(
         Effect.gen(function* () {
-          const path = yield* configurationCheck(() => configurationPath(options.config, environment));
+          const path = yield* configurationPath(options.config, environment);
           const parsed: unknown = yield* Effect.try(() => JSON.parse(value)).pipe(Effect.orElseSucceed(() => value));
           yield* editConfiguration(path, key, parsed);
           process.stdout.write('redline: configuration updated\n');

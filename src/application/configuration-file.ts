@@ -2,12 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { link, lstat, mkdir, open, unlink, realpath, rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Effect, Struct } from 'effect';
-import {
-  configurationCheck,
-  ConfigurationFailure,
-  parseConfiguration,
-  readConfigurationDocument,
-} from './configuration.ts';
+import { ConfigurationFailure, parseConfiguration, readConfigurationDocument } from './configuration.ts';
 
 export const readConfigurationFile = Effect.fnUntraced(function* (path: string) {
   const resolved = yield* Effect.tryPromise(() => realpath(path));
@@ -16,7 +11,7 @@ export const readConfigurationFile = Effect.fnUntraced(function* (path: string) 
   return { path: resolved, stored, effective };
 });
 
-export function configurationKeys(key: string): string[] {
+export const configurationKeys = Effect.fnUntraced(function* (key: string) {
   const keys = key.split('.');
   if (
     keys.length > 32 ||
@@ -26,21 +21,24 @@ export function configurationKeys(key: string): string[] {
         ['__proto__', 'prototype', 'constructor', 'selectedCredentials'].includes(part),
     )
   )
-    throw new ConfigurationFailure('config-key-invalid', 'key');
+    return yield* Effect.fail(new ConfigurationFailure('config-key-invalid', 'key'));
   return keys;
-}
+});
 
-export function configurationValue(value: unknown, key: string): unknown {
+export const configurationValue = Effect.fnUntraced(function* (
+  value: unknown,
+  key: string,
+): Effect.fn.Return<unknown, ConfigurationFailure> {
   let selected = value;
-  for (const part of configurationKeys(key)) {
+  for (const part of yield* configurationKeys(key)) {
     if (Array.isArray(selected) && !/^(0|[1-9][0-9]*)$/u.test(part))
-      throw new ConfigurationFailure('config-key-invalid', 'key');
+      return yield* Effect.fail(new ConfigurationFailure('config-key-invalid', 'key'));
     if (selected === null || typeof selected !== 'object' || !Object.hasOwn(selected, part))
-      throw new ConfigurationFailure('config-key-not-found', 'key');
+      return yield* Effect.fail(new ConfigurationFailure('config-key-not-found', 'key'));
     selected = Reflect.get(selected, part);
   }
   return selected;
-}
+});
 
 function hasCode(error: unknown, code: string): boolean {
   return error instanceof Error && 'code' in error && error.code === code;
@@ -62,7 +60,7 @@ export function createConfiguration(path: string, value: unknown) {
 
 export const editConfiguration = Effect.fnUntraced(function* (path: string, key: string, value: unknown) {
   const document = yield* readConfigurationFile(path);
-  const keys = yield* configurationCheck(() => configurationKeys(key));
+  const keys = yield* configurationKeys(key);
   let selected = document.stored;
   for (const [index, part] of keys.entries()) {
     if (selected === null || typeof selected !== 'object')
@@ -80,7 +78,7 @@ export const editConfiguration = Effect.fnUntraced(function* (path: string, key:
 
 /** A hard link publishes a complete new file without replacing a concurrent target. */
 const saveConfiguration = Effect.fnUntraced(function* (path: string, value: unknown, replace: boolean) {
-  yield* configurationCheck(() => parseConfiguration(value));
+  yield* parseConfiguration(value);
   const text = yield* Effect.try(() => JSON.stringify(value, null, 2) + '\n');
   if (Buffer.byteLength(text) > 1048576)
     return yield* Effect.fail(new ConfigurationFailure('config-file-too-large', 'configuration'));

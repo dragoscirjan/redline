@@ -118,8 +118,8 @@ configuration. This example replaces three run limits and keeps other defaults:
 {
   "run": {
     "maxModelCalls": 100,
-    "maxOutputTokens": 100000,
-    "timeoutMs": 600000
+    "maxOutputTokens": "100k",
+    "timeout": "10m"
   }
 }
 ```
@@ -128,12 +128,12 @@ This is a fragment to merge into your existing file, not a complete
 configuration. These settings are not a guarantee of completion, price, elapsed
 time, or worst-case token use.
 
-`run.timeoutMs` covers setup, capture, warmup, reviews and finalization. The model's
-`controls.limits.timeoutMs` covers each model request. For a slow model, change
-both if needed. For example, a 3,000,000 ms request deadline and 6,000,000 ms run
+`run.timeout` covers setup, capture, warmup, reviews and finalization. The model's
+`controls.limits.timeout` covers each model request. For a slow model, change
+both if needed. For example, a `"50m"` request deadline and `"100m"` run
 deadline permit 50-minute requests inside a 100-minute run. Networking and
 provider limits can still end a request earlier. The effective retry deadline
-adds `review.timeoutIncrementMs` but never exceeds remaining run time.
+adds `review.timeoutIncrement` but never exceeds remaining run time.
 
 All concurrent files, attempts, corrections and tool continuations share the
 same original run allowance. A request reserves its full selected output cap
@@ -157,7 +157,7 @@ or your provider balance. A token-limit refusal is not an account-balance error.
 Configured time/call/token/byte budgets, concurrency and attempts have no extra
 Redline policy ceiling below `9007199254740991`. Positive integers up
 to that value are accepted; `run.maxToolCalls` and
-`review.timeoutIncrementMs` also permit zero. Capture, schema, path and evidence
+`review.timeoutIncrement` also permit zero. Capture, schema, path and evidence
 bounds remain separate. Higher token caps do not increase byte limits, call
 limits or deadlines.
 
@@ -168,7 +168,7 @@ model calls. It adds no separate MCP resource quota, operation timeout or
 lifetime. Noisy or slow trusted servers can therefore consume host resources
 until cancellation or the run deadline. Captured tools launch no subprocess.
 Returned envelopes and conversations still consume configured run budgets.
-The legacy `toolTimeoutMs` and `maxToolResultBytes` inputs no longer limit tools.
+The legacy `toolTimeout` and `maxToolResult` inputs no longer limit tools.
 
 Read [MCP access](./mcp.md) before adding a connection. After a run, inspect
 [coverage and diagnostics](./results.md) before adjusting a limit or authorizing

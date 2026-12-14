@@ -1,7 +1,7 @@
 ---
 docId: L01
 verified: "94ab8fc87e14a15e27388b25c4b9fdbe86ea7ce4"
-updatedFor: "issue-330 based on ddc8772"
+updatedFor: "issue-322 based on d1d09e8; issue-330 based on ddc8772"
 status: implemented
 ---
 
@@ -73,6 +73,44 @@ or invoke a model. Initialization emits one root `model` object. The parser reje
 and `roles` settings; inspection and editing use dotted paths such as `model.model`.
 
 CI-backed terminals stay unattended even when stdin is a TTY. Unresolved account templates fail before saving; unattended setup needs a complete endpoint override. `CI=false` preserves normal terminal interaction.
+
+## Quantity normalization at the configuration boundary
+
+The issue #322 source candidate, based on `d1d09e8`, replaces public `Ms` and
+`Bytes` keys with suffix-free names. It does not change numeric runtime contracts
+or report fields. `parseConfiguration` merges the new public defaults, rejects
+unknown keys including the old names, then converts only its known quantity
+fields inside `configurationInteger`.
+
+`parse-duration` handles duration strings, including compound and permissively
+embedded durations. `human-format.parse.bytes` handles SI and IEC byte quantities
+with strict casing. `human-format.parse` uses an explicit decimal count `Scale`
+and an empty unit to reject unrelated trailing text. The count scale assigns
+`m` to million instead of SI milli. Native numbers bypass string parsing.
+Library failures become `ConfigurationFailure` in the Effect error channel;
+raw library messages and input strings are not exposed.
+
+Every converted result still passes the shared numeric `integer` contract.
+Only `run.maxToolCalls` and `review.timeoutIncrement` permit zero. Fractional,
+non-finite and unsafe-integer results fail. The normalized model output cap
+still cannot exceed the run cap. Configuration failure occurs before credential
+resolution, capture or model/MCP work. MCP arguments and warmup schemas are not
+walked for conversions.
+
+The returned `ReviewConfiguration` retains numeric `RunLimits` and model request
+limits with their internal unit suffixes. `readConfigurationFile` projects those
+fields back to public names with Effect `Struct.renameKeys`, excluding
+`selectedCredentials`. Stored input is a separate document. Validation never
+rewrites it, and `saveConfiguration` writes the user's original notation after
+validation. Thus `config get run.timeout --stored` can return `"2m"` while ordinary
+`config get run.timeout` returns `120000`.
+
+The existing parser tests cover normalization, removed-key rejection and numeric
+bounds. CLI configuration tests exercise initialization, stored/effective round
+trips and unchanged files after rejected edits. Local review fixtures and
+synthetic container configuration producers use the new public names; report
+assertions and runtime budgets retain their numeric units. Previous startup
+behavior and fixed source links below remain the historical baseline.
 
 ## Handoff and failure
 

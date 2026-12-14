@@ -498,10 +498,10 @@ it.each([20, 100])('runs the 25-file native JSON-object batch within a %s-call c
           maxModelCalls,
           maxToolCalls: 50,
           maxOutputTokens: 100000,
-          timeoutMs: 600000,
-          maxRequestBytes: 16777216,
-          maxResponseBytes: 16777216,
-          maxConversationBytes: 2097152,
+          timeout: 600000,
+          maxRequest: 16777216,
+          maxResponse: 16777216,
+          maxConversation: 2097152,
         },
       }),
     );
@@ -609,8 +609,8 @@ it('reports a guarded warmup request failure without persisting selected credent
 
 it('accepts a user-selected 3000000 ms model timeout through the actual Bun CLI', async () => {
   const fixture = await reviewFixture();
-  Object.assign(fixture.configuration.model.controls.limits, { timeoutMs: 3000000 });
-  fixture.configuration.run.timeoutMs = 6000000;
+  Object.assign(fixture.configuration.model.controls.limits, { timeout: 3000000 });
+  fixture.configuration.run.timeout = 6000000;
   try {
     const request = await command(fixture);
     const result = await execa('bun', request.args, request.options);
@@ -654,10 +654,10 @@ it.each([
   },
   {
     group: 'limits',
-    key: 'timeoutMs',
+    key: 'timeout',
     value: 0.5,
     allowed: '1..9007199254740991',
-    field: 'model.controls.limits.timeoutMs',
+    field: 'model.controls.limits.timeout',
   },
   { group: 'review', key: 'concurrency', value: 0, allowed: '1..9007199254740991', field: 'review.concurrency' },
 ])('reports the exact numeric configuration field $field', async ({ group, key, value, allowed, field }) => {

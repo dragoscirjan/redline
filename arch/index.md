@@ -15,6 +15,10 @@ for one configured model across all phases. Those pages keep their baseline
 `verified` pins and identify the current change separately in `updatedFor`.
 The diagram source pins remain historical evidence.
 
+The issue #322 source candidate, based on `d1d09e8`, updates L01's configuration
+boundary for readable quantities and suffix-free public keys. Runtime units,
+report fields and diagram topology are unchanged.
+
 ## Document catalog
 
 HLD means high-level design: responsibilities and boundaries. LLD means low-level design: callers, data, branches and side effects.

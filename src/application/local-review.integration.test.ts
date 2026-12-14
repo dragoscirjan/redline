@@ -148,7 +148,7 @@ it('honors and persists a configured retry allowance beyond five attempts', asyn
   };
   const fixture = await reviewFixture(undefined, options);
   fixture.configuration.review.maxAttempts = 6;
-  fixture.configuration.review.timeoutIncrementMs = 3000000;
+  fixture.configuration.review.timeoutIncrement = 3000000;
   fixture.configuration.mcp = [];
   try {
     expect((await run(fixture)).status).toBe('completed');
@@ -169,8 +169,8 @@ it('honors an owner-selected 50-minute request timeout beyond the former two-min
     signalEntered = resolve;
   });
   const fixture = await reviewFixture(undefined, { delayReviewMs: 180000, onReviewRequest: () => signalEntered() });
-  Object.assign(fixture.configuration.model.controls.limits, { timeoutMs: 3000000 });
-  fixture.configuration.run.timeoutMs = 6000000;
+  Object.assign(fixture.configuration.model.controls.limits, { timeout: 3000000 });
+  fixture.configuration.run.timeout = 6000000;
   fixture.configuration.mcp = [];
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   let pending: ReturnType<typeof run> | undefined;
@@ -860,7 +860,7 @@ it('retains authoritative JSON when a later Markdown destination cannot be writt
 
 it('returns a deadline status when the shared deadline interrupts artifact finalization', async () => {
   const fixture = await reviewFixture();
-  fixture.configuration.run.timeoutMs = 5000;
+  fixture.configuration.run.timeout = 5000;
   let entered!: () => void;
   let failed!: (error: unknown) => void;
   const firstArtifact = new Promise<void>((resolve, reject) => {
@@ -1741,7 +1741,7 @@ it('retains safe timing, usage and finish diagnostics for malformed candidate do
     expect(review).toMatchObject({ version: 4, records: [{ version: 6 }] });
     expect(review.records[0].attempts).toHaveLength(2);
     expect(review.records[0].attempts[0]).toMatchObject({
-      timeoutMs: fixture.configuration.model.controls.limits.timeoutMs,
+      timeoutMs: fixture.configuration.model.controls.limits.timeout,
       elapsedMs: expect.any(Number),
       nativeFinish: 'stop',
       usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
@@ -1784,7 +1784,7 @@ it('launches one stdio MCP server for concurrent model conversations and closes 
   const fixture = await reviewFixture();
   const startLog = join(fixture.root, 'mcp-starts');
   fixture.configuration.review.concurrency = 2;
-  fixture.configuration.run.timeoutMs = 3000;
+  fixture.configuration.run.timeout = 3000;
   Object.assign(fixture.configuration.mcp[0]!, {
     transport: {
       kind: 'stdio',
@@ -1795,8 +1795,8 @@ it('launches one stdio MCP server for concurrent model conversations and closes 
       credentials: {},
     },
   });
-  Reflect.deleteProperty(fixture.configuration.model.controls.limits, 'toolTimeoutMs');
-  Reflect.deleteProperty(fixture.configuration.model.controls.limits, 'maxToolResultBytes');
+  Reflect.deleteProperty(fixture.configuration.model.controls.limits, 'toolTimeout');
+  Reflect.deleteProperty(fixture.configuration.model.controls.limits, 'maxToolResult');
   try {
     await writeFile(join(fixture.repository, 'other.ts'), 'export const other = 1;\n');
     fixture.git('add', 'other.ts');
@@ -1889,7 +1889,7 @@ it('preserves a recorded schema rejection when citation preparation is interrupt
       },
     },
   );
-  fixture.configuration.run.timeoutMs = 1000;
+  fixture.configuration.run.timeout = 1000;
   try {
     const pending = run(fixture);
     await Promise.race([
@@ -1973,7 +1973,7 @@ it('cancels model work at the shared deadline and uses the remaining budget for 
       entered();
     },
   });
-  fixture.configuration.run.timeoutMs = 1000;
+  fixture.configuration.run.timeout = 1000;
   const progress: Parameters<ReviewProgressObserver>[0][] = [];
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   let pending: ReturnType<typeof run> | undefined;
@@ -2164,7 +2164,7 @@ it('does not attribute the previous tool finish to a timed-out continuation', as
     delayReviewForRequest: (request) =>
       (request.messages as { role: string }[] | undefined)?.some((message) => message.role === 'tool') ? 2000 : 0,
   });
-  Object.assign(fixture.configuration.model.controls.limits, { timeoutMs: 200 });
+  Object.assign(fixture.configuration.model.controls.limits, { timeout: 200 });
   fixture.configuration.review.maxAttempts = 1;
   try {
     expect((await run(fixture)).status).toBe('incomplete');
@@ -2283,7 +2283,7 @@ it('cancels a corrective continuation at the original run deadline', async () =>
       if (JSON.stringify(request).includes('Review correction feedback')) entered();
     },
   });
-  fixture.configuration.run.timeoutMs = 1000;
+  fixture.configuration.run.timeout = 1000;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   let pending: ReturnType<typeof run> | undefined;
   try {
@@ -2602,7 +2602,7 @@ it.each([401, 403, 429, 503])(
       const retryable = status === 429 || status === 503;
       expect(review.records[0]!.attempts).toHaveLength(retryable ? 2 : 1);
       expect(review.records[0]!.attempts[0]).toMatchObject({
-        timeoutMs: fixture.configuration.model.controls.limits.timeoutMs,
+        timeoutMs: fixture.configuration.model.controls.limits.timeout,
         usage: { inputTokens: null, outputTokens: null, totalTokens: null },
         nativeFinish: null,
         failure: { stage: 'model', code: 'model-provider', retryable, httpStatus: status },

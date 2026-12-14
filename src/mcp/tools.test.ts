@@ -30,6 +30,21 @@ function invoke(input: unknown, execution = context()) {
 }
 
 describe('ToolDispatcher, unit with external boundaries isolated', () => {
+  it('returns a recoverable failure for a nonnumeric six-character diff ID', async () => {
+    const call = context().mcp.callCapturedTool(capture, { name: 'read_diff', arguments: { fileId: 'abcdef' } });
+    expect(await Effect.runPromise(Effect.flip(call))).toMatchObject({ code: 'invalid-file-id' });
+    expect(memoryFs.open).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { operation: 'realpath', code: 'ENOENT', expected: 'source-missing' },
+    { operation: 'lstat', code: 'EACCES', expected: 'access-denied' },
+    { operation: 'lstat', code: 'EPERM', expected: 'access-denied' },
+  ] as const)('preserves $operation $code when listing a capture', async ({ operation, code, expected }) => {
+    memoryFs[operation].mockRejectedValueOnce(Object.assign(new Error('private path'), { code }));
+    const call = context().mcp.callCapturedTool(capture, { name: 'list_files', arguments: { prefix: '', limit: 1 } });
+    expect(await Effect.runPromise(Effect.flip(call))).toMatchObject({ code: expected });
+  });
   it.each([
     { input: null, code: 'invalid-input' },
     { input: [], code: 'invalid-input' },

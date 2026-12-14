@@ -1,6 +1,7 @@
 ---
 docId: L02
 verified: "95b4c2d30a4f1211aff79074358dda4201be4960"
+updatedFor: "issue-330 based on ddc8772"
 status: implemented
 ---
 
@@ -8,7 +9,7 @@ status: implemented
 
 Owner: [H02 immutable inputs](../hld/inputs.md).
 
-`createLocalReviewLayer` constructs `GitRevisionSource`. Its `capture(signal)` returns capture directories, coverage, resolved identity and a scratch-disposal function.
+`createLocalReviewLayer` supplies the lazy `GitRevisionSource.captureEffect()` to the review application. The application acquires the capture interruptibly and releases scratch metadata when the review scope closes. The Promise API `capture(signal)` remains available to other revision-source callers. Both return capture directories, coverage, resolved identity and a scratch-disposal function.
 
 ## CLI output selection
 

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const site = join(root, 'architecture');
+const site = join(root, 'arch');
 const revision = '95b4c2d30a4f1211aff79074358dda4201be4960';
 const read = (path: string): string => readFileSync(path, 'utf8');
 const pages = readdirSync(site, { recursive: true, withFileTypes: true })
@@ -50,7 +50,7 @@ it('connects the approved catalog to every page, source reference and local diag
   expect(pages.map((path) => /^docId: (\w+)$/mu.exec(read(path))?.[1]).sort()).toEqual(expected.sort());
   const catalog = read(join(site, 'index.md'));
   expect(catalog).toContain('## Diagram maintenance');
-  expect(catalog).toContain('/architecture/diagrams/local-review.json');
+  expect(catalog).toContain('/arch/diagrams/local-review.json');
   for (const path of pages.filter((path) => !path.endsWith('/index.md')))
     expect(catalog).toContain(path.slice(site.length + 1));
   for (const path of pages) {

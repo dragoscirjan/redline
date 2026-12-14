@@ -1,7 +1,7 @@
 ---
 docId: L01
 verified: "94ab8fc87e14a15e27388b25c4b9fdbe86ea7ce4"
-updatedFor: "issue-311 based on b1b4469"
+updatedFor: "issue-330 based on ddc8772"
 status: implemented
 ---
 
@@ -13,7 +13,9 @@ Owner: [H01 application control](../hld/application.md).
 
 `bin/redline.mjs` calls `runtime.mjs::run`. `REDLINE_ENV` selects Node by default or Bun explicitly. A mismatched running runtime is re-executed without a shell or silent fallback. Node requires version 24+ and compiled `dist/cli/main.js`; Bun uses `src/cli/main.ts`. The launcher removes its selector before passing the environment to `main`.
 
-`main` uses Commander for help, status, configuration commands, local review and unavailable RPC. Only review calls `reviewRequest` to validate the target and `loadConfiguration` to resolve its trusted configuration:
+`src/cli/main.ts` exports `cli(args, environment)`, a reusable Effect. `main` runs it once and returns a promise for the exit code. Each execution reads the package version and builds a new Commander parser. Synchronous parsing selects the action for status, configuration, local review or unavailable RPC. Commander handles help and syntax errors before any selected action runs.
+
+Only review calls `reviewRequest` to validate the target and `loadConfiguration` to resolve its trusted configuration:
 
 1. Selects `--config`, or `~/.config/redline/redline.json` using the supported home environment.
 2. Requires absolute paths and resolves the reviewed Git root.
@@ -50,8 +52,9 @@ may override catalog defaults without endpoint discovery. Provider and model
 pickers use case-insensitive name/ID filters. Unknown/local models use a custom
 ID; `--model` bypasses interactive model selection. Credential-variable names
 are requested after model selection, without reading their values. Guided
-selection, text and confirmation use `@clack/prompts` on stderr. Cancellation returns without
-saving, and an owned abort signal reaches prompts on SIGTERM. Neither catalog
+selection, text and confirmation use `@clack/prompts` on stderr. `SIGINT` or `SIGTERM`
+interrupts the prompt Effect and aborts the active prompt. Cancellation returns without
+saving. Neither catalog
 nor prompt dependencies own model execution or MCP work.
 `configurationPath` in `src/application/configuration.ts` selects the same explicit
 or default file for these commands and review. `parseConfiguration` applies shared
@@ -59,12 +62,11 @@ defaults and validation without resolving credentials. Only `loadConfiguration`,
 called during review, resolves selected references and enforces the reviewed
 repository's canonical exclusion boundary.
 
-`src/application/configuration-file.ts` reads bounded captured text, validates
-stored data, and excludes runtime credential state from the effective projection.
+`readConfigurationFile` and `loadConfiguration` use `readConfigurationDocument` to read and validate bounded captured text after resolving the path. Only the review loader checks repository containment. `src/application/configuration-file.ts` excludes runtime credential state from the effective projection.
 Initialization writes a private complete temporary file before publishing with
 an exclusive hard link. Existing targets and concurrent creators cannot be
 clobbered. Explicit edits validate the full sparse result and atomically rename
-a private temporary file over the selected resolved path. File-operation failures
+a private temporary file over the selected resolved path. `saveConfiguration` uses `Effect.acquireUseRelease` to close the file and remove the temporary name on success, failure or interruption. File-operation failures
 propagate safe diagnostics rather than raw I/O errors or values. Initialization,
 inspection, editing, and help do not create an Effect review scope, connect MCPs,
 or invoke a model. Initialization emits one root `model` object. The parser rejects the old `bindings`
@@ -74,13 +76,13 @@ CI-backed terminals stay unattended even when stdin is a TTY. Unresolved account
 
 ## Handoff and failure
 
-After preflight, the CLI prints the unsandboxed-execution warning, attaches signal handlers and provides `createLocalReviewLayer`. Configuration failures exit 2 before review. Runtime failures exit 1; cancellation exits 130. [R04](../reference/statuses.md) owns the full mapping.
+After preflight, the CLI prints the unsandboxed-execution warning and starts optional progress reporting. `runReview` races the signal listener in `src/cli/cancellation.ts` against default output preparation and `ReviewApplication.review` with `createLocalReviewLayer`. `SIGINT` or `SIGTERM` interrupts the active work. The CLI removes the listeners and finishes progress before printing the result or diagnostic. Configuration failures exit 2 before review. Runtime failures exit 1. Signal cancellation exits 130. [R04](../reference/statuses.md) owns the full mapping.
 
 The configuration schema/defaults remain canonical in source and the [user configuration reference](https://github.com/dragoscirjan/redline/blob/main/docs/reference/configuration.md). Next: [capture](./capture.md).
 
 ## Source and checks
 
-The single-model changes in issue #311 are based on `b1b4469`. The fixed source links below identify the preceding baseline.
+The CLI Effect changes in issue #330 are based on `ddc8772`. `src/cli/review.integration.test.ts` checks repeated execution, interruption and signal cleanup. `src/application/configuration-file.test.ts` checks repeated reads, edits and exclusive creation. The single-model changes in issue #311 are based on `b1b4469`. The fixed source links below identify the preceding baseline.
 
 The configuration-command update is verified at `94ab8fc`; the review runtime retains the catalog's `95b4c2d` baseline. Additional sources:
 

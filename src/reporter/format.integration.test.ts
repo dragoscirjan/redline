@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import { Effect } from 'effect';
 import { expect, it } from 'vitest';
 import { parseReviewDocument } from '../review/document.ts';
 import { finding } from '../review/report.fixture.ts';
@@ -551,12 +552,15 @@ it('keeps source-validated delete-only proposals manual and rejects changed evid
       })),
       findings: original.findings.map((finding) => ({ ...finding, suggestion: '-return retry(request);' })),
     };
-    const { projection } = await validateReviewForPresentation(
+    const validate = validateReviewForPresentation(
       document,
       { outputDirectory, capture },
       { secrets: { model: 'synthetic-presentation-secret' } },
-      signal,
     );
+    const { projection } = await Effect.runPromise(validate, { signal });
+    const repeated = await Effect.runPromise(validate, { signal });
+    expect(repeated.projection).not.toBe(projection);
+    expect(readReviewProjection(repeated.projection)).toEqual(readReviewProjection(projection));
     expect(readReviewProjection(projection).limitations.at(-1)?.message).toBe('[REDACTED]');
     expect(formatCliReview(projection)).not.toContain('synthetic-presentation-secret');
     const first = readReviewProjection(projection).findings[0];
@@ -576,7 +580,9 @@ it('keeps source-validated delete-only proposals manual and rejects changed evid
       })),
     };
     await expect(
-      validateReviewForPresentation(changedEvidence, { outputDirectory, capture }, { secrets: {} }, signal),
+      Effect.runPromise(validateReviewForPresentation(changedEvidence, { outputDirectory, capture }, { secrets: {} }), {
+        signal,
+      }),
     ).rejects.toThrow('diff');
   } finally {
     await fixture.close();

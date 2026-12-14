@@ -2,6 +2,7 @@
 import { constants } from 'node:fs';
 import { access, lstat, realpath } from 'node:fs/promises';
 import { delimiter, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { Effect, Exit } from 'effect';
 import { execa, type Subprocess } from 'execa';
 
 export class LocalOperationError extends Error {}
@@ -27,59 +28,66 @@ export function inside(root: string, path: string): boolean {
   return value === '' || (value !== '..' && !value.startsWith('..' + sep) && !isAbsolute(value));
 }
 
+function operationError(error: unknown): Error {
+  return error instanceof Error ? error : new Error('Git operation failed');
+}
+
+function canonicalPath(path: string): Effect.Effect<string, Error> {
+  return Effect.tryPromise({ try: () => realpath(path), catch: operationError });
+}
+
 /** Find the worktree boundary without executing a repository-selected binary. */
-export async function repositoryBoundary(directory: string): Promise<string> {
-  let current = directory;
-  while (true) {
-    if (
-      await lstat(join(current, '.git')).then(
-        () => true,
-        () => false,
-      )
-    )
-      return current;
-    const parent = dirname(current);
-    if (parent === current) throw new LocalOperationError('a non-bare Git working tree is required');
-    current = parent;
-  }
+function repositoryBoundaryEffect(directory: string): Effect.Effect<string, LocalOperationError> {
+  return Effect.gen(function* () {
+    let current = directory;
+    while (true) {
+      if (yield* Effect.isSuccess(Effect.tryPromise(() => lstat(join(current, '.git'))))) return current;
+      const parent = dirname(current);
+      if (parent === current)
+        return yield* Effect.fail(new LocalOperationError('a non-bare Git working tree is required'));
+      current = parent;
+    }
+  });
+}
+
+export function executable(name: string, path: string, repository: string): Effect.Effect<string, LocalOperationError> {
+  return Effect.gen(function* () {
+    const filename = process.platform === 'win32' ? `${name}.exe` : name;
+    for (const directory of path.split(delimiter)) {
+      if (!isAbsolute(directory) || inside(repository, directory)) continue;
+      const canonicalDirectory = yield* Effect.orElseSucceed(canonicalPath(directory), () => undefined);
+      if (canonicalDirectory === undefined || inside(repository, canonicalDirectory)) continue;
+      const candidate = yield* Effect.orElseSucceed(canonicalPath(join(directory, filename)), () => undefined);
+      if (candidate === undefined || inside(repository, candidate)) continue;
+      if (yield* Effect.isSuccess(Effect.tryPromise(() => access(candidate, constants.X_OK)))) return candidate;
+    }
+    return yield* Effect.fail(
+      new LocalOperationError(`trusted ${name} executable not found outside the reviewed repository`),
+    );
+  });
 }
 
 /** Resolve the same canonical worktree root for configuration exclusions and capture. */
-export async function repositoryRoot(
-  directory: string,
-  environment: NodeJS.ProcessEnv,
-  signal: AbortSignal,
-): Promise<string> {
-  const canonical = await realpath(directory);
-  const boundary = await repositoryBoundary(canonical);
-  const command = await executable('git', environment.PATH ?? '', boundary);
-  const git = new GitCommand(command, canonical, gitEnvironment(command, environment), signal);
-  const raw = new TextDecoder('utf-8', { fatal: true }).decode(await git.run(['rev-parse', '--show-toplevel']));
-  if (!raw.endsWith('\n')) throw new LocalOperationError('Git returned an unterminated path');
-  const ending = process.platform === 'win32' && raw.endsWith('\r\n') ? 2 : 1;
-  const root = await realpath(raw.slice(0, -ending));
-  if (inside(root, command)) throw new LocalOperationError('Git executable is inside the reviewed repository');
-  return root;
-}
-
-export async function executable(name: string, path: string, repository: string): Promise<string> {
-  for (const directory of path.split(delimiter)) {
-    if (!isAbsolute(directory) || inside(repository, directory)) continue;
-    const canonicalDirectory = await realpath(directory).catch(() => undefined);
-    if (canonicalDirectory === undefined || inside(repository, canonicalDirectory)) continue;
-    for (const suffix of process.platform === 'win32' ? ['.exe'] : ['']) {
-      const candidate = await realpath(join(directory, name + suffix)).catch(() => undefined);
-      if (candidate === undefined || inside(repository, candidate)) continue;
-      if (
-        await access(candidate, constants.X_OK).then(
-          () => true,
-          () => false,
-        )
-      )
-        return candidate;
-    }
-  }
-  throw new LocalOperationError(`trusted ${name} executable not found outside the reviewed repository`);
+export function repositoryRootEffect(directory: string, environment: NodeJS.ProcessEnv): Effect.Effect<string, Error> {
+  return Effect.gen(function* () {
+    const canonical = yield* canonicalPath(directory);
+    const boundary = yield* repositoryBoundaryEffect(canonical);
+    const command = yield* executable('git', environment.PATH ?? '', boundary);
+    const bytes = yield* runGitEffect(command, canonical, gitEnvironment(command, environment), [
+      'rev-parse',
+      '--show-toplevel',
+    ]);
+    const raw = yield* Effect.try({
+      try: () => new TextDecoder('utf-8', { fatal: true }).decode(bytes),
+      catch: operationError,
+    });
+    if (!raw.endsWith('\n')) return yield* Effect.fail(new LocalOperationError('Git returned an unterminated path'));
+    const ending = process.platform === 'win32' && raw.endsWith('\r\n') ? 2 : 1;
+    const root = yield* canonicalPath(raw.slice(0, -ending));
+    if (inside(root, command))
+      return yield* Effect.fail(new LocalOperationError('Git executable is inside the reviewed repository'));
+    return root;
+  });
 }
 
 /** Terminate the owned Unix process group or Windows descendants, falling back to the direct child. */
@@ -109,81 +117,113 @@ function kill(child: Pick<Subprocess, 'pid' | 'kill'>): void {
   }
 }
 
+function launchGit(command: string, cwd: string, env: NodeJS.ProcessEnv, args: readonly string[]) {
+  return Effect.try({
+    try: () => {
+      const child = execa(
+        command,
+        [
+          '-c',
+          'core.hooksPath=/dev/null',
+          '-c',
+          'core.fsmonitor=false',
+          '-c',
+          'core.untrackedCache=false',
+          '-c',
+          'diff.external=',
+          '-c',
+          'core.attributesFile=/dev/null',
+          '-c',
+          'core.pager=cat',
+          ...args,
+        ],
+        {
+          reject: false,
+          buffer: false,
+          extendEnv: false,
+          preferLocal: false,
+          shell: false,
+          verbose: 'none',
+          cwd,
+          env,
+          stdio: ['pipe', 'pipe', 'pipe'],
+          detached: process.platform !== 'win32',
+        },
+      );
+      return { child, timer: setTimeout(() => kill(child), 30_000) };
+    },
+    catch: operationError,
+  });
+}
+
+/** Return raw Git bytes. Cancellation, deadline, or overflow kills the owned process tree. */
+function runGitEffect(
+  command: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  args: readonly string[],
+  input?: Buffer,
+  extra: NodeJS.ProcessEnv = {},
+): Effect.Effect<Buffer, Error> {
+  return Effect.gen(function* () {
+    let bytes = 0;
+    let overflow = false;
+    const chunks: Buffer[] = [];
+    const result = yield* Effect.acquireUseRelease(
+      launchGit(command, cwd, { ...env, ...extra }, args),
+      ({ child }) =>
+        Effect.tryPromise({
+          try: () => {
+            child.stdout.on('data', (chunk: Buffer) => {
+              if (overflow) return;
+              bytes += chunk.length;
+              if (bytes > 16 * 1024 * 1024) {
+                overflow = true;
+                kill(child);
+              } else chunks.push(chunk);
+            });
+            // Diagnostics are deliberately discarded: Git can echo paths and environment data.
+            child.stderr.on('data', () => undefined);
+            child.stdin.on('error', () => undefined);
+            child.stdin.end(input);
+            return child;
+          },
+          catch: operationError,
+        }),
+      ({ child, timer }, exit) =>
+        Effect.gen(function* () {
+          clearTimeout(timer);
+          if (Exit.isFailure(exit)) {
+            kill(child);
+            yield* Effect.ignore(Effect.tryPromise(() => child));
+          }
+        }),
+    );
+    if (result.failed && result.exitCode === undefined && result.signal === undefined)
+      return yield* Effect.fail(new Error('Git launch failed'));
+    if (overflow) return yield* Effect.fail(new LocalOperationError('Git capture exceeded its byte limit'));
+    if (result.exitCode !== 0)
+      return yield* Effect.fail(
+        new LocalOperationError(
+          `Git ${args[0] ?? 'operation'} failed (invalid revision, unsupported state, or capture timeout)`,
+        ),
+      );
+    return Buffer.concat(chunks);
+  });
+}
+
 export class GitCommand {
   private readonly command: string;
   private readonly cwd: string;
   private readonly env: NodeJS.ProcessEnv;
-  private readonly signal: AbortSignal;
-  constructor(command: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal) {
+
+  constructor(command: string, cwd: string, env: NodeJS.ProcessEnv) {
     this.command = command;
     this.cwd = cwd;
     this.env = env;
-    this.signal = signal;
   }
-  /** Return raw Git bytes with hooks and external diff disabled; cancellation, deadline, or overflow kills the tree. */
-  async run(args: readonly string[], input?: Buffer, extra: NodeJS.ProcessEnv = {}): Promise<Buffer> {
-    this.signal.throwIfAborted();
-    const child = execa(
-      this.command,
-      [
-        '-c',
-        'core.hooksPath=/dev/null',
-        '-c',
-        'core.fsmonitor=false',
-        '-c',
-        'core.untrackedCache=false',
-        '-c',
-        'diff.external=',
-        '-c',
-        'core.attributesFile=/dev/null',
-        '-c',
-        'core.pager=cat',
-        ...args,
-      ],
-      {
-        reject: false,
-        buffer: false,
-        extendEnv: false,
-        preferLocal: false,
-        shell: false,
-        verbose: 'none',
-        cwd: this.cwd,
-        env: { ...this.env, ...extra },
-        stdio: ['pipe', 'pipe', 'pipe'],
-        detached: process.platform !== 'win32',
-      },
-    );
-    const abort = (): void => kill(child);
-    this.signal.addEventListener('abort', abort, { once: true });
-    let bytes = 0;
-    let overflow = false;
-    const chunks: Buffer[] = [];
-    child.stdout.on('data', (chunk: Buffer) => {
-      bytes += chunk.length;
-      if (bytes > 16 * 1024 * 1024) {
-        overflow = true;
-        abort();
-      } else chunks.push(chunk);
-    });
-    // Diagnostics are deliberately discarded: Git can echo paths and environment data.
-    child.stderr.on('data', () => undefined);
-    child.stdin.on('error', () => undefined);
-    child.stdin.end(input);
-    const timer = setTimeout(abort, 30_000);
-    try {
-      const result = await child;
-      this.signal.throwIfAborted();
-      if (result.failed && result.exitCode === undefined && result.signal === undefined)
-        throw new Error('Git launch failed');
-      if (overflow) throw new LocalOperationError('Git capture exceeded its byte limit');
-      if (result.exitCode !== 0)
-        throw new LocalOperationError(
-          `Git ${args[0] ?? 'operation'} failed (invalid revision, unsupported state, or capture timeout)`,
-        );
-      return Buffer.concat(chunks);
-    } finally {
-      clearTimeout(timer);
-      this.signal.removeEventListener('abort', abort);
-    }
+
+  run(args: readonly string[], input?: Buffer, extra?: NodeJS.ProcessEnv): Effect.Effect<Buffer, Error> {
+    return runGitEffect(this.command, this.cwd, this.env, args, input, extra);
   }
 }

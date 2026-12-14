@@ -18,7 +18,7 @@ it('builds independent user and engineering websites with separate search and no
   const temporary = await mkdtemp(join(tmpdir(), 'redline-sites-'));
   try {
     for (const [site, base] of [
-      ['architecture', '/engineering/'],
+      ['arch', '/engineering/'],
       ['docs', '/users/'],
     ] as const) {
       await execa(
@@ -28,14 +28,14 @@ it('builds independent user and engineering websites with separate search and no
           cwd: project,
           env: {
             PATH: process.env.PATH,
-            ENGINEERING_BASE: site === 'architecture' ? base : undefined,
+            ENGINEERING_BASE: site === 'arch' ? base : undefined,
             DOCS_BASE: site === 'docs' ? base : undefined,
           },
           extendEnv: false,
         },
       );
     }
-    const engineering = join(temporary, 'architecture');
+    const engineering = join(temporary, 'arch');
     const users = join(temporary, 'docs');
     const overview = await readFile(join(engineering, 'overview.html'), 'utf8');
     expect(overview).toContain('Local Git review');
@@ -45,7 +45,7 @@ it('builds independent user and engineering websites with separate search and no
     expect(pilot).toContain('/engineering/diagrams/trust-evidence.svg');
     const catalog = await readFile(join(engineering, 'index.html'), 'utf8');
     expect(catalog).toContain(
-      'href="https://github.com/dragoscirjan/redline/blob/main/architecture/diagrams/local-review.json"',
+      'href="https://github.com/dragoscirjan/redline/blob/main/arch/diagrams/local-review.json"',
     );
     expect(await readFile(join(users, 'index.html'), 'utf8')).toContain('/users/assets/');
     const engineeringSearch = await searchIndex(engineering);
@@ -57,7 +57,7 @@ it('builds independent user and engineering websites with separate search and no
     expect(userSearch).not.toContain('/contributing/capture');
     const capture = await readFile(join(users, 'contributing/capture.html'), 'utf8');
     expect(capture).toContain('id="capture-lifecycle"');
-    expect(capture).toContain('architecture/lld/capture.md');
+    expect(capture).toContain('arch/lld/capture.md');
     expect(await readFile(join(users, 'diagrams/git-capture-sequence.svg'), 'utf8')).toContain('<svg');
     const migrations: Readonly<Record<string, readonly string[]>> = {
       capture: [
@@ -108,7 +108,7 @@ it('builds independent user and engineering websites with separate search and no
     for (const [page, anchors] of Object.entries(migrations)) {
       const html = await readFile(join(users, 'contributing', page + '.html'), 'utf8');
       for (const anchor of anchors) expect(html).toContain(`id="${anchor}"`);
-      expect(html).toContain('architecture/');
+      expect(html).toContain('href="https://github.com/dragoscirjan/redline/blob/main/arch/');
       expect(userSearch).not.toContain('/contributing/' + page);
     }
   } finally {

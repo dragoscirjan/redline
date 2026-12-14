@@ -23,9 +23,9 @@ provider, forge/editor integration or production readiness.
 
 ## Understand the implementation
 
-Use the separate [engineering catalog](https://github.com/dragoscirjan/redline/blob/main/architecture/index.md)
-and [execution overview](https://github.com/dragoscirjan/redline/blob/main/architecture/overview.md).
-From the repository root, `mise run architecture:serve` starts that site on port 5174;
+Use the separate [engineering catalog](https://github.com/dragoscirjan/redline/blob/main/arch/index.md)
+and [execution overview](https://github.com/dragoscirjan/redline/blob/main/arch/overview.md).
+From the repository root, `mise run arch:serve` starts that site on port 5174;
 `mise run docs` builds both sites. Hosting is not selected.
 
 Earlier module URLs preserve their anchors as compatibility links. The
@@ -42,7 +42,7 @@ commands belong in those records, not in runnable user guides.
 
 [DOCUMENTATION.md](https://github.com/dragoscirjan/redline/blob/main/DOCUMENTATION.md)
 owns the task map and toolchain. Keep installation, configuration, first review
-and results in that order. Keep engineering explanations in `architecture/`,
+and results in that order. Keep engineering explanations in `arch/`,
 outside user navigation and local search. Compatibility pages preserve old links without competing with
 canonical pages.
 

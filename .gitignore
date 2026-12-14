@@ -2,8 +2,8 @@ node_modules/
 dist/
 docs/.vitepress/dist/
 docs/.vitepress/cache/
-architecture/.vitepress/dist/
-architecture/.vitepress/cache/
+arch/.vitepress/dist/
+arch/.vitepress/cache/
 coverage/
 .cache/
 .npm/

@@ -10,13 +10,13 @@ import type { ModelDriver } from '../model-runtime/types.ts';
 import { OperationalEvents } from '../observability/service.ts';
 import { loadReviewBundle } from '../review/bundle.ts';
 import { ReviewEngine } from '../review/engine.ts';
-import { staticHeadContext } from '../review/head-context.ts';
+import { staticHeadContext, type RelatedSpan } from '../review/head-context.ts';
 import { loadReviewPolicy } from '../review/policy.ts';
 import { FileReviewValidator } from '../review/report.ts';
 import { ReviewReuseStore } from '../review/reuse.ts';
 import { ReviewWriter } from '../review/writer.ts';
 import { GitRevisionSource } from '../revision-source/git.ts';
-import type { RevisionSource } from '../revision-source/types.ts';
+import type { CapturedRevision } from '../revision-source/types.ts';
 import { RunBudget, BudgetFailure } from './budget.ts';
 import type { ReviewConfiguration } from './configuration.ts';
 import { guardSelectedCredentials } from './credential-guard.ts';
@@ -24,7 +24,7 @@ import { reviewTools } from './review-tools.ts';
 import { ReviewApplication, type ReviewProgressObserver, type ReviewRequest } from './review.ts';
 import { WarmupService } from './warmup.ts';
 export interface ReviewDependencies {
-  readonly source: RevisionSource;
+  readonly capture: Effect.Effect<CapturedRevision, Error>;
   readonly drivers: readonly ModelDriver[];
   readonly modelBinding: ModelBindingResolver;
   readonly conversation: ConversationRunner;
@@ -68,26 +68,20 @@ export function createReviewLayer(
             yield* deps.budget.check();
             notify({ kind: 'phase', phase: 'capture' });
             const captured = yield* Effect.acquireRelease(
-              Effect.tryPromise({
-                try: (signal) => deps.source.capture(signal),
-                catch: () => new Error('Git capture failed'),
-              }),
+              deps.capture.pipe(Effect.mapError(() => new Error('Git capture failed'))),
               (capture) => Effect.promise(() => capture.dispose()),
+              { interruptible: true },
             );
-            const bundle = yield* Effect.tryPromise({
-              try: (signal) => loadReviewBundle(captured, signal),
-              catch: () => new Error('Invalid capture bundle'),
-            });
+            const bundle = yield* loadReviewBundle(captured).pipe(
+              Effect.mapError(() => new Error('Invalid capture bundle')),
+            );
             notify({
               kind: 'plan',
               files: bundle.manifest.files
                 .filter((file) => file.reviewed)
                 .map((file) => ({ fileId: file.id, path: file.newPath ?? file.oldPath ?? file.id })),
             });
-            const policy = yield* Effect.tryPromise({
-              try: (signal) => loadReviewPolicy(signal),
-              catch: () => new Error('Review policy unavailable'),
-            });
+            const policy = yield* loadReviewPolicy.pipe(Effect.mapError(() => new Error('Review policy unavailable')));
             const sessions = new Map<string, McpSession>();
             const toolContext = {
               capture: { ...captured, sourceHashes: bundle.sourceHashes },
@@ -96,7 +90,7 @@ export function createReviewLayer(
             };
             const progress = new Map<string, import('../review/types.ts').FileReviewRecord>();
             let warmup: import('../review/warmup-report.ts').WarmupReport | null = null;
-            let related: Awaited<ReturnType<typeof staticHeadContext>> = new Map();
+            let related: ReadonlyMap<string, readonly RelatedSpan[]> = new Map();
             let tools: readonly import('../model-runtime/types.ts').ConversationTool[] = [];
             const engineContext = (blockedReason?: string) => ({
               configuration,
@@ -176,10 +170,7 @@ export function createReviewLayer(
                         ? 'The credential guard rejected unsafe startup data. No file reviews started. Inspect warmup.json; do not copy credentials into prompts.'
                         : 'The model startup request failed. No file reviews started. Inspect warmup.json and check the provider connection before retrying.'
                       : 'A required startup or tool check failed. No file reviews started. Check startup diagnostics and required tool configuration.';
-              related = yield* Effect.tryPromise({
-                try: (signal) => staticHeadContext(bundle, signal),
-                catch: () => new Error('Static captured context unavailable'),
-              });
+              related = yield* staticHeadContext(bundle);
               tools =
                 blockedReason === undefined
                   ? yield* reviewTools(
@@ -253,10 +244,10 @@ export function createLocalReviewLayer(
   return createReviewLayer(
     configuration,
     {
-      source: new GitRevisionSource(
+      capture: new GitRevisionSource(
         { ...request, outputDirectory: request.outputDirectory },
         { PATH: environment.PATH, SystemRoot: environment.SystemRoot },
-      ),
+      ).captureEffect(),
       drivers: [new OpenAiDriver()],
       modelBinding: new ModelBindingResolver(configuration.selectedCredentials),
       conversation: new ModelConversation(),

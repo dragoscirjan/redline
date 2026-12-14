@@ -4,7 +4,7 @@ search: false
 
 # Architecture and implementation status
 
-Historical architecture and retained evidence. For the current runtime, use the [engineering overview](https://github.com/dragoscirjan/redline/blob/main/architecture/overview.md) and [document catalog](https://github.com/dragoscirjan/redline/blob/main/architecture/index.md). This page preserves earlier explanations, diagrams and incoming anchors.
+Historical architecture and retained evidence. For the current runtime, use the [engineering overview](https://github.com/dragoscirjan/redline/blob/main/arch/overview.md) and [document catalog](https://github.com/dragoscirjan/redline/blob/main/arch/index.md). This page preserves earlier explanations, diagrams and incoming anchors.
 
 The diagrams on this page describe source pinned to [commit `686ccc2`](https://github.com/dragoscirjan/redline/tree/686ccc2706629ca46685771ac0fbe07f8eb76ad7). They describe that historical checkpoint, not the subsequently implemented [MCP module](./mcp.md), [native OpenAI driver](./model-drivers.md), [bounded conversation module](./conversations.md), [warmup diagnostics](./warmup.md), or [local review command](../get-started/first-review.md). The [capture lifecycle](./capture.md#capture-lifecycle) is explained beside its module API.
 
@@ -192,14 +192,14 @@ A documentation build, browser check, and visual review are different evidence. 
 
 ### Archive identities and exceptions
 
-`archive/pre-v4/manifest.json` records baseline commit `8986941ea0294b6da356ec6dd6aa43bfc047ad49`, snapshot paths, original checksums, and the active paths for documented reuse. Original snapshot hashes remain unchanged.
+The [historical archive manifest](https://github.com/dragoscirjan/redline/blob/27eac78d3bab6c304951cea776af92dc5ebce14b/archive/pre-v4/manifest.json) records baseline commit `8986941ea0294b6da356ec6dd6aa43bfc047ad49`, snapshot paths, original checksums, and the active paths for documented reuse. Original snapshot hashes remain unchanged.
 
 Two approved exceptions explain differences from that baseline:
 
 - `archive/pre-v4/mise.toml` retains the owner's added `[task.build]` block and validation-array formatting. The manifest records both the baseline and retained SHA-256 hashes. This historical file is not active task configuration.
 - `archive/pre-v4/github/action.yaml.old` is removed to honor `main`'s deletion and the no-`.old` policy. The manifest retains its original checksum and records that no current file remains. Its contents are still available from the recorded Git baseline.
 
-`archive.test.ts` reads all recorded snapshots without executing archived code. It verifies retained bytes and reconstructs baseline checksums using only the declared exceptions. The reuse map points to the actual CLI and package tests; archived-only launcher/signal and compiler-failure cases are not counted as active coverage.
+`archive.test.ts` reads the archived files from Git commit `27eac78d3bab6c304951cea776af92dc5ebce14b`, before their removal. It needs that commit in local history. It neither checks out nor executes archived code. It verifies retained bytes and reconstructs baseline checksums using only the declared exceptions. The reuse map points to the actual CLI and package tests; archived-only launcher/signal and compiler-failure cases are not counted as active coverage.
 
 ### CI and Docker checks
 

@@ -185,10 +185,13 @@ export const parseConfiguration = Effect.fnUntraced(function* (
       defaults: Readonly<Record<string, unknown>>,
       prefix: string,
     ) {
-      if (candidate === null || typeof candidate !== 'object' || Array.isArray(candidate)) return;
+      if (candidate === null || typeof candidate !== 'object') return;
+      if (yield* checking(Array.isArray, candidate)) return;
       for (const [key, fallback] of Object.entries(defaults)) {
-        if (typeof fallback !== 'number' || !Object.hasOwn(candidate, key)) continue;
-        const count: unknown = Reflect.get(candidate, key);
+        if (typeof fallback !== 'number') continue;
+        const count: unknown = yield* checking(() =>
+          Object.hasOwn(candidate, key) ? Reflect.get(candidate, key) : undefined,
+        );
         if (typeof count === 'number' && !Number.isFinite(count))
           yield* configurationInteger(
             count,
@@ -199,14 +202,15 @@ export const parseConfiguration = Effect.fnUntraced(function* (
       }
     });
     const raw = yield* checking(object, value, code);
-    yield* counts(raw.run, DEFAULT_CONFIGURATION.run, 'run');
-    yield* counts(raw.review, DEFAULT_CONFIGURATION.review, 'review');
-    if (raw.model !== null && typeof raw.model === 'object' && !Array.isArray(raw.model)) {
-      const controls: unknown = Reflect.get(raw.model, 'controls');
+    yield* counts(yield* checking(() => raw.run), DEFAULT_CONFIGURATION.run, 'run');
+    yield* counts(yield* checking(() => raw.review), DEFAULT_CONFIGURATION.review, 'review');
+    const rawModel: unknown = yield* checking(() => raw.model);
+    if (rawModel !== null && typeof rawModel === 'object' && !(yield* checking(Array.isArray, rawModel))) {
+      const controls: unknown = yield* checking(Reflect.get, rawModel, 'controls');
       yield* counts(controls, DEFAULT_BINDING_CONTROLS, 'model.controls');
-      if (controls !== null && typeof controls === 'object' && !Array.isArray(controls))
+      if (controls !== null && typeof controls === 'object' && !(yield* checking(Array.isArray, controls)))
         yield* counts(
-          Reflect.get(controls, 'limits'),
+          yield* checking(Reflect.get, controls, 'limits'),
           { ...DEFAULT_BINDING_CONTROLS.limits, toolTimeoutMs: 1 },
           'model.controls.limits',
         );

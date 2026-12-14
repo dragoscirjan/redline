@@ -17,6 +17,74 @@ it('returns invalid configuration in the recoverable error channel without expos
   expect(result).toMatchObject({ _tag: 'Failure', failure: { code: 'config-invalid-value', field: 'configuration' } });
 });
 
+type NativeConfiguration = ReturnType<typeof localConfiguration>;
+
+it.each([
+  ['run.timeoutMs', (input: NativeConfiguration) => input.run, 'timeoutMs'],
+  ['review.concurrency', (input: NativeConfiguration) => input.review, 'concurrency'],
+  ['model.controls', (input: NativeConfiguration) => input.model, 'controls'],
+  ['model.controls.maxOutputTokens', (input: NativeConfiguration) => input.model.controls, 'maxOutputTokens'],
+  ['model.controls.limits', (input: NativeConfiguration) => input.model.controls, 'limits'],
+  ['model.controls.limits.timeoutMs', (input: NativeConfiguration) => input.model.controls.limits, 'timeoutMs'],
+] as const)('keeps native preflight getter failures recoverable at %s', (_path, target, key) => {
+  const input = localConfiguration();
+  const privateMessage = 'private-native-getter-failure';
+  Object.defineProperty(target(input), key, {
+    enumerable: true,
+    get() {
+      throw new Error(privateMessage);
+    },
+  });
+  const result = Effect.runSync(Effect.result(parseConfigurationEffect(input)));
+  expect(result).toMatchObject({
+    _tag: 'Failure',
+    failure: { code: 'config-invalid-value', field: 'configuration', message: 'Invalid local review configuration' },
+  });
+  expect(JSON.stringify(result)).not.toContain(privateMessage);
+});
+
+it.each(['descriptor trap', 'revoked proxy'] as const)('keeps native preflight %s failures recoverable', (kind) => {
+  const input = localConfiguration();
+  const privateMessage = 'private-native-proxy-failure';
+  if (kind === 'descriptor trap') {
+    input.run = new Proxy(input.run, {
+      getOwnPropertyDescriptor() {
+        throw new Error(privateMessage);
+      },
+    });
+  } else {
+    const { proxy, revoke } = Proxy.revocable(input.run, {});
+    input.run = proxy;
+    revoke();
+  }
+  const result = Effect.runSync(Effect.result(parseConfigurationEffect(input)));
+  expect(result).toMatchObject({
+    _tag: 'Failure',
+    failure: { code: 'config-invalid-value', field: 'configuration', message: 'Invalid local review configuration' },
+  });
+  expect(JSON.stringify(result)).not.toContain(privateMessage);
+});
+
+it('retains the first numeric range diagnostic before inspecting later native getters', () => {
+  const input = localConfiguration();
+  input.run.timeoutMs = Number.POSITIVE_INFINITY;
+  Object.defineProperty(input.review, 'concurrency', {
+    enumerable: true,
+    get() {
+      throw new Error('later-native-getter-failure');
+    },
+  });
+  const result = Effect.runSync(Effect.result(parseConfigurationEffect(input)));
+  expect(result).toMatchObject({
+    _tag: 'Failure',
+    failure: {
+      code: 'config-value-out-of-range',
+      field: 'run.timeoutMs',
+      range: { minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+    },
+  });
+});
+
 describe('trusted local configuration', () => {
   it('accepts one model for every review phase without role selection', () => {
     const model = localConfiguration().model;

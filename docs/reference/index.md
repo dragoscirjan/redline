@@ -2,8 +2,7 @@
 
 Use this section to look up commands, settings and report fields.
 For a first successful run, use [Get started](../get-started/index.md); for a task,
-use the [guides](../guides/index.md). This reference follows the site's
-next-release interface.
+use the [guides](../guides/index.md).
 
 ## Commands and setup
 
@@ -12,8 +11,13 @@ presentation flags and exit status. It distinguishes completed execution from
 a mergeability verdict. Paths are absolute, and each review needs a new output
 directory outside the reviewed repository.
 
-The [configuration reference](./configuration.md) defines private file selection,
-the required model configuration, defaults, capability checks, credentials, MCP and warmup.
+The [configuration reference](./configuration.md) documents every supported
+property with its type, required/default status, constraints and examples. It
+explains every predefined value for model protocols, output modes, reasoning,
+finding scope, MCP transports and indexing. Start with
+[root settings](./configuration.md#root-settings), inspect the
+[property defaults](./configuration.md#defaults), or look up
+[MCP](./configuration.md#mcp-settings) and [warmup](./configuration.md#warmup-settings).
 Unknown keys and invalid explicit values fail; there is no automatic credential
 discovery or repository configuration search.
 

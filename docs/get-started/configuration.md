@@ -24,12 +24,6 @@ credentials for models or tools.
 
 ## Initialize private configuration
 
-This workflow requires the next-release source candidate at
-[`1bd33e9`](https://github.com/dragoscirjan/redline/commit/1bd33e9eb46d5d937fddac80db114206f86abe9b)
-or a later revision containing these commands. That commit adds `init`, `config`,
-and the provider/model pickers. The published npm package
-`@dragoscirjan/redline@1.2.2` does not provide this workflow.
-
 Keep configuration outside the canonical repository you will review. In an
 interactive terminal, run:
 
@@ -113,15 +107,23 @@ boolean, or null. Unknown keys and invalid values fail without changing the file
 Successful edits validate the whole result and replace the file atomically.
 Unlike initialization, `set` is an explicit request to edit an existing file.
 
-The next-release quantity format uses keys without `Ms` or `Bytes` suffixes.
-For example, `run.timeout` accepts `"2m"` and `run.maxRequest` accepts `"16MiB"`.
-The commands above retain those strings in the file; `get run.timeout` prints
-`120000`, while `get run.timeout --stored` prints `"2m"`. This format is not in
-published `@dragoscirjan/redline@1.2.2`. See the
-[quantity syntax and key migration](../reference/configuration.md#quantity-values)
-before updating an older file.
+Duration and byte-size settings accept readable quantities. For example,
+`run.timeout` accepts `"2m"` and `run.maxRequest` accepts `"16MiB"`. The commands
+above retain those strings in the file; `get run.timeout` prints `120000`, while
+`get run.timeout --stored` prints `"2m"`. See the
+[accepted quantity values](../reference/configuration.md#quantity-values) for
+units and constraints.
 
 Use `--help` on any command, for example `redline config init --help`.
+
+For each setting's type, default, constraints and examples, use the
+[property-by-property configuration reference](../reference/configuration.md#root-settings).
+It explains every predefined value, including
+[reasoning controls](../reference/configuration.md#model-controls-reasoning),
+[finding scope](../reference/configuration.md#review-findingscope), and
+[MCP transports](../reference/configuration.md#mcp-transport-kind).
+Capability declarations describe support; they do not enable a control or prove
+that the endpoint accepts it.
 
 ## Select a hosted endpoint when needed
 
@@ -182,15 +184,15 @@ that support, and replace `YOUR_INSTALLED_MODEL_ID` with the actual local model:
 ```
 
 Only `model` is required at the root. Omitted settings use the
-[configuration defaults](../reference/configuration.md#defaults). Keep manually
-created files private, for example with `chmod 600` on Unix. Initialization and
-explicit edits write private files without changing unrelated settings.
+[property defaults](../reference/configuration.md#defaults). For the meaning
+of each model field, see [Model and credentials](../reference/configuration.md#bindings-and-credentials)
+and [Capability fields](../reference/configuration.md#capability-fields).
+Keep manually created files private, for example with `chmod 600` on Unix.
+Initialization and explicit edits write private files without changing unrelated
+settings.
 
-The one `model` object applies to warmup, file reviews, tool continuations, retries,
-and corrections. There is no per-phase model selection or fallback model.
-Older files with `bindings` or `roles` are rejected. Move the one model object's
-fields into root `model` and remove both old settings. If the file contains
-multiple bindings, choose one explicitly rather than expecting automatic selection.
+The one `model` object applies to warmup, file reviews, tool continuations,
+retries and corrections. There is no per-phase model selection or fallback model.
 
 ## Know which file will load
 

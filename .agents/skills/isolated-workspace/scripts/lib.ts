@@ -4,10 +4,11 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readFileSync,
   realpathSync,
   statSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export const EXIT = Object.freeze({
   OK: 0,
@@ -18,7 +19,8 @@ export const EXIT = Object.freeze({
   IO: 6,
 } as const);
 
-export type Vcs = "git" | "jj";
+export type Vcs = "git" | "jj" | "jj+git" | "hg";
+export const VCS_CHOICES: readonly Vcs[] = ["git", "jj", "jj+git", "hg"];
 export type OutputFormat = "json" | "text";
 
 export interface OptionDefinition {
@@ -57,6 +59,17 @@ export interface GitWorktree {
 export interface JjWorkspace {
   name: string;
   target: string;
+}
+
+export interface HgBookmark {
+  name: string;
+  node: string;
+  active: boolean;
+}
+
+export interface HgSharedInfo {
+  primaryRoot: string;
+  sharesBookmarks: boolean;
 }
 
 export interface RepositoryContext {
@@ -198,10 +211,17 @@ export function command(
   return normalized;
 }
 
-export function requireTool(tool: Vcs): void {
+export function requiredBinaries(vcs: Vcs): readonly string[] {
+  if (vcs === "jj+git") return ["jj", "git"];
+  return [vcs];
+}
+
+export function requireTool(vcs: Vcs): void {
   requireBun();
-  if (!getBunRuntime()?.which(tool)) {
-    throw new WorkspaceError(`${tool} is required but was not found in PATH`, EXIT.ENVIRONMENT);
+  for (const tool of requiredBinaries(vcs)) {
+    if (!getBunRuntime()?.which(tool)) {
+      throw new WorkspaceError(`${tool} is required but was not found in PATH`, EXIT.ENVIRONMENT);
+    }
   }
 }
 
@@ -372,11 +392,215 @@ function jjPrimaryRoot(start: string): RepositoryContext {
   };
 }
 
+export function hasStagedGitIndexEntries(porcelainZeroOutput: string): boolean {
+  const tokens = porcelainZeroOutput.split("\0");
+  for (let index = 0; index < tokens.length; index += 1) {
+    const entry = tokens[index];
+    if (!entry) continue;
+    const indexStatus = entry[0];
+    if (indexStatus === "R" || indexStatus === "C") index += 1;
+    if (indexStatus !== " " && indexStatus !== "?") return true;
+  }
+  return false;
+}
+
+export function verifyJjGitColocation(primaryRoot: string): void {
+  const status = command(primaryRoot, "jj", [
+    "--ignore-working-copy",
+    "git",
+    "colocation",
+    "status",
+  ], { allowFailure: true });
+  if (
+    status.status !== 0 ||
+    !/colocated with git/i.test(status.stdout) ||
+    /\bnot\b.*colocated/i.test(status.stdout)
+  ) {
+    throw new WorkspaceError(
+      "Repository is not colocated with Git; use --vcs jj for non-colocated Jujutsu repositories",
+      EXIT.CONFLICT,
+    );
+  }
+  const gitRoot = command(primaryRoot, "git", ["rev-parse", "--show-toplevel"], {
+    allowFailure: true,
+  });
+  if (gitRoot.status !== 0 || realpathSync(gitRoot.stdout.trim()) !== primaryRoot) {
+    throw new WorkspaceError(
+      "Colocated Git root does not match the Jujutsu default workspace root",
+      EXIT.CONFLICT,
+    );
+  }
+  const activeOps = operationStateGit(primaryRoot);
+  if (activeOps.length > 0) {
+    throw new WorkspaceError(
+      `Colocated Git repository has an active operation: ${activeOps.join(", ")}`,
+      EXIT.CONFLICT,
+    );
+  }
+  const gitIndex = command(primaryRoot, "git", ["status", "--porcelain=v1", "-z"], {
+    allowFailure: true,
+  });
+  if (gitIndex.status !== 0) {
+    throw new WorkspaceError("Could not inspect colocated Git status", EXIT.ENVIRONMENT);
+  }
+  if (hasStagedGitIndexEntries(gitIndex.stdout)) {
+    throw new WorkspaceError(
+      "Colocated Git index has staged or unmerged entries; resolve them with Git before using --vcs jj+git",
+      EXIT.CONFLICT,
+    );
+  }
+}
+
+export function parseHgBookmarks(output: string): HgBookmark[] {
+  const tokens = output.split("\0");
+  if (tokens.at(-1) === "") tokens.pop();
+  const bookmarks: HgBookmark[] = [];
+  for (let index = 0; index + 2 < tokens.length; index += 3) {
+    const name = tokens[index];
+    const node = tokens[index + 1];
+    const active = tokens[index + 2].toLowerCase() === "true";
+    if (name && node) bookmarks.push({ name, node, active });
+  }
+  return bookmarks;
+}
+
+export function hgCommand(
+  cwd: string,
+  args: string[],
+  options: CommandOptions = {},
+): CommandResult {
+  return command(cwd, "hg", ["--config", "extensions.share=", ...args], options);
+}
+
+export function listHgBookmarks(repository: string): HgBookmark[] {
+  const result = hgCommand(repository, [
+    "bookmarks",
+    "-T",
+    "{bookmark}\\0{node}\\0{if(active, 'true', 'false')}\\0",
+  ]);
+  return parseHgBookmarks(result.stdout);
+}
+
+export function hgSharedInfo(workspacePath: string): HgSharedInfo | null {
+  const hgDir = join(workspacePath, ".hg");
+  const sharedPathFile = join(hgDir, "sharedpath");
+  if (!existsSync(sharedPathFile)) return null;
+  if (lstatSync(sharedPathFile).isSymbolicLink()) {
+    throw new WorkspaceError(`Mercurial sharedpath is a symlink: ${sharedPathFile}`, EXIT.CONFLICT);
+  }
+  const raw = readFileSync(sharedPathFile, "utf8").trim();
+  if (!raw) {
+    throw new WorkspaceError(`Mercurial sharedpath is empty: ${sharedPathFile}`, EXIT.CONFLICT);
+  }
+  const sharedHgDir = resolve(hgDir, raw);
+  if (
+    basename(sharedHgDir) !== ".hg" ||
+    !existsSync(sharedHgDir) ||
+    !statSync(sharedHgDir).isDirectory()
+  ) {
+    throw new WorkspaceError(
+      `Mercurial sharedpath does not point to a valid .hg directory: ${sharedHgDir}`,
+      EXIT.CONFLICT,
+    );
+  }
+  if (existsSync(join(sharedHgDir, "sharedpath"))) {
+    throw new WorkspaceError(
+      `Nested Mercurial shared repository is unsupported: ${sharedHgDir}`,
+      EXIT.CONFLICT,
+    );
+  }
+  const sharedFile = join(hgDir, "shared");
+  const features = existsSync(sharedFile)
+    ? readFileSync(sharedFile, "utf8").split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+    : [];
+  return {
+    primaryRoot: realpathSync(dirname(sharedHgDir)),
+    sharesBookmarks: features.includes("bookmarks"),
+  };
+}
+
+export function resolveHgRevision(repository: string, expression: string): string {
+  const bookmark = listHgBookmarks(repository).find((entry) => entry.name === expression);
+  if (bookmark) return bookmark.node;
+  const direct = hgCommand(repository, ["log", "-r", expression, "-T", "{node}\\n"], {
+    allowFailure: true,
+  });
+  if (direct.status !== 0) {
+    throw new WorkspaceError(`Cannot resolve Mercurial revision: ${expression}`, EXIT.CONFLICT);
+  }
+  const commits = direct.stdout.trim().split(/\r?\n/).filter(Boolean);
+  if (commits.length === 1) return commits[0];
+  throw new WorkspaceError(
+    `Mercurial revision must resolve to one commit: ${expression}`,
+    EXIT.CONFLICT,
+  );
+}
+
+export function hgBase(repository: string, requested?: string): BaseRevision {
+  if (requested) {
+    return { expression: requested, commit: resolveHgRevision(repository, requested) };
+  }
+  const bookmarks = listHgBookmarks(repository);
+  for (const preferred of ["@", "main"]) {
+    const match = bookmarks.find((entry) => entry.name === preferred);
+    if (match) return { expression: preferred, commit: match.node };
+  }
+  const parents = hgParents(repository);
+  if (parents.length === 1) return { expression: ".", commit: parents[0] };
+  throw new WorkspaceError("Could not detect the Mercurial base; pass --base", EXIT.ENVIRONMENT);
+}
+
+export function hgParents(workspacePath: string): string[] {
+  const result = hgCommand(workspacePath, ["parents", "-T", "{node}\\n"]);
+  return result.stdout.trim().split(/\r?\n/).filter(Boolean);
+}
+
+export function operationStateHg(workspacePath: string): string[] {
+  const markers: Array<[string, string]> = [
+    ["merge-state", join(workspacePath, ".hg", "merge", "state")],
+    ["merge-state", join(workspacePath, ".hg", "mergestate")],
+    ["rebase", join(workspacePath, ".hg", "rebasestate")],
+    ["graft", join(workspacePath, ".hg", "graftstate")],
+    ["histedit", join(workspacePath, ".hg", "histedit-state")],
+    ["bisect", join(workspacePath, ".hg", "bisect.state")],
+    ["update", join(workspacePath, ".hg", "updatestate")],
+  ];
+  const active = new Set<string>();
+  for (const [label, target] of markers) {
+    if (existsSync(target)) active.add(label);
+  }
+  if (hgParents(workspacePath).length > 1) active.add("merge-parents");
+  const resolved = hgCommand(workspacePath, ["resolve", "--list"], { allowFailure: true });
+  if (
+    resolved.status === 0 &&
+    resolved.stdout.split(/\r?\n/).some((line) => line.startsWith("U "))
+  ) {
+    active.add("unresolved-conflicts");
+  }
+  return [...active];
+}
+
+function hgPrimaryRoot(start: string): RepositoryContext {
+  const current = hgCommand(start, ["root"], {
+    errorCode: EXIT.ENVIRONMENT,
+  }).stdout.trim();
+  const currentRoot = realpathSync(current);
+  const shared = hgSharedInfo(currentRoot);
+  return {
+    currentRoot,
+    primaryRoot: shared ? shared.primaryRoot : currentRoot,
+  };
+}
+
 export function detectRepository(vcs: Vcs, start = process.cwd()): RepositoryContext {
   requireTool(vcs);
   const directory = resolveDirectory(start);
-  if (vcs === "jj") requireJjVersion(directory);
-  return vcs === "git" ? gitPrimaryRoot(directory) : jjPrimaryRoot(directory);
+  if (vcs === "git") return gitPrimaryRoot(directory);
+  if (vcs === "hg") return hgPrimaryRoot(directory);
+  requireJjVersion(directory);
+  const context = jjPrimaryRoot(directory);
+  if (vcs === "jj+git") verifyJjGitColocation(context.primaryRoot);
+  return context;
 }
 
 export function deriveLayout(primaryRoot: string, branch: string): WorkspaceLayout {

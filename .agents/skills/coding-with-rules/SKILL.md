@@ -10,17 +10,17 @@ metadata:
 
 # Coding with rules
 
-Use this composition for language-aware code and toolchain work. The declared `coding` requirement owns project inspection, shared security, tests, quality-gate order, duplicate detection, installation approval, and reporting.
+Use this wrapper for language-aware code and toolchain work. The required `coding` skill owns design, security, testing, quality-gate order, duplicate detection, and reporting.
 
-## 1. Select the relevant contexts
+## 1. Match affected contexts
 
-Identify affected languages from files and project/runtime/build/interpreter evidence rather than filenames alone. Toolchain and configuration work uses the associated language's rules. Select every affected language, not every language present in the repository.
+Identify every language touched by the task from files plus project, build, runtime, or interpreter evidence. Include config and toolchain files under their owning language. Load only languages affected by this change, not every language in the repository.
 
-Resolve ambiguous headers and shell dialects from evidence; ask when unresolved. Choose Bash or POSIX guidance to match the interpreter, not contradictory dialect rules together. Conflicting interpreter evidence blocks the work.
+Resolve ambiguous headers and Bash versus POSIX shells from evidence; stop and ask if interpreter evidence conflicts.
 
-## 2. Read the selected references
+## 2. Read matching references in order
 
-Before designing, changing, reviewing, or testing code, read each selected row in order. Resolve each document's linked prerequisites first and read each document once per task. Stop on a missing prerequisite, cycle, or missing mapped reference rather than substituting another language.
+Before designing, changing, reviewing, or testing code, read each matching row in order, loading linked prerequisites first and each file once. Stop on a missing prerequisite, cycle, or missing mapped file instead of substituting another language.
 
 | Language or file context                             | References, in order                             |
 | ---------------------------------------------------- | ------------------------------------------------ |
@@ -46,8 +46,8 @@ Before designing, changing, reviewing, or testing code, read each selected row i
 | `.swift`, Swift                                      | [swift](references/swift.md)                     |
 | `.zig`, Zig                                          | [zig](references/zig.md)                         |
 
-## 3. Apply and check coverage
+## 3. Apply precedence
 
-References add language/extension rules and tool defaults; project configuration takes precedence. For an unsupported language, use the base workflow and project conventions and state that no language-specific reference exists. Invent no substitute rules.
+Project configuration overrides fallback tool defaults in these references. For an unsupported language, use the base workflow and project conventions, state that no language reference exists, and invent no substitute rules.
 
-Continue with code work only when every affected context has its applicable references loaded in order, or its unsupported-language fallback explicitly identified.
+Begin code work only once every affected context has its references loaded or its unsupported-language fallback noted.

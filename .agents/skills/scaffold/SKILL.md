@@ -10,47 +10,27 @@ metadata:
 
 # Scaffold
 
-Create real source skeletons, not a chat-only plan. Keep them structural and explicitly unfinished at every feature size. Introduce no business behavior, DSL, parser, generator, runtime, or agent extension.
+Write real, explicitly unfinished source skeletons on disk, not a chat-only plan. Stop before implementing behavior.
 
-## 1. Agree on the exact structure
+## 1. Lock down the structure
 
-Read project instructions and contribution policy. Inspect existing behavior, source, tests, public contracts, build configuration, and CI. Use project source conventions and its evidenced language/framework. Missing instructions block their phase; installation needs approval.
+Inspect existing code, tests, contracts, and build config. Confirm the feature boundary, working entrypoints to preserve, and the minimal justified files, types, signatures, and dependencies.
 
-Establish the feature boundary and observable contracts, working implementations and entrypoints to preserve, minimal justified files/declarations/signatures/dependencies, unresolved requirements, and evidence for each structural choice.
+Ask about unresolved data models, authorization, external contracts, or missing language choices before inventing types. Continue only once the file-level scope is agreed.
 
-Ask about unresolved data models, authorization, external contracts, or product behavior before choosing types, defaults, or comments. If language/framework evidence is absent, ask rather than select one.
+## 2. Verify branch and workspace
 
-Continue only with approval for the exact file-level scope. Earlier approval counts only when it covers that scope. Engineering guidance does not authorize business logic, speculative skeletons, or replacing requested source files with Markdown.
+Work on a dedicated task branch or bookmark in the current checkout or an approved separate worktree, never on the default branch. Check working-tree status first so planned scaffold paths never overwrite unrelated work.
 
-## 2. Verify the workspace and authority
+## 3. Write fail-fast skeletons
 
-Satisfy project workspace and approval gates. Verify the isolated path, branch/bookmark, base, status, and write ownership. Leave the primary checkout untouched.
+- Create only the smallest justified files matching project naming, layout, and type conventions.
+- Add agreed types, interfaces, declarations, and signatures. Leave abstract or interface declarations bodyless.
+- In every unimplemented callable body, leave a short comment naming its responsibility and a language-native **fail-fast placeholder** such as a not-implemented exception or panic. Never write fake success values, mock data, empty no-op bodies, or module-load crashes that break unrelated imports.
+- Keep existing working code and production entrypoints untouched. If the skeleton cannot coexist safely, stop for revised scope instead of stubbing working code or wiring production to unfinished callables.
 
-Loading this skill grants no commit, push, pull-request, merge, or release permission. Follow the current request and project workflow; stop on a missing permission or conflicting gate.
+## 4. Validate structure and stop
 
-## 3. Write the skeleton
+Run existing syntax, type, or contract checks without weakening tests or asserting unfinished behavior works. When adding new contract test files, co-locate them beside the scaffolded source files whenever the language and project allow it. Inspect the diff to verify every unimplemented callable fails explicitly and no production wiring reaches it.
 
-- Write only the smallest justified files using existing names, layout, and type conventions. Use classes, interfaces, frameworks, or dependencies only when required by the approved structure.
-- Add necessary types, declarations, signatures, and contracts. Abstract/interface declarations need no body.
-- In an unimplemented callable body, leave a brief comment naming its agreed responsibility and a language-native fail-fast placeholder such as a not-implemented exception or panic. Exclude fake success values, fabricated data, empty no-op bodies, and module-load failures that break unrelated imports.
-- Keep algorithms, external calls, side effects, and business logic unfinished. Placeholder failure must be explicit rather than masquerade as working behavior.
-- Preserve existing working bodies and production entrypoints. If the structure cannot coexist safely, stop for revised scope rather than stub implementations or wire production to unfinished code.
-- Keep comments about behavior or constraints, not hidden implementation, boilerplate footers, or invented requirements.
-
-Keep separately requested simplification scope and approvals distinct. Simplification grants no permission to stub working behavior.
-
-## 4. Validate the structural contract
-
-Use project validation instructions and existing tools. Run state-writing checks only within the approved workspace and scope. Aim for syntax/type validity where feasible; tool installation or toolchain changes need approval.
-
-Inspect the full diff for structural scope and preserved behavior. Verify every unimplemented callable body fails explicitly and no new production wiring reaches it. Use existing test conventions for justified contract checks, without asserting unfinished functionality works.
-
-Report actual results, separating pre-existing, placeholder-related, and other new failures. Explain unrun checks. Preserve tests and failures instead of weakening or skipping checks, suppressing errors, or fabricating passes. Compilation is not feature completion.
-
-## 5. Hand off and stop
-
-Retain the real files in the approved workspace. Publish a clearly labeled scaffold-only PR only when authorized. Include the issue or approved scope, changed files, unfinished behavior, checks and gaps, and decisions still required.
-
-Report files, any PR, branch/bookmark, workspace, and gaps without repeating source in chat. If publication is unauthorized, report that boundary without pushing.
-
-Stop at the scaffold handoff. Implementing behavior requires a separate explicit instruction; scaffold approval or merging its PR is not that instruction and grants no merge or release authority.
+Report changed files, branch, working directory, checks with pre-existing versus placeholder failures separated, and remaining decisions. Stop at the skeleton; implementing behavior requires a separate instruction.

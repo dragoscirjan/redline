@@ -9,28 +9,17 @@ metadata:
 
 # Systematic debugging
 
-Establish an evidence-backed cause before proposing a corrective change. A plausible explanation is a hypothesis, not a diagnosis.
+Prove the **root cause** with evidence before changing code. A plausible story is a **hypothesis**, not a diagnosis. Keep diagnosis read-only until edits or fixes are authorized, keep the loop short for an obvious local defect, and go deep when uncertainty or component boundaries demand it.
 
-Use four phases: investigate, compare, test a hypothesis, then fix and verify. Keep the process short for a clear local defect; increase investigation when uncertainty, impact, or component boundaries require it.
+## Phase 1: reproduce and trace
 
-## Follow project boundaries
+1. Record expected behavior, observed behavior, the exact failing command, and the sanitized error or stack trace.
+2. Build the smallest reliable **repro** and note its inputs, preconditions, and frequency. If reproduction fails, gather more evidence instead of guessing.
+3. Inspect recent changes to code, dependencies, config, and environment as leads, not proof.
+4. Trace the invalid value or state backward to where it first went wrong, comparing what entered, what left, and which config each component actually used.
+5. Add minimal, easily removable diagnostics only where evidence is missing. Never disable safeguards or log secrets.
 
-This skill owns diagnosis, not authority to mutate, delegate, change infrastructure, or publish. Follow project instructions and approval/workspace gates before diagnostic edits, generated files, or state-writing tests. Use project coding standards, validation commands, and tool configuration. Delegation requires separate authorization and must respect the project's capacity limits. Read-only investigation needs no implementation workflow.
-
-## Phase 1: investigate the failure
-
-1. Record expected behavior, observed behavior, and the exact command or action that fails.
-2. Read the relevant error messages and complete stack trace. Note the failing assertion, location, revision, runtime, and environment.
-3. Reproduce with the smallest safe case. Record the inputs, preconditions, and frequency. If reproduction fails, gather more evidence instead of guessing.
-4. Inspect relevant changes to code, dependencies, configuration, and execution environment. A recent change is a lead, not proof.
-5. Trace the failing value or state backward to where it was created or first became invalid.
-6. At component boundaries, compare what entered, what left, and which configuration or state each component actually used.
-
-Separate source evidence, observations, hypotheses, and unknowns. Avoid dumping entire environments or payloads. Never include credentials, tokens, private keys, or sensitive user data in logs, reports, or agent prompts. Capture only the necessary sanitized facts.
-
-Choose targeted instrumentation only where evidence is missing. Make temporary diagnostics easy to remove, and do not disable safeguards to reproduce a failure.
-
-Load only the reference that matches the problem:
+Load only the reference matching the failure:
 
 | Problem                                                       | Reference                                                    |
 | ------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -38,18 +27,13 @@ Load only the reference that matches the problem:
 | Timing failures, races, or asynchronous flakiness             | [Asynchronous failures](references/asynchronous-failures.md) |
 | A test passes alone but fails after other tests               | [Test pollution](references/test-pollution.md)               |
 
-**Exit condition:** a bounded reproduction or evidence set identifies the failing boundary and the next question to test. Record any reproduction limitation.
+**Done when:** a bounded repro or evidence set pins down the failing boundary and the next question to test.
 
-## Phase 2: compare with working behavior
+## Phase 2: compare against working behavior
 
-1. Find a working case in the same project, or the last known working revision or environment.
-2. Compare inputs, lifecycle, ordering, ownership, dependencies, and configuration.
-3. Read the relevant reference implementation and its assumptions completely before applying its pattern. Do not skim a fragment and invent the missing contract.
-4. List concrete differences, including small ones. Use evidence to eliminate differences rather than assuming they cannot matter.
+Find a working case or last known-good revision. Read the working implementation completely rather than skimming, and list every concrete difference in inputs, ordering, ownership, dependencies, and config. Eliminate differences with evidence; if no working baseline exists, compare against the documented contract.
 
-Do not copy working code without understanding why it works. If no working comparison exists, use the documented contract and mark the missing comparison explicitly.
-
-**Exit condition:** the differences support a specific, falsifiable explanation.
+**Done when:** the evidence supports one specific, falsifiable explanation.
 
 ## Phase 3: test one hypothesis
 
@@ -63,34 +47,19 @@ Result: observed facts, including whether the original failure still occurs.
 Decision: supported, rejected, or inconclusive; next action.
 ```
 
-Change one relevant variable at a time. Prefer a focused test or observation over a speculative production edit. Run mutation-capable experiments only inside the authorized workspace and scope.
+Change one variable at a time, preferring a focused test or observation over a speculative edit. If rejected, revise without stacking unrelated changes; if supported, explain the causal path before fixing.
 
-- If the prediction fails, reject or revise the hypothesis. Do not stack unrelated changes.
-- If the result is inconclusive, improve the experiment or request missing evidence.
-- If supported, explain the causal path from the trigger to the observed failure before moving to implementation.
+## Phase 4: prove the fix
 
-If an exploratory edit remains, identify whether it belongs in the final fix. Remove only your own unneeded diagnostic changes; never reset or discard pre-existing work.
+1. Write the smallest failing regression test, co-located beside the affected source file whenever the language and project allow it, and confirm it goes **red** for the right reason first. If a deterministic test is infeasible, document why and use the strongest safe check without calling manual observation automated coverage.
+2. Apply the smallest fix at the responsible boundary, keeping unrelated refactoring out. Add downstream guards only for a distinct trust boundary or bypass path.
+3. Re-run the regression case and broader relevant checks. For flaky bugs, report trial counts and conditions; one green run does not prove flakiness is gone.
+4. Remove temporary instrumentation, re-run affected checks, and inspect the full diff. Never weaken tests, swallow errors, or add arbitrary sleeps.
 
-## Phase 4: fix and verify
+## Three-strike stop
 
-1. Create the smallest regression test or executable reproduction before applying the corrective change. Confirm that it fails for the intended reason against the unfixed behavior. An existing failing test can serve this purpose.
-2. If a deterministic test is not feasible, document why and use the strongest safe reproduction or observation available. Do not present a manually observed result as automated coverage.
-3. Apply the smallest change that addresses the demonstrated cause. Keep unrelated cleanup and refactoring out of the fix.
-4. For invalid data or unsafe state, add checks at the responsible boundary. Add further checks only when a distinct trust boundary or bypass path justifies them. Do not duplicate validation at every layer without evidence.
-5. Re-run the regression case and the broader relevant project checks. For intermittent failures, report trial counts and conditions; one passing run is not proof that flakiness is gone.
-6. Remove temporary instrumentation and test fixtures you introduced unless they are an intentional part of the fix. Re-run affected checks after removal.
-7. Inspect the complete diff for unintended behavior and report verification gaps.
+After three failed corrective attempts on the same unresolved bug, stop patching. Summarize what failed and reassess your repro, assumptions, shared state, coupling, and architecture with the owner. Label any emergency rollback as containment, not a fix, and leave the diagnosis open.
 
-Apply project implementation standards and validation gates. Do not weaken tests, suppress unexplained errors, add arbitrary sleeps, or call a failure fixed because its message disappeared.
+## Report
 
-## Stop and reassess
-
-Return to investigation after a failed fix. After three failed corrective attempts at the same unresolved failure—not ordinary diagnostic observations—stop patching. Summarize the attempts and reassess reproduction, assumptions, environment, shared state, coupling, and architecture. Three failures signal escalation, not proof of bad architecture.
-
-Ask the owner before architectural changes, broader scope, or experiments needing additional authority. If evidence is unavailable, report the blocker and smallest useful next observation.
-
-An authorized emergency rollback is containment, not a root-cause fix. Label it accordingly, preserve evidence where safe, and leave the diagnosis open.
-
-## Report the result
-
-Report the failure and revision/environment, cause with evidence or uncertainty, corrective change distinct from containment, checks and unrun reasons, remaining risks, and next action. Follow project branch/workspace reporting rules. Never claim more than the evidence supports.
+Report the failure and environment, proven cause or remaining uncertainty, fix versus containment, checks run and gaps, and next action.

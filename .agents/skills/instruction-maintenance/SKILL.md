@@ -1,46 +1,40 @@
 ---
 name: instruction-maintenance
-description: "Audit instruction drift, routing, and skill metadata; propose exact changes for human approval before mutation."
+description: "Audit and propose exact fixes when project instructions, routing metadata, dependencies, or active skills conflict, break, or go stale; wait for human approval before editing."
 metadata:
   author: dragoscirjan
-  version: "1.0"
+  version: "2.0"
   opencode/slash: "true"
 ---
 
 # Maintain agent instructions
 
-Inspect instruction drift and propose the smallest correction. Loading this skill authorizes read-only audit and proposal preparation only. Repository changes require the human's explicit approval after the exact proposal is shown.
+Audit broken, conflicting, or stale instructions and propose the smallest verified fix. Loading this skill authorizes read-only audit and proposal drafting only. Never edit instructions without explicit human approval of the exact shown proposal.
 
-## 1. Establish the mismatch
+## 1. Confirm the mismatch
 
-Use observed evidence such as a user correction, failed workflow, review comment, or external example. Check missing routes or targets, conflicting or duplicated rules, phase-inappropriate triggers, missing or cyclic dependencies, eager later-phase handoffs, stale metadata, and workflows that cannot follow their instructions.
+Base every finding on concrete evidence such as a user correction, failed step, dead link, contradicting rule, missing route, dependency cycle, or active skill guidance that conflicts with the workflow.
 
-Read applicable startup instructions and only the deferred documents needed to investigate. Inspect skill frontmatter before full instructions; load only relevant skills. Continue when the mismatch and affected workflow have concrete evidence. Evidence is not authority to change policy.
+Read startup instructions first, then load only the deferred documents or active skill files needed to verify the mismatch. Classify each affected link as a trigger route, skill dependency, phase handoff, or reference, and check for cycles or ambiguity. Distinguish editable local files from external or upstream-only skills, which need a local override, adaptation proposal, or upstream report instead of silent edits to cached installs. Continue only when evidence confirms the mismatch.
 
-## 2. Audit the instruction graph
+## 2. Choose timing and scope
 
-Classify relationships as trigger routes, required dependencies, phase handoffs, or references. Check target existence, naming, cycles, context load, ambiguity, and clear descriptions of purpose and invocation. A mandatory gate must have a mandatory route rather than rely on optional model selection.
+- **Blocking mismatch.** If the mismatch breaks a mandatory gate or safe execution, stop the affected phase and present the proposal immediately.
+- **Non-blocking mismatch.** If a clear safe path remains, finish the current task without interrupting it, then present the proposal or offer to track it as an issue.
 
-Limit this adaptation workflow to startup routes, deferred project instruction documents, dependency/handoff statements, routing metadata, and catalogs or references that must change with that metadata. Detailed skill procedures, application code, and unrelated configuration belong to the normal contribution workflow.
+Preserve security boundaries, mandatory gates, validation rules, and owner authority unless proposing a separate protected-rule change. Mandatory gates need mandatory routes rather than optional model discovery.
 
-Preserve security boundaries, mandatory gates, validation, and owner authority unless a protected-rule change is separately proposed. Merge and release authority remains outside this workflow.
+## 3. Present the proposal and wait
 
-If a mismatch blocks a mandatory gate or safe execution, stop that phase. Continue around a nonblocking mismatch only when an unambiguous safe path remains.
+Pick the proposal tier that matches the risk:
 
-## 3. Present and bind approval
+- **Mechanical drift.** Use for dead links, stale paths or skill names, typos, and catalog-path mismatches that change no rule or behavior. Show the observed mismatch, the exact diff, and the check you will run.
+- **Policy, routing, or behavior change.** Use for any new or changed rule, routing trigger, declared skill dependency, skill behavior edit, or protected-rule change. Read [the full proposal contract](references/approval-proposal.md) and present the full proposal.
 
-Read the [exact-proposal and approval contract](references/approval-proposal.md) before presenting a proposal or interpreting a response as approval. Show every affected file and exact rule or metadata change. Identify protected-rule changes separately.
+Stop until the human explicitly approves the shown proposal after reading it. The original task, a user correction, silence, approval of a different proposal, or a standing improvement request never authorizes edits. Approval covers only the shown files and edits; merging and releasing remain outside this workflow.
 
-Stop until the human explicitly approves that proposal. Audit permission, a correction, the original task, standing improvement requests, silence, or approval of a different proposal grants no mutation authority.
+## 4. Apply, verify, and report
 
-Approval covers only its stated files and rules. Changed evidence, scope, dependencies, handoffs, or protected rules require a revised proposal and new approval.
+Apply only the approved edits within normal project gates. Keep startup instructions compact, detailed procedures deferred, and phase handoffs conditional, updating approved stale names, paths, catalogs, and examples together. If new evidence, extra files, or protected-rule impacts appear, stop and present a revised proposal.
 
-## 4. Apply only the approved adaptation
-
-After approval, create or link the required issue and follow contribution, task-branch, working-location, validation, commit, and pull-request gates. Keep startup instructions compact, detailed workflows deferred, and phase handoffs conditional. Update approved stale paths, names, catalogs, and examples together.
-
-Run every applicable check. Stop and report any deviation before proceeding outside the approved proposal. Approval grants no merge or release authority.
-
-## 5. Report the result
-
-Report the approved proposal, changed files, graph effects, passed/failed/unrun checks, unresolved drift, and any harness reload required. Claim future-session adoption only after integration and reload.
+Run every applicable check on the changed files. Report the approved proposal, changed files, instruction-graph effects, `passed`, `failed`, or `unrun` checks, unresolved drift, and whether a harness reload is needed before future sessions pick up the change.

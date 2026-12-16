@@ -1,65 +1,24 @@
-<!-- AUTHORING: Apply the skill's baseline and adaptation rules to every section and placeholder, including the inline prompts below. Preserve predefined content as the baseline. Fill facts from verified evidence; add instructions only for an evidenced gap and with owner approval of the exact diff. Leave unnecessary extension slots empty. Propose necessary project-specific substitutions separately from new policy. -->
-
-<!-- PROJECT_NAME: Use the project name established by repository metadata or existing documentation. Ask the owner if authoritative sources disagree. -->
-
 # Contributing to {{PROJECT_NAME}}
 
-## Contribution workflow
+Coding, design, testing, and review rules for this repository. Follow `AGENTS.md` for branch, merge, and safety policy.
 
-1. Confirm the outcome, issue, acceptance criteria, and owner agreement.
-2. Establish the task branch and location under `AGENTS.md`; verify ownership before continuing existing work.
-3. For code design, edits, tests, or review, follow `coding-with-rules` and affected-language rules. Use `tdd` for implementation and `debloat` to prevent unnecessary complexity.
-4. Implement a focused change. Assess user-documentation impact under `DOCUMENTATION.md` and engineering-documentation impact under `ARCHITECTURE.md`. Update affected material together or explain concretely why no update is needed.
-5. Self-review implementation changes with `code-review` before delivery.
-6. Follow `VALIDATION.md`, report its evidence, and complete the delivery requirements below. One phase does not authorize the next.
+## Workflow
 
-<!-- WORKFLOW_ADAPTATION: Preserve the baseline workflow outcomes. Inspect project policy and available instructions before adapting named techniques, task records, or review mechanisms in the proposed output. Surface conflicts and missing mandatory instructions. Additional steps require an evidenced gap and approval of their exact text. -->
+1. Clarify ambiguous requirements and confirm the issue or scope before coding.
+2. Start on a dedicated task branch or worktree per `AGENTS.md`.
+3. Implement using `coding-with-rules` for affected languages, `tdd` when building test-first, and `debloat` to keep the design simple.
+4. Update affected user docs under `DOCUMENTATION.md` and engineering docs under `ARCHITECTURE.md` in the same change, or explain why none are needed.
+5. Self-review the diff with `code-review`.
+6. Run the required checks in `VALIDATION.md` before opening a PR.
 
-<!-- CONTRIBUTION_WORKFLOW: Add only necessary project-specific steps missing from the baseline or existing canonical workflow. Identify the gap, evidence, and canonical reference; obtain approval of the exact additions. Do not repeat the numbered workflow, and leave this slot empty when it is sufficient. -->
+## Commands
 
-{{CONTRIBUTION_WORKFLOW}}
+<!-- REPLACE: List verified local dev and test commands using the stack and tooling declared in AGENTS.md. -->
 
-## Setup and development
+## Implementation and reuse
 
-<!-- SETUP_AND_DEVELOPMENT: Describe verified prerequisites, pinned versions, working directories, configured commands, and required permissions. Reference canonical setup instructions rather than duplicating them. Distinguish configured commands from executed results; ask about unresolved requirements and do not run setup during synchronization. -->
-
-{{SETUP_AND_DEVELOPMENT}}
-
-<!-- DOCUMENTATION_LOCATIONS: Inspect the canonical locations for user and engineering documentation. Adapt the following directory names to verified project ownership, using the same selected documentation platform for both. Preserve existing content and links; proposing instruction text does not authorize moving pages or creating sites. Ask when locations are unresolved. -->
-
-Keep user documentation in `docs/` and engineering documentation in `arch/`.
-
-## Implementation and tests
-
-- Prefer adequate existing project code, platform features, and maintained modules over writing replacements. Use custom code when reuse cannot meet the requirements or would add more integration and maintenance work. Keep the solution complete and the reuse/build rationale proportional to risk.
-- Before adopting third-party code, use the project-root `PERMITED_LICENSES.md`. If absent, use an available installed fallback list. Preserve project restrictions and checks; resolve missing or unreadable lists, conflicts, and unclear terms with the owner before adoption. Confirm selected grants, including dual-license choices, cover the component/version, relevant embedded/transitive code, and intended use, modification, and distribution without requiring proprietary source disclosure or negotiated permission. Honor required notices, attribution, change records, and downstream, patent, and trademark conditions. Use only approved exceptions and authorized checks; list membership or passing checks do not prove product compliance. License eligibility grants neither installation approval nor permission to change project policy or enforcement.
-
-<!-- IMPLEMENTATION_AND_TESTS: Record applicable existing conventions, invariants, test organization, compatibility requirements, and their canonical owners. Propose additional rules only for evidenced gaps, with approval of the exact text. Identify configured checks, approved exceptions, and unresolved inputs without inventing requirements or claiming unexecuted checks passed. -->
-
-{{IMPLEMENTATION_AND_TESTS}}
-
-## Configuration
-
-<!-- CONFIGURATION: Describe the verified configuration owner, precedence, defaults, and public configuration contract, or link its canonical explanation. Add instructions beyond the baseline only for an evidenced gap with approval of the exact text. Do not inspect credential files or copy private configuration. -->
-
-{{CONFIGURATION}}
-
-<!-- CONFIGURATION_ADAPTATION: Verify which conditions in the following paragraph apply to this project. Model settings, credentials, and capabilities are conditional examples, not proof that the project has them. Propose the minimum adaptation to the supported configuration contract, preserving safety and existing requirements. Ask about unresolved behavior instead of inventing settings or constraints. -->
-
-Allow omitted defaultable groups/fields. Preserve required model settings, unknown-setting rejection, selected credentials, explicit capability failures, and publication separation. Keep private configuration outside reviewed repositories and credentials out of CLI arguments. Never inspect credential files for documentation.
-
-Identify the documented revision. Replace obsolete guidance when replacement behavior is delivered; do not advertise proposed files or flags as available.
-
-## Commits, reviews, and publication
-
-<!-- COMMIT_AND_PUBLICATION: Add only evidenced project-specific commit, review, versioning, or release instructions missing from the baseline or canonical policy. Keep them within AGENTS.md authority and obtain approval of the exact additions. Leave this slot empty when existing instructions are sufficient. -->
-
-{{COMMIT_AND_PUBLICATION}}
-
-<!-- DELIVERY_ADAPTATION: Inspect the selected VCS, tracker, release configuration, and distributed artifacts before adapting the following paragraphs. Do not assume release automation is parked or that npm, Docker, or Actions are used. Propose only evidence-backed wording consistent with existing policy, and preserve separate owner authorization for publication, releases, merges, and deployment. -->
-
-Follow branch/location rules, Conventional Commits, and validation gates. Open an issue-linked PR with relevant documentation, changed-behavior tests, separate user/engineering-documentation assessments, check results, unsupported behavior, and gaps.
-
-Release automation remains parked; restoring it requires separate approval. Keep full-version Action tags immutable, release source identical to reviewed source, and npm/Docker/Action versioning distinct.
-
-Publication, version changes, releases, merges, and deployment require their separate owner authorization. Follow `AGENTS.md` for authority.
+- **Earn every line.** Be deliberately lazy about writing new code. Before adding code, an option, or an abstraction, verify it adds real value to the project right now; if not, leave it out.
+- **Reuse first.** Prefer adequate existing project code, platform features, and maintained modules over custom replacements. Keep solutions simple and proportional to risk.
+- **Check licenses before adopting third-party code.** Follow the project root's `PERMITED_LICENSES.md` or an approved fallback list. Confirm license terms cover intended use and distribution, and preserve required notices. License eligibility does not authorize installing a dependency.
+- **Keep tests behavioral and co-located.** Test observable behavior at public **seams**, and place test files beside the source files they test whenever the language and project allow it. Never weaken, skip, or delete failing tests to get a pass.
+- **Protect configuration and secrets.** Reject unknown config keys where supported, keep private config outside the repository, and never pass credentials in CLI arguments or read secret files for documentation.

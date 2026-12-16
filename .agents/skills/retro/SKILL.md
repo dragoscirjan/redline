@@ -6,28 +6,14 @@ description: Review a bounded work period for evidence-backed process improvemen
 
 # Retro
 
-Find evidence-backed changes that would prevent observed process or agent-environment problems. Recommend changes; let the user choose which to adopt.
+Inspect a completed work period and propose small, evidence-backed process fixes.
 
-## 1. Bound and inspect the evidence
+1. **Gather evidence.** Review the current session unless the user names another period, staying within the requested project and period. Read the available session record, diffs, review comments, and check results. State what missing records prevent you from verifying.
+2. **Find recurring patterns.** Base findings on observed failures and user corrections rather than personal taste, across four lenses:
+   - **Missing gates.** Check lint, type-check, test, CI, and hook gaps, including checks that never ran or failed silently. A missing automated gate is a finding even when this session stayed clean.
+   - **Fog of war.** Flag wasted effort finding code, decisions, or logs. Fix stale or missing pointers before proposing a new document.
+   - **Instruction drift.** Flag duplicate, conflicting, or ignored rules. Keep implementation rules where work happens instead of pushing them onto reviewers alone.
+   - **Handoff friction.** Flag repeated searches, noisy output, oversized or unclear tasks, unnecessary back-and-forth, and dropped decisions or check state.
+3. **Propose the smallest fix.** Keep only candidates backed by an observation in the record, ordered by impact. For each one, state the evidence, likely **root cause**, smallest fix with target file, and verification check. Keep facts separate from hypotheses. Prefer deterministic checks for mechanical rules, reuse existing standards for judgment calls, and update existing documents before adding new ones.
 
-Resolve destination and format from the target project's `AGENTS.md` and `CONTRIBUTING.md`. Ask before drafting if either is unclear; let the user choose chat, a file, or a tracker.
-
-Use the current session unless the user names another period. Read the available transcript or session record, relevant diffs, review comments, and check results. Cite evidence and state what unavailable records prevent you from verifying. Stay within the requested project and period, without searching unrelated private conversations.
-
-## 2. Identify specific problems
-
-- Inspect lint, type-check, and test commands, CI, and hooks. Distinguish missing checks from checks that never run or silently fail. Missing automated enforcement is a finding even when this session caught no violation.
-- Inspect difficulty finding code, decisions, logs, or other context. Look for missing or stale references before proposing another document.
-- Identify duplicate, conflicting, or ineffective instructions. Keep implementation guidance in force rather than moving standards exclusively to reviewers.
-- Check repeated searches, costly tool output, poor task boundaries, unnecessary clarification, and handoffs that lost decisions or verification state.
-- Separate lasting lessons from one-off friction. Use explicit user corrections and repeated failures as evidence rather than personal workflow preferences.
-
-Continue when each candidate has an observation that the available record supports.
-
-## 3. Propose and stop
-
-For each candidate, cite the observation, explain the likely cause, name the smallest change and its destination, and state how to verify it. Separate facts from hypotheses and order candidates by impact.
-
-Recommend deterministic checks for mechanical rules and reuse existing standards or skills for judgment calls. Keep guidance in its suitable existing location instead of adding duplicate prose.
-
-Stop at recommendations. Instruction-graph changes require the project's human-approved maintenance process; other changes follow normal contribution rules. Edits, tool installation, and backlog publication require authorization. Report when the evidence supports no change.
+Report in chat by default, and confirm the destination before writing to a file or tracker. If the evidence supports no change, say so. Stop at recommendations.

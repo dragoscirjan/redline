@@ -1,7 +1,7 @@
 ---
 name: isolated-workspace
-description: "Create a dedicated task branch or bookmark before repository edits. Choose the current checkout or an isolated Git worktree or Jujutsu workspace; ask the user when the location is unclear."
-compatibility: Requires Git or Jujutsu 0.38 or newer. The isolated path also requires Bun.
+description: "Create a dedicated task branch or bookmark before repository edits. Default to the current checkout for single-agent work, or create an isolated Git, Jujutsu, colocated jj+git, or Mercurial workspace when requested or needed."
+compatibility: Requires Git, Jujutsu 0.38 or newer (jj+git requires both Git and Jujutsu 0.38 or newer), or Mercurial. The isolated workspace path also requires Bun.
 metadata:
   author: dragoscirjan
   version: "3.0"
@@ -10,39 +10,25 @@ metadata:
 
 # Task branch and working location
 
-Every new modifying task needs a dedicated task branch, or a dedicated change and bookmark for Jujutsu. A separate workspace is optional. Read-only investigation needs neither. Continue an existing task ref only when resuming the same task.
+Every modifying task needs a dedicated **task ref** (a Git branch, a Jujutsu change and bookmark, or a Mercurial bookmark), never the default branch. Read-only work needs neither. Setup authorizes ref and workspace preparation only, never commits, pushes, merges, or cleanup.
 
-Keep one canonical integration and pull-request directory. Use one writer per working directory. Preserve unrelated changes and existing refs. Setup grants no cleanup, commit, publication, merge, or release authority.
+## 1. Confirm VCS, ref, and location
 
-## 1. Resolve the task ref
+Inspect repository status, existing workspaces, and project VCS rules.
 
-Inspect applicable project instructions, repository status, and existing working directories. Select Git or Jujutsu explicitly, including in colocated repositories. Obtain the base revision and full task branch or bookmark name with any configured prefix. Ask for unresolved inputs rather than inferring ownership from a name.
+- **VCS and ref:** Select `git`, `jj`, `jj+git`, or `hg` explicitly (even in colocated repos), and confirm the base revision and full task ref with any repo prefix. Ask when any input is missing.
+- **New vs. continuation:** A new task always gets a new ref. Reuse an existing ref only after verifying the ref, directory, and every existing change belong to this task. Never touch unrelated changes or conflicting refs.
+- **Default location:** Use the **current checkout** for single-agent work with a clean starting point.
+- **Separate workspace:** Use an isolated Git worktree, Jujutsu workspace, or Mercurial shared workspace when the user asks for one, when parallel writers need separate directories, when another base is required, or when unrelated local changes must stay undisturbed in the main checkout. Remember a fresh workspace does not copy uncommitted or untracked local files.
 
-For a new task, require a new ref. For continuation, verify that the existing ref, directory, and every existing change belong to this task. An unrelated feature branch is not a task branch for the new work. Leave conflicting refs and uncertain changes untouched.
+Ask the user when location preference or ownership is unclear. Keep one canonical integration directory and one writer per working directory.
 
-Continue when the VCS, base, full task ref, and new-task or continuation status are established.
+## 2. Create or verify the location
 
-## 2. Choose the working location
+Read the matching reference before acting: [Git](references/git.md), [Jujutsu](references/jj.md), [Colocated jj+git](references/jj+git.md), or [Mercurial](references/mercurial.md). For a temporary parallel lane, also read [orchestration lanes](references/orchestration-lanes.md).
 
-Honor an explicit user choice and applicable project constraints. Otherwise choose from task requirements and repository state:
-
-- Prefer the current checkout for a single writer with a suitable clean starting point and no need to keep another checkout available.
-- Prefer a separate workspace for simultaneous writers, a different base, or unrelated work that must remain available in the current directory.
-- Check task-local files, environment setup, and changes that a fresh workspace would not contain. A worktree is not a copy of uncommitted work.
-
-Ask the user when the preference, ownership, or practical trade-off is unclear. Explain the recommendation and offer the current checkout or a separate workspace. Keep the answer task-scoped unless the user explicitly extends it. Location selection does not replace concrete operation approval required below or by the project.
-
-Continue when the chosen directory can satisfy task-ref creation and preserve existing work. For approved temporary orchestration lanes, read [lane creation](references/orchestration-lanes.md); simultaneous writers need separate working directories.
-
-## 3. Establish the selected location
-
-For the current checkout, follow [current-checkout setup](references/current-checkout.md). This path does not use the isolation helper or require Bun.
-
-For a separate workspace, use the bundled automation below. Keep workspaces unnested. Stop if Bun or the explicitly selected VCS is missing; tool installation needs owner approval. A failed isolated setup is not permission to switch to in-place work.
-
-### Plan an isolated workspace
-
-Resolve `<skill-directory>` to this skill's directory, then run:
+- **Current checkout:** Follow the **Current checkout** section in your VCS reference (no Bun or helper needed).
+- **Separate workspace:** Run the bundled helper in plan mode (JSON by default; `--dry-run` is identical):
 
 ```sh
 bun <skill-directory>/scripts/create.ts \
@@ -51,26 +37,17 @@ bun <skill-directory>/scripts/create.ts \
   --base main
 ```
 
-Select `--vcs jj` for Jujutsu. Pass the full task ref through `--branch` and the configured base through `--base`. Without a configured base, the helper uses the Git remote default branch, then the current Git branch, or `trunk()` for Jujutsu. Default output is a JSON plan; `--dry-run` selects the same mode.
+Pass `--vcs git`, `--vcs jj`, `--vcs jj+git`, or `--vcs hg`, and omit `--base` to use the VCS default. The helper derives `<repository>--workspaces`, resolves the base, enforces safe paths and ownership checks, and prints a plan with `action`, paths, commands, and `planId`.
 
-The helper detects the primary local repository and derives its sibling `<repository>--workspaces` directory without hosted identity. Review the VCS, primary repository, base expression and resolved commit, full ref, workspace name and absolute path, create/attach/repair/reuse action, exact commands, and `planId`.
+Review the plan (`create` for a new task; `attach`, `repair-bookmark`, or `reuse` only for verified continuation). Stop if Bun or the chosen VCS is missing, or if the helper rejects the plan; a failed isolated setup never authorizes switching to in-place edits.
 
-For a new task, verify that the planned action creates its new task ref. Attach, repair, and reuse apply only to a verified continuation. Stop on unsafe names, path escapes, symlinked roots, unregistered destinations, conflicting names, branches attached elsewhere, or uncertain ownership.
+After human approval of the plan (or verified exact same-task `reuse`), re-run the exact command with `--apply --confirm --plan-id <PLAN_ID>`. The helper stops automatically if anything changed since planning.
 
-Continue only with verified exact same-task reuse or the human's approval of the complete plan.
+## 3. Verify and hand off
 
-### Apply and verify isolation
+Verify the active task ref and working-tree status in the chosen directory, then report:
 
-For creation, attachment, or repair, repeat the approved command and append `--apply --confirm --plan-id PLAN_ID`. Use the actual approved ID. The helper rebuilds the plan and stops when its ID, action, path, or resolved base changes.
+- VCS, task ref, resolved base, absolute working directory, and status.
+- Whether a separate workspace was created, reused, or not used.
 
-Git creates a branch from the base or attaches an existing same-task branch only when unattached elsewhere. Jujutsu adds a named workspace, describes its change with the full bookmark name, and creates that bookmark at `@`. Repair a missing bookmark only when the exact registered workspace's description equals the requested full name; preserve existing bookmarks.
-
-Require successful apply output or exact reusable state. Verify the task ref and status in the selected directory before task edits.
-
-## Handoff
-
-Report the VCS, task branch or bookmark, resolved base, absolute working directory, and status. State whether a separate workspace was created, reused, or not used. Task-ref setup is complete only when both the ref and working directory are verified.
-
-Run subsequent task commands from that directory. Pass its absolute working directory when a tool does not preserve `cd`. Keep bounded diagnostics and redact credential-bearing values.
-
-Stop after setup. The project or user selects implementation and cleanup separately.
+Run all subsequent task commands from that absolute directory, redacting credentials in output. Stop setup here.

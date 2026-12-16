@@ -1,6 +1,6 @@
 # cleanup-workspaces
 
-Audit integrated Git or Jujutsu workspaces, stale registrations, and temporary work areas for cleanup within explicitly approved targets.
+Audit integrated Git, Jujutsu, colocated jj+git, or Mercurial workspaces, stale registrations, and temporary work areas for cleanup within explicitly approved targets.
 
 ## Dependencies
 

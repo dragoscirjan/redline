@@ -7,28 +7,14 @@ requires: ["grilling"]
 
 # Initiative
 
-Agree on the problem and desired outcome before writing a brief. Start from research, a direct request, or both. Prior research is optional.
+Turn an idea or prior findings into a short, agreed **brief** before design or code starts. Keep technical design and implementation for later phases.
 
-## 1. Recover the context
+1. **Grill to agreement.** Read supplied references first, flag missing expected findings, and treat prior recommendations as proposals until accepted. Use the required interview to settle four sections:
+   - **Problem.** State what is broken or missing, who it affects, and why it matters now.
+   - **Outcome.** State the target result and **observable** success and failure signals.
+   - **Boundaries.** List in-scope work, explicit **non-goals**, and hard constraints.
+   - **Risks.** List key assumptions and open unknowns.
+2. **Stop on blockers.** Surface every unsettled decision as a **blocker** and wait for the user to choose. Mark the brief `agreed` only after the user confirms all four sections; if blockers remain or the user asks for an early brief, mark it `draft` and list each **blocker**.
+3. **Deliver the brief.** Output the brief in chat by default. Include the four sections, source references, status as `draft` or `agreed`, and the next step, keeping confirmed decisions separate from assumptions.
 
-Read supplied references and earlier decisions. If expected research is unavailable, ask for it or identify the gap. Extract findings, evidence limits, and confirmed decisions. Treat research recommendations as proposals until the user accepts them.
-
-Restate a direct request and investigate missing facts within scope. Ask the user only for choices or information you cannot inspect. Reuse confirmed answers. Continue when the starting point and evidence limits are explicit; pause for investigation if a missing fact prevents agreement.
-
-## 2. Agree on the initiative
-
-Use the required interview to settle the problem, affected people, current conditions, reasons for change, desired outcome, success and failure measures, scope, exclusions, constraints, and assumptions. Alternate questions with investigation as needed.
-
-Continue only after the user confirms these points. Existing confirmations count. Report material unresolved decisions as blockers rather than drafting around them. Keep technical design and implementation details for later specifications and tasks.
-
-## 3. Choose the agreement record
-
-After agreement, resolve its destination and format from the request and applicable `AGENTS.md` and `CONTRIBUTING.md`. Ask about either if unclear. Confirm whether to create or update the chosen issue, document, or other record. Continue when that exact destination and operation are authorized.
-
-## 4. Save, verify, and stop
-
-Record the agreed points, starting context and references, acknowledged uncertainties, draft or agreed status with evidence, and next authorized action. Distinguish evidence, assumptions, and proposals from confirmed decisions.
-
-Save the record and verify its content. Report its actual path or URL, format, and agreement status. If access or approval blocks saving, return the prepared content marked "not saved" and explain what is needed. Say when a save cannot be verified.
-
-Stop at this handoff. Initiative agreement authorizes neither delegation nor implementation, and publication remains limited to the agreed destination and applicable access rules.
+Confirm the exact file or issue before writing. After a write, verify the saved record and report its path or URL. If a write fails or lacks approval, return the brief marked `not saved` and state why. Stop at the brief.

@@ -6,34 +6,15 @@ description: Divide an agreed specification or clear scope into bounded, verifia
 
 # Plan tasks
 
-Divide agreed work into tasks that another implementer can complete and verify without repeating the design discussion.
+Slice agreed work into bounded tasks that another implementer can finish and verify without repeating the design discussion.
 
-## 1. Establish the planning inputs
+1. **Load scope and labels.** Read the agreed scope, comments, and affected code and tests. For project work, load the project root's `TASK_LABELING.md` if it exists; otherwise load [TASK_LABELING.md](TASK_LABELING.md). Load only the selected file. Stop and ask if the selected file is unreadable or contradictory.
+2. **Slice by deliverable.** Size each task as one independently reviewable **vertical slice**, keeping setup, tests, and documentation inside the slice that needs them. Small scope can stay a single task. For compatibility-sensitive refactors, use **expand-contract** steps and name the shared integration check when intermediate steps cannot pass alone.
+3. **Define every task.** Give each task four fields:
+   - **Deliverable.** State what ships and its boundaries.
+   - **References.** List covered requirement IDs and inspected paths or interfaces.
+   - **Proof.** Give exact commands or checks verified in this project.
+   - **Dependencies.** Separate hard **blockers** from preferred order, and list unresolved decisions and outputs needed by later tasks.
+4. **Audit coverage.** Verify that every in-scope requirement maps to a task, the dependency graph has no cycles, and every check tests its own deliverable.
 
-Confirm the destination and output format. Ask the user when either is unclear.
-
-Read the full specification or agreed scope, relevant comments, and affected code and tests. A separate specification document is optional when direct scope is sufficient.
-
-For a project-bound plan, load `TASK_LABELING.md` from the target project's root if that file exists. Otherwise, load this skill's bundled [TASK_LABELING.md](TASK_LABELING.md). Load only the selected file. The project policy replaces the bundled default.
-
-If the selected policy cannot be read or contains conflicting instructions, report the problem and ask for clarification.
-
-Continue when the scope, destination, format, and labeling policy are settled.
-
-## 2. Define reviewable deliverables
-
-Size each task around a deliverable worth reviewing independently. Prefer a working end-to-end slice where it fits. Keep setup, tests, and documentation with the deliverable that needs them. Small work may need one task.
-
-For every task, state its deliverable, boundaries, covered requirements, completion evidence, and results needed by later tasks. Include inspected paths or interfaces where useful. Record genuine blockers and unresolved decisions. Use only commands and interfaces supported by project evidence.
-
-For wide refactors, use expand-contract sequencing when compatibility requires it. If steps cannot pass independently, name their shared integration check rather than claiming each passes alone.
-
-## 3. Check coverage and hand off
-
-Account for every in-scope requirement. Check dependency cycles and confirm that every completion check tests its promised result. Distinguish blocking dependencies from preferred ordering. Present the breakdown for review of task size and dependencies.
-
-Apply the selected labeling policy when recording tasks in the agreed destination.
-
-Use native parent-child and blocking relationships where supported. Otherwise, record those relationships in task descriptions using task identifiers or links. Keep blocking dependencies distinct from preferred ordering.
-
-Stop at the plan or blocking questions and name the next ready task. Starting work, launching workers, or publishing beyond the agreed destination requires the applicable project gates and authorization.
+Draft the plan in chat by default, and confirm the target, sizing, and dependencies before writing to a tracker. When writing, apply the loaded labeling policy and use native parent-child and blocking links where supported, or task IDs in descriptions otherwise. Stop at the plan and name the first ready task.

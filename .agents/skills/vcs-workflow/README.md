@@ -18,7 +18,7 @@ Run from the target project with Node.js 22.20 or newer, Git, and npm available.
 
 ```sh
 ref="<published-tag-or-commit>"
-npx -y skills@1.7.4 add "https://github.com/dragoscirjan/ai/tree/$ref/.agents/skills/coding/vcs-workflow" --skill vcs-workflow
+npx -y skills@1.7.4 add "https://github.com/dragoscirjan/ai/tree/$ref/.agents/skills/utility/vcs-workflow" --skill vcs-workflow
 ```
 
 ## Origin

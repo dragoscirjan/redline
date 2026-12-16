@@ -9,13 +9,11 @@ metadata:
 
 # Version-control workflow
 
-Standardize established tasks' VCS operations using agreed context and permissions. This skill grants no write or publication authority. Task planning, issue creation, working-location setup, and publication decisions remain outside scope. Validation policy and enforcement belong to the user or project.
+Standardize branch naming, commit messages, history safety, and merge consent for Git, Jujutsu, and Mercurial.
 
-## 1. Establish the operation
+## 1. Select the backend
 
-Read project instructions and VCS configuration.
-
-Select the VCS explicitly. Check Jujutsu colocation through its CLI, not directory names. Read the matching reference before operations:
+Check Jujutsu colocation through its CLI rather than directory names, and read the matching reference before running commands:
 
 | Working-copy context                                           | Required reference                       |
 | -------------------------------------------------------------- | ---------------------------------------- |
@@ -24,29 +22,19 @@ Select the VCS explicitly. Check Jujutsu colocation through its CLI, not directo
 | Non-colocated, Git-backed Jujutsu                              | [Jujutsu](references/jj.md)              |
 | Mercurial                                                      | [Mercurial](references/mercurial.md)     |
 
-Verify version-dependent flags with installed help. Stop for missing tools, unsupported backends, conflicting project rules, uncertain ownership, or unresolved inputs. Do not initialize, convert, install, or reconfigure tools.
-
-Require established backend, task context, ownership, and operation scope before proceeding.
+Stop on missing tools, unsupported backends, or conflicting project rules. Never initialize, convert, install, or reconfigure VCS tools without approval.
 
 ## 2. Name the task ref
 
-Require `<type>/<issue-id>-<slug>` after repository-mandated prefixes. Illustrative examples:
+Use `<type>/<issue-id>-<slug>` after any repo-mandated prefix, such as `feat/123-add-auth`, `fix/PROJ-456-reject-empty-input`, or `change/chore/123-update-tooling`.
 
-- `feat/123-add-auth`
-- `fix/PROJ-456-reject-empty-input`
-- `change/chore/123-update-tooling` when the repository requires `change/`.
+- Require a real issue ID and short lowercase hyphenated slug; ask rather than inventing an ID.
+- Use Git branches and Jujutsu or Mercurial bookmarks, or Mercurial named branches when explicit project policy requires them. Reuse a ref only for verified same-task continuation, and never auto-rename conflicting refs.
+- Keep breaking-change markers in commit messages, not branch prefixes.
 
-Require real issue IDs and short lowercase hyphenated slugs. Use `123` from GitHub's `#123`; retain tracker keys such as `PROJ-456`. Validate full refs with the backend. Missing IDs block new refs; ask, never invent.
+## 3. Write Conventional Commits
 
-Use Git branches and Jujutsu or Mercurial bookmarks. Resolve explicitly required Mercurial named-branch exceptions before creation. Reuse refs only for verified same-task continuation. Conflicting names or nonconforming refs require owner decisions, not automatic renaming.
-
-The prefix describes the task; commit types may differ. Put breaking-change markers in messages, not ref prefixes.
-
-Before modification, require a conforming ref identifying this task. Read-only inspection may report missing or nonconforming refs.
-
-## 3. Use Conventional Commits
-
-Author every deliberate commit message using [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):
+Format every finalized commit, authored merge, or squash title per [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):
 
 ```text
 <type>[optional scope][!]: <description>
@@ -56,34 +44,20 @@ Author every deliberate commit message using [Conventional Commits 1.0.0](https:
 [optional footer(s)]
 ```
 
-Follow project types and scopes; otherwise use `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, and `revert`. Use lowercase types and specific descriptions. Explain unclear rationale or compatibility impact in bodies. Add required issue footers like `Refs: #123`.
+Use project types and scopes, or `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, and `revert`. Add required issue footers such as `Refs: #123`. Mark breaking changes with `!` or a `BREAKING CHANGE:` footer explaining impact and migration. Leave imported history intact.
 
-Mark incompatible public-interface changes with `!` before the colon or a `BREAKING CHANGE:` footer. Explain impact and migration; honor stricter project requirements for both markers.
+Under [SemVer 2.0.0](https://semver.org/spec/v2.0.0.html), for stable public APIs `fix` maps to PATCH, `feat` to MINOR, and breaking changes to MAJOR without authorizing a release; follow project policy for `0.y.z`. Published full-version release tags are immutable and must target the exact approved revision.
 
-Cover authored merge and compensating commits, finalized Jujutsu changes, and squash titles becoming commit messages. Preserve imported history rather than retrofitting others' messages. Automatic Jujutsu snapshots and empty working changes are not finalized commits.
+## 4. Protect diffs and shared history
 
-[Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html) defines release numbers, not commit or branch prefixes. For stable public APIs, `fix` maps to PATCH, `feat` to MINOR, and breaking changes of any type to MAJOR. Other types imply no bump. Follow project policy for `0.y.z`, prereleases, and additional mappings. Classification authorizes no version edit, tag, or release.
+- Inspect the full candidate diff, including deletions and binary or generated files, and select only task-owned changes. Stop if unrelated work cannot be separated.
+- Keep secrets out of committed files and metadata. If a secret is recorded, stop publication and report without echoing it.
+- Keep routine local commits on your task branch focused and low-ceremony, grouping related code, tests, and docs.
+- Preserve shared or published history by default; compensate published mistakes with new commits. Never force-push or rewrite published history without explicit replacement approval, and record exact affected revisions before any approved rewrite.
+- Stop on unexpected divergence, rejected pushes, or unclear conflicts; diagnose before merging or rebasing.
 
-Published full-version release tags are immutable. For authorized release tagging, target the exact approved, reviewed revision; do not assume current HEAD matches it. Move major-version or channel aliases only under explicit project policy and authorization. Keep package, container, integration, and VCS version mappings project-specific; do not infer or synchronize their versions automatically.
+## 5. Never merge without consent
 
-Require accurate messages for in-scope, newly authored finalized commits; make any breaking changes explicit.
+Never merge a PR or enable auto-merge without explicit prior owner consent naming the PR and target. Passing checks, review approval, or an open PR is not merge consent. Renew consent if head, target, or merge method changes.
 
-## 4. Inspect and preserve the change
-
-Preserve existing work and refs. Do not stash, reset, delete, or overwrite unrelated changes unless requested otherwise.
-
-- Inspect the complete candidate diff, including deletions, binary and generated files, and staged or automatically tracked content. Select only task-owned changes; stop if unrelated work cannot be separated.
-- Exclude secrets from recorded files and metadata. Check ignore and tracking rules before Jujutsu snapshots; ignores do not untrack content. If a secret was recorded, stop publication and report without repeating it.
-- Keep commits focused and independently understandable. Group related code, tests, and documentation; separate unrelated formatting or cleanup.
-- Inspect incoming history before integration and the entire outgoing range before publication. Use explicit remotes and refs; avoid broad operations including unrelated work.
-- Preserve shared or published history by default; compensate published mistakes with new commits. Rewrite only identified task-owned history within permission; replacing published history requires explicit replacement approval.
-- Stop on unexpected divergence, rejected pushes, conflicted refs, or unclear conflict resolution. Diagnose before merging, rebasing, or recovering; force is not a routine retry.
-- Before destructive operations or history rewrites, record exact affected revisions and explain recovery limits. Reflogs and operation logs guarantee neither unrecorded-file recovery nor reversal of remote publication.
-
-Require verified candidate, messages, and outgoing scope; state remaining limits.
-
-## 5. Respect the merge boundary and report
-
-Never merge a PR or enable auto-merge without explicit prior owner consent identifying the PR and target. Review approval, passing checks, implementation approval, or an open PR is not consent. Renew consent after head, target, or approved merge-method changes. Preserve Conventional Commit information and breaking-change notes in authored integration messages.
-
-Report VCS, colocation, issue ID, task ref, base, absolute working directory, exact affected revisions, remaining changes, and actual results. Distinguish prepared, committed, published, and merged states. Stop at the authorized boundary; cleanup and release decisions are out of scope.
+Report VCS, issue ID, task ref, base, absolute working directory, affected revisions, and actual state distinguishing committed, pushed, and merged.

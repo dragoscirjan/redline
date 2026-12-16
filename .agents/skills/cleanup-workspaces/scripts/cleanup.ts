@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 
-import { existsSync, lstatSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import {
   EXIT,
+  VCS_CHOICES,
   WorkspaceError,
   type BaseRevision,
   type OutputFormat,
@@ -17,12 +18,18 @@ import {
   emit,
   gitBase,
   handleError,
+  hgBase,
+  hgCommand,
+  hgParents,
+  hgSharedInfo,
   isContained,
   jjBase,
   listGitWorktrees,
+  listHgBookmarks,
   listJjBookmarks,
   listJjWorkspaces,
   operationStateGit,
+  operationStateHg,
   parseArgs,
   planId as hashPlan,
   requireBun,
@@ -42,7 +49,7 @@ interface CleanupOptions {
 }
 
 interface CleanupCommand {
-  command: "filesystem" | "git" | "jj";
+  command: "filesystem" | "git" | "jj" | "hg";
   args: string[];
   cwd?: string;
 }
@@ -105,10 +112,10 @@ interface LaneIdentity {
 const LANE_MARKER = "--lane-";
 
 const HELP = `Usage:
-  bun scripts/cleanup.ts --vcs git|jj [--base REVISION] [--dry-run]
-  bun scripts/cleanup.ts --vcs git|jj [--base REVISION] --apply --confirm --plan-id ID
-  bun scripts/cleanup.ts --vcs git|jj --lane WORKSPACE_NAME --base CANONICAL_REF [--dry-run]
-  bun scripts/cleanup.ts --vcs git|jj --lane WORKSPACE_NAME --base CANONICAL_REF --apply --confirm --plan-id ID
+  bun scripts/cleanup.ts --vcs git|jj|jj+git|hg [--base REVISION] [--dry-run]
+  bun scripts/cleanup.ts --vcs git|jj|jj+git|hg [--base REVISION] --apply --confirm --plan-id ID
+  bun scripts/cleanup.ts --vcs git|jj|jj+git|hg --lane WORKSPACE_NAME --base CANONICAL_REF [--dry-run]
+  bun scripts/cleanup.ts --vcs git|jj|jj+git|hg --lane WORKSPACE_NAME --base CANONICAL_REF --apply --confirm --plan-id ID
 
 Detects the repository and sibling <repository>--workspaces directory. Ordinary
 mode plans cleanup of all eligible workspaces and safe stale registrations. Lane
@@ -117,7 +124,7 @@ workspace. Removal requires --apply --confirm, the approved --plan-id, and a
 complete immediate re-audit. Force options are never used.
 
 Options:
-  --vcs VCS         Required version-control tool: git or jj
+  --vcs VCS         Required version-control tool: git, jj, jj+git, or hg
   --base REVISION   Integration base; lane mode requires the canonical ref
   --lane NAME       Select exactly one temporary sibling workspace
   --dry-run         Explicitly select plan-only mode
@@ -134,9 +141,9 @@ Exit codes:
 
 Examples:
   bun scripts/cleanup.ts --vcs git
-  bun scripts/cleanup.ts --vcs git --base main --apply --confirm --plan-id PLAN_ID
-  bun scripts/cleanup.ts --vcs git --lane issue-44--lane-worker-a --base change/issue-44
-  bun scripts/cleanup.ts --vcs jj --lane issue-44--lane-worker-a --base change/issue-44`;
+  bun scripts/cleanup.ts --vcs jj+git --apply --confirm --plan-id PLAN_ID
+  bun scripts/cleanup.ts --vcs hg --base default
+  bun scripts/cleanup.ts --vcs git --lane issue-44--lane-worker-a --base change/issue-44`;
 
 function safeWorkspaceLeaf(name: string): string {
   if (
@@ -525,7 +532,8 @@ function jjCanonicalWorkspace(
 }
 
 function auditJj(options: CleanupOptions): CleanupPlan {
-  const repository = detectRepository("jj");
+  const vcs = options.vcs === "jj+git" ? "jj+git" : "jj";
+  const repository = detectRepository(vcs);
   const workspaceRoot = deriveLayout(repository.primaryRoot, "placeholder").workspaceRoot;
   const target = laneTarget(options);
   const base = jjBase(target ? repository.currentRoot : repository.primaryRoot, options.base);
@@ -683,6 +691,13 @@ function auditJj(options: CleanupOptions): CleanupPlan {
         args: ["bookmark", "forget", bookmark],
         cwd: commandDirectory,
       });
+      if (vcs === "jj+git" && commandDirectory !== repository.primaryRoot) {
+        commands.push({
+          command: "jj",
+          args: ["git", "export"],
+          cwd: repository.primaryRoot,
+        });
+      }
     }
     commands.push({
       command: "filesystem",
@@ -703,7 +718,7 @@ function auditJj(options: CleanupOptions): CleanupPlan {
   }
 
   return {
-    vcs: "jj",
+    vcs,
     cleanupMode: target ? "lane" : "ordinary",
     target,
     canonical,
@@ -721,8 +736,289 @@ function auditJj(options: CleanupOptions): CleanupPlan {
   };
 }
 
+function hgIntegrated(repository: string, tip: string, base: BaseRevision): boolean {
+  const result = hgCommand(repository, [
+    "log",
+    "-r",
+    `id(${JSON.stringify(tip)}) and ancestors(id(${JSON.stringify(base.commit)}))`,
+    "-T",
+    "{node}\\n",
+  ], { allowFailure: true });
+  return result.status === 0 && result.stdout.trim() === tip;
+}
+
+function explicitHgBookmarkBase(repository: string, bookmarkName: string): BaseRevision {
+  const match = listHgBookmarks(repository).find((entry) => entry.name === bookmarkName);
+  if (!match) {
+    throw new WorkspaceError(`Cannot resolve Mercurial bookmark base: ${bookmarkName}`, EXIT.CONFLICT);
+  }
+  return { expression: bookmarkName, commit: match.node };
+}
+
+function hgCanonicalWorkspace(
+  repository: RepositoryContext,
+  workspaceRoot: string,
+  base: BaseRevision,
+): CanonicalWorkspace {
+  const path = repository.currentRoot;
+  if (path === repository.primaryRoot || !isContained(workspaceRoot, path)) {
+    throw new WorkspaceError(
+      "Lane cleanup must run from the surviving canonical sibling workspace",
+      EXIT.CONFLICT,
+    );
+  }
+  const shared = hgSharedInfo(path);
+  if (!shared || shared.primaryRoot !== repository.primaryRoot || !shared.sharesBookmarks) {
+    throw new WorkspaceError(
+      "The canonical Mercurial workspace must be a bookmark-sharing sibling workspace",
+      EXIT.CONFLICT,
+    );
+  }
+  const activeOps = operationStateHg(path);
+  if (activeOps.length > 0) {
+    throw new WorkspaceError(
+      `The canonical Mercurial workspace has an active operation: ${activeOps.join(", ")}`,
+      EXIT.CONFLICT,
+    );
+  }
+  const active = listHgBookmarks(path).find((entry) => entry.active);
+  const parents = hgParents(path);
+  if (
+    !active ||
+    parents.length !== 1 ||
+    parents[0] !== active.node ||
+    base.expression !== active.name ||
+    base.commit !== active.node
+  ) {
+    throw new WorkspaceError(
+      "Lane cleanup base must be the active canonical Mercurial bookmark at canonical .",
+      EXIT.CONFLICT,
+    );
+  }
+  return { name: basename(path), path, ref: active.name, tip: active.node };
+}
+
+function auditHg(options: CleanupOptions): CleanupPlan {
+  const repository = detectRepository("hg");
+  const workspaceRoot = deriveLayout(repository.primaryRoot, "placeholder").workspaceRoot;
+  const target = laneTarget(options);
+  let base: BaseRevision;
+  if (target) {
+    if (!options.base) {
+      throw new WorkspaceError("--lane requires --base with the canonical ref", EXIT.USAGE);
+    }
+    base = explicitHgBookmarkBase(repository.currentRoot, options.base);
+  } else {
+    base = hgBase(repository.primaryRoot, options.base);
+  }
+  const canonical = target ? hgCanonicalWorkspace(repository, workspaceRoot, base) : null;
+  const lane = target && canonical ? directLaneIdentity(target, canonical) : null;
+  const currentDirectory = realpathSync(process.cwd());
+  const primaryActive = listHgBookmarks(repository.primaryRoot).find((entry) => entry.active)?.name ?? null;
+
+  let candidatePaths: string[] = [];
+  if (target) {
+    const targetPath = resolve(workspaceRoot, target);
+    if (!existsSync(targetPath)) {
+      throw new WorkspaceError(`Lane workspace does not exist: ${target}`, EXIT.CONFLICT);
+    }
+    candidatePaths = [targetPath];
+  } else if (existsSync(workspaceRoot) && !lstatSync(workspaceRoot).isSymbolicLink()) {
+    candidatePaths = readdirSync(workspaceRoot)
+      .sort()
+      .map((name) => resolve(workspaceRoot, name));
+  }
+
+  const activeCounts = new Map<string, number>();
+  const unreadableSiblingShares: string[] = [];
+  if (existsSync(workspaceRoot) && !lstatSync(workspaceRoot).isSymbolicLink()) {
+    for (const entryName of readdirSync(workspaceRoot)) {
+      const sibling = resolve(workspaceRoot, entryName);
+      let shared;
+      try {
+        const st = lstatSync(sibling);
+        if (st.isSymbolicLink() || !st.isDirectory()) continue;
+        shared = hgSharedInfo(sibling);
+      } catch {
+        continue;
+      }
+      if (!shared || shared.primaryRoot !== repository.primaryRoot || !shared.sharesBookmarks) {
+        continue;
+      }
+      try {
+        const active = listHgBookmarks(sibling).find((b) => b.active);
+        if (active) activeCounts.set(active.name, (activeCounts.get(active.name) ?? 0) + 1);
+      } catch {
+        unreadableSiblingShares.push(entryName);
+      }
+    }
+  }
+
+  const eligible: CleanupItem[] = [];
+  const stale: CleanupItem[] = [];
+  const skipped: CleanupItem[] = [];
+  const limits: string[] = [];
+  if (unreadableSiblingShares.length > 0) {
+    limits.push(
+      `Could not read bookmarks in sibling Mercurial share(s): ${unreadableSiblingShares.join(", ")}; bookmark deletion is blocked.`,
+    );
+  }
+
+  for (const rawPath of candidatePaths) {
+    const name = basename(rawPath);
+    let pathStat;
+    try {
+      pathStat = lstatSync(rawPath);
+    } catch {
+      skipped.push({ name, path: rawPath, reason: "inaccessible" });
+      continue;
+    }
+    if (pathStat.isSymbolicLink()) {
+      skipped.push({ name, path: rawPath, reason: "workspace-symlink" });
+      continue;
+    }
+    if (!pathStat.isDirectory()) {
+      skipped.push({ name, path: rawPath, reason: "not-a-directory" });
+      continue;
+    }
+    const path = realpathSync(rawPath);
+    if (path !== rawPath || !isContained(workspaceRoot, path)) {
+      skipped.push({ name, path: rawPath, reason: "workspace-path-identity-mismatch" });
+      continue;
+    }
+    if (path === repository.primaryRoot || insideOrEqual(path, currentDirectory)) {
+      skipped.push({ name, path, reason: "primary-or-active-workspace" });
+      continue;
+    }
+    let shared;
+    try {
+      shared = hgSharedInfo(path);
+    } catch {
+      skipped.push({ name, path, reason: "invalid-shared-workspace" });
+      continue;
+    }
+    if (!shared) {
+      skipped.push({ name, path, reason: "not-a-shared-workspace" });
+      continue;
+    }
+    if (shared.primaryRoot !== repository.primaryRoot) {
+      skipped.push({ name, path, reason: "different-repository" });
+      continue;
+    }
+    if (!shared.sharesBookmarks) {
+      skipped.push({ name, path, reason: "bookmarks-not-shared" });
+      continue;
+    }
+    const status = hgCommand(path, ["status"], { allowFailure: true });
+    if (status.status !== 0) {
+      skipped.push({ name, path, reason: "status-failed" });
+      continue;
+    }
+    if (status.stdout.trim() !== "") {
+      skipped.push({ name, path, reason: "dirty" });
+      continue;
+    }
+    const activeOps = operationStateHg(path);
+    if (activeOps.length > 0) {
+      skipped.push({ name, path, reason: `operation-active:${activeOps.join(",")}` });
+      continue;
+    }
+    const active = listHgBookmarks(path).find((entry) => entry.active);
+    if (!active) {
+      skipped.push({ name, path, reason: "no-active-bookmark" });
+      continue;
+    }
+    if (lane && active.name !== lane.ref) {
+      skipped.push({ name, path, bookmark: active.name, reason: "lane-ref-mismatch" });
+      continue;
+    }
+    if (base.expression === active.name) {
+      skipped.push({ name, path, bookmark: active.name, reason: "cleanup-base-bookmark" });
+      limits.push(
+        `Preserved ${active.name} because it is the cleanup --base; plan against its resolved commit ID to remove that workspace.`,
+      );
+      continue;
+    }
+    if (unreadableSiblingShares.length > 0) {
+      skipped.push({ name, path, bookmark: active.name, reason: "unreadable-sibling-share" });
+      continue;
+    }
+    if (primaryActive === active.name) {
+      skipped.push({ name, path, bookmark: active.name, reason: "bookmark-active-in-primary" });
+      continue;
+    }
+    if ((activeCounts.get(active.name) ?? 0) > 1) {
+      skipped.push({ name, path, bookmark: active.name, reason: "bookmark-active-elsewhere" });
+      continue;
+    }
+    const parents = hgParents(path);
+    if (parents.length !== 1 || parents[0] !== active.node) {
+      skipped.push({ name, path, bookmark: active.name, reason: "tip-mismatch" });
+      continue;
+    }
+    if (!hgIntegrated(repository.primaryRoot, active.node, base)) {
+      skipped.push({
+        name,
+        path,
+        bookmark: active.name,
+        tip: active.node,
+        reason: "not-integrated",
+      });
+      continue;
+    }
+    const ignoredResult = hgCommand(path, ["status", "--ignored", "--no-status"], {
+      allowFailure: true,
+    });
+    const ignored = ignoredResult.status === 0
+      ? ignoredResult.stdout.trim().split(/\r?\n/).filter(Boolean)
+      : [];
+    const pathIdentity = `${pathStat.dev}:${pathStat.ino}`;
+    const commandDirectory = canonical?.path ?? repository.primaryRoot;
+    const commands: CleanupCommand[] = [
+      {
+        command: "hg",
+        args: ["--config", "extensions.share=", "bookmarks", "--delete", "--", active.name],
+        cwd: commandDirectory,
+      },
+      {
+        command: "filesystem",
+        args: ["remove-directory", path],
+        cwd: commandDirectory,
+      },
+    ];
+    eligible.push({
+      name,
+      path,
+      pathIdentity,
+      bookmark: active.name,
+      tip: active.node,
+      base,
+      evidence: `ancestor:${base.expression}`,
+      ignored,
+      commands,
+    });
+  }
+
+  return {
+    vcs: "hg",
+    cleanupMode: target ? "lane" : "ordinary",
+    target,
+    canonical,
+    repository,
+    workspaceRoot,
+    base,
+    eligible,
+    stale,
+    skipped,
+    limits,
+    operations: eligible.flatMap((item) => item.commands ?? []),
+  };
+}
+
 function audit(options: CleanupOptions): CleanupPlan {
-  return options.vcs === "git" ? auditGit(options) : auditJj(options);
+  if (options.vcs === "git") return auditGit(options);
+  if (options.vcs === "hg") return auditHg(options);
+  return auditJj(options);
 }
 
 function cleanupPlanId(plan: CleanupPlan): string {
@@ -763,7 +1059,8 @@ function applyGit(plan: CleanupPlan, options: CleanupOptions): ApplyResult {
       !sameCleanupAuthority(plan, freshPlan) ||
       !fresh ||
       fresh.tip !== candidate.tip ||
-      fresh.branch !== candidate.branch
+      fresh.branch !== candidate.branch ||
+      JSON.stringify(fresh.ignored ?? []) !== JSON.stringify(candidate.ignored ?? [])
     ) {
       failed.push({ name: candidate.name, reason: "state-changed-before-removal" });
       continue;
@@ -882,6 +1179,8 @@ function applyJj(plan: CleanupPlan, options: CleanupOptions): ApplyResult {
       !sameCleanupAuthority(plan, freshPlan) ||
       !fresh ||
       fresh.tip !== candidate.tip ||
+      fresh.bookmark !== candidate.bookmark ||
+      fresh.integratedTip !== candidate.integratedTip ||
       fresh.path !== candidate.path ||
       fresh.pathIdentity !== candidate.pathIdentity ||
       !hasExactDirectoryIdentity(candidate, plan.workspaceRoot)
@@ -916,6 +1215,9 @@ function applyJj(plan: CleanupPlan, options: CleanupOptions): ApplyResult {
         retained.push({ bookmark: candidate.bookmark, reason: "bookmark-forget-failed" });
         failed.push({ name: candidate.name, reason: "bookmark-forget-failed" });
         continue;
+      }
+      if (plan.vcs === "jj+git" && commandDirectory !== plan.repository.primaryRoot) {
+        command(plan.repository.primaryRoot, "jj", ["git", "export"], { allowFailure: true });
       }
     }
     if (!hasExactDirectoryIdentity(candidate, plan.workspaceRoot)) {
@@ -957,10 +1259,94 @@ function applyJj(plan: CleanupPlan, options: CleanupOptions): ApplyResult {
   return { removed, retained, failed };
 }
 
+function applyHg(plan: CleanupPlan, options: CleanupOptions): ApplyResult {
+  const removed: CleanupItem[] = [];
+  const retained: Array<Record<string, string>> = [];
+  const failed: Array<Record<string, string>> = [];
+
+  for (const candidate of plan.eligible) {
+    const freshPlan = auditHg(options);
+    const fresh = freshPlan.eligible.find((item) => item.name === candidate.name);
+    if (
+      !sameCleanupAuthority(plan, freshPlan) ||
+      !fresh ||
+      fresh.tip !== candidate.tip ||
+      fresh.path !== candidate.path ||
+      fresh.pathIdentity !== candidate.pathIdentity ||
+      fresh.bookmark !== candidate.bookmark ||
+      JSON.stringify(fresh.ignored ?? []) !== JSON.stringify(candidate.ignored ?? []) ||
+      !hasExactDirectoryIdentity(candidate, plan.workspaceRoot)
+    ) {
+      failed.push({ name: candidate.name, reason: "state-changed-before-removal" });
+      continue;
+    }
+    const commandDirectory = plan.canonical?.path ?? plan.repository.primaryRoot;
+    if (!candidate.bookmark) {
+      failed.push({ name: candidate.name, reason: "eligible-bookmark-missing" });
+      continue;
+    }
+    const bookmark = hgCommand(commandDirectory, [
+      "bookmarks",
+      "--delete",
+      "--",
+      candidate.bookmark,
+    ], { allowFailure: true });
+    if (bookmark.status !== 0) {
+      retained.push({ bookmark: candidate.bookmark, reason: "bookmark-delete-failed" });
+      failed.push({ name: candidate.name, reason: "bookmark-delete-failed" });
+      continue;
+    }
+    if (!hasExactDirectoryIdentity(candidate, plan.workspaceRoot)) {
+      retained.push({
+        path: candidate.path,
+        bookmarkDeleted: candidate.bookmark,
+        reason: "directory-retained-after-bookmark-delete",
+      });
+      failed.push({
+        name: candidate.name,
+        bookmarkDeleted: candidate.bookmark,
+        reason: "bookmark-deleted-but-workspace-path-changed",
+      });
+      continue;
+    }
+    try {
+      rmSync(candidate.path, { recursive: true, force: false, maxRetries: 0 });
+      const bookmarkStillPresent = listHgBookmarks(plan.repository.primaryRoot)
+        .some((entry) => entry.name === candidate.bookmark);
+      if (existsSync(candidate.path) || bookmarkStillPresent) {
+        retained.push({
+          path: candidate.path,
+          bookmarkDeleted: candidate.bookmark,
+          reason: "directory-retained-after-bookmark-delete",
+        });
+        failed.push({
+          name: candidate.name,
+          bookmarkDeleted: candidate.bookmark,
+          reason: "bookmark-deleted-but-removal-verification-failed",
+        });
+        continue;
+      }
+      removed.push({ name: candidate.name, path: candidate.path });
+    } catch {
+      retained.push({
+        path: candidate.path,
+        bookmarkDeleted: candidate.bookmark,
+        reason: "directory-retained-after-bookmark-delete",
+      });
+      failed.push({
+        name: candidate.name,
+        bookmarkDeleted: candidate.bookmark,
+        reason: "bookmark-deleted-but-directory-remove-failed",
+      });
+    }
+  }
+  return { removed, retained, failed };
+}
+
 async function main() {
   requireBun();
   const options = parseArgs(process.argv.slice(2), {
-    vcs: { type: "string", required: true, choices: ["git", "jj"] },
+    vcs: { type: "string", required: true, choices: [...VCS_CHOICES] },
     base: { type: "string" },
     lane: { type: "string" },
     "dry-run": { type: "boolean" },
@@ -978,6 +1364,7 @@ async function main() {
   if (options.apply && !options["plan-id"]) {
     throw new WorkspaceError("--apply requires --plan-id from the approved plan", EXIT.USAGE);
   }
+  laneTarget(options);
   const plan = audit(options);
   const approvedPlanId = cleanupPlanId(plan);
   if (options.apply && options["plan-id"] !== approvedPlanId) {
@@ -992,7 +1379,9 @@ async function main() {
     if (cleanupPlanId(fresh) !== approvedPlanId) {
       throw new WorkspaceError("Cleanup state changed after planning; run the plan again", EXIT.CONFLICT);
     }
-    result = options.vcs === "git" ? applyGit(plan, options) : applyJj(plan, options);
+    if (options.vcs === "git") result = applyGit(plan, options);
+    else if (options.vcs === "hg") result = applyHg(plan, options);
+    else result = applyJj(plan, options);
   }
 
   emit(

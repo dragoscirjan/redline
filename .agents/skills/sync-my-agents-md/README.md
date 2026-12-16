@@ -1,15 +1,15 @@
 # sync-my-agents-md
 
-Generate instructions for a new project or update an existing instruction set from maintained templates. Only AGENTS.md is mandatory. Account for existing and approved simplicity/reuse, installed-skill selection, and orchestration policy. Preserve the predefined baseline; propose extra instructions only for evidenced gaps and obtain exact-diff approval. Use one confirmed documentation platform for user and architecture documentation, asking when unresolved. Create optional pointer-only adapters only when their use is confirmed or evidenced.
+Back up existing project instruction files into a timestamped, gitignored folder, copy selected templates deterministically, delete unselected old files after confirmation, strip uninstalled references, and propose merges from backups. Only AGENTS.md is mandatory.
 
-Locally authored in dragoscirjan/ai. No required skills or template engine.
+Locally authored in dragoscirjan/ai. No required skills. Uses a bundled zero-dependency Node.js script for cross-platform backup and template copying.
 
 ## Usage
 
 Example request to an agent with the skill installed:
 
 ```text
-Use sync-my-agents-md to generate or update this project's instructions from its evidence and your bundled templates. Show exact proposed changes before editing.
+Use sync-my-agents-md to inspect this project's instruction files, confirm which templates to install or delete, back up existing files, copy the selected templates, and propose exact merge edits from the backups.
 ```
 
 ## Install

@@ -13,28 +13,35 @@
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/documentation/asd-ste100-technical/SKILL.md",
-      "computedHash": "3d49c583f17da93f775e8e540339765434f9e238c2324b6eab975a3c06262f93"
+      "computedHash": "1892f31b52eb8e8fc21a60f6ed34a3fe440e90b80807f4465880f6e5e287599c"
     },
     "background-agents": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/utility/background-agents/SKILL.md",
-      "computedHash": "dfe33167c5f16f99222e440f5357c67115e030b83cfbf5e8735bc27f03159a77"
+      "computedHash": "db274ec25d6a78ba09e80fdb01b071d49dfce4083d71ddd9ecfd08ae43b7e5b6"
+    },
+    "background-agents-router": {
+      "source": "dragoscirjan/ai",
+      "ref": "main",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/utility/background-agents-router/SKILL.md",
+      "computedHash": "41c9a5933b41ba10872330ba5cb3a2e7c12b441a5f9321c97f8226236e7e1698"
     },
     "caveman": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/documentation/caveman/SKILL.md",
-      "computedHash": "7a43f582da47442292c760af9a1253d94f8805e89c0c40fdf468caaaaff9d2f3"
+      "computedHash": "e8c322597a0222daea9115d01df342e8477a8bc7a6577cdb5f10867142a6ea4a"
     },
     "cleanup-workspaces": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/utility/cleanup-workspaces/SKILL.md",
-      "computedHash": "7d4b0f7ec7dcc73bcf3a1c5ef00fa9330effc52144b568dee4f82f85c734884d"
+      "computedHash": "ad82b0cf8cc014d77e342efae2722734b2062181c8c3e3c1f5996bfc31de348c"
     },
     "code-review": {
       "source": "dragoscirjan/ai",
@@ -48,7 +55,7 @@
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/coding/coding/SKILL.md",
-      "computedHash": "f01196d123a97af1be67d76151120c6eeca327cb55df5746382ea631b246387d"
+      "computedHash": "ead76b910958afad497e606260742e6cd46e4709f23cc0bddf7f1a8ee8ad06b5"
     },
     "coding-bash": {
       "source": "dragoscirjan/ai",
@@ -97,28 +104,28 @@
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/coding/coding-with-rules/SKILL.md",
-      "computedHash": "3d82664c487544cf4de4b727322c858760ede01d9a5bb07a66b61fd4fdf83cac"
+      "computedHash": "88c802609d3da64ff806af46a63a66edd1af2dcd75afc7d96afa5dba3b26295d"
     },
     "debloat": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/coding/debloat/SKILL.md",
-      "computedHash": "3b562446bc715be0345fdd0b503ce1e8a91cac2e62ca9ffe598e2046ceadc71e"
+      "computedHash": "cbe4a1fe52a7c5636e953008418109ec7884b0d4e062a3a0ca7a71088daa016b"
     },
     "document-project": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/documentation/document-project/SKILL.md",
-      "computedHash": "bdaba0878056e7ed5bb6dc1632519dd15eda8c9680db2647fc576cc2a6432543"
+      "computedHash": "2c6f1d4549d0ec82f521df74a68cd747d22e05afaa14730386eb0585854cf518"
     },
     "excalidraw": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/documentation/excalidraw/SKILL.md",
-      "computedHash": "08212cfc4bcf4bd37f04ec8afd88fa860d09c43c350b80919cbc5e0ed545ec07"
+      "computedHash": "1f444b3a156ef4cda5d00f047abe71e074ac9e5f4480ae25a384dfc0aa31bc40"
     },
     "grill-me": {
       "source": "mattpocock/skills",
@@ -139,56 +146,56 @@
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/productivity/initiative/SKILL.md",
-      "computedHash": "7d3e44439b6798c48453ed666b9de2eee40f98c908f4c60706fc68f0c3d051c4"
+      "computedHash": "ae1c6091eeb0fcbbde0cde1aaa68c6017f040688dd8c00b95d37f5bfec798b4d"
     },
     "instruction-maintenance": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
-      "skillPath": ".agents/skills/unpolished/instruction-maintenance/SKILL.md",
-      "computedHash": "5b9ecd8f2bdd2a10891395aef05b14321fbf3ae668a37dd5be7532eaebc09068"
+      "skillPath": ".agents/skills/agentic-work/instruction-maintenance/SKILL.md",
+      "computedHash": "2256756aaa9d8baaa69de96d2e82ef1ffc52a21bc87a757b1bef11608a37930e"
     },
     "isolated-workspace": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/utility/isolated-workspace/SKILL.md",
-      "computedHash": "40d54101cb65c85caaf87b75572f5992c95487c811c2601222bf53d7e84b5868"
+      "computedHash": "43484aecd6d97f390c766d15901240ce9b629d33b3c79694dfe6ecb57caee61f"
     },
     "plan-tasks": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/productivity/plan-tasks/SKILL.md",
-      "computedHash": "64993028b074347d348c4718edf7480357f5885b901573e462c9423dba848d0e"
+      "computedHash": "6bcfd5784262cd9d4f50b419e908abb621b97067cb605058968d95f173924ffe"
     },
     "research": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/productivity/research/SKILL.md",
-      "computedHash": "6bbf352a6e17f83b0de2feed25640d3eef4480a9c6b042ea97d46ddcc9fa1a9e"
+      "computedHash": "9486a9c78beecf3a7d282d14e4b34ee423bbf7972163a9a8e6c7f7b0147662c3"
     },
     "retro": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/productivity/retro/SKILL.md",
-      "computedHash": "8b22b31a0a27064b6e7ff02a928a63d86f7664ed867fddde972611f293975e0e"
+      "computedHash": "5282203e52ed6a16f7e85ee568932100c2e23b0cc9b59553b4d7e1f77f7fb99c"
     },
     "scaffold": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/coding/scaffold/SKILL.md",
-      "computedHash": "bfc721e32c57e4639596d29a6b845dff151a999e8789a622de47e72315681bf9"
+      "computedHash": "cea87696f858a7254f62d4e75e3ab30fbe0030966fb7e71b1210d3dc8b1d3d5b"
     },
     "specify": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/productivity/specify/SKILL.md",
-      "computedHash": "a1d5cdc8048797c550b6b54ecc70d5ccb972beff672fa3079b396a25445895bb"
+      "computedHash": "0b06f382f148151c3128429c2d3c8180af5a3ef9ff4eb656440010df0b4303a7"
     },
     "subagent-orchestration": {
       "source": "dragoscirjan/ai",
@@ -216,7 +223,7 @@
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/agentic-work/sync-my-agents-md/SKILL.md",
-      "computedHash": "1ef723eeb39d8454b278f89b315682a573365e615390f22bef9e2158fe42c735"
+      "computedHash": "75e3845653481ef6302e8719026d28766d775bdee65a529038bae6e84970183e"
     },
     "sync-my-skills": {
       "source": "dragoscirjan/ai",
@@ -230,14 +237,14 @@
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/coding/systematic-debugging/SKILL.md",
-      "computedHash": "30eb139f1ba5f8e0c3fdee81759e8c6c3855b4894ca64d3a4bd8fe5026108e77"
+      "computedHash": "8a1a9b73d5b606ef96af60ff3048186b8593f781f782d46a396e4d6c60ba2bd9"
     },
     "tdd": {
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
       "skillPath": ".agents/skills/coding/tdd/SKILL.md",
-      "computedHash": "bf7957d88dd917968d127e628f379c53beabdfb664b8e63d5f47af49a349c061"
+      "computedHash": "fac8fbbe974f400a3db021703c4af18fdd4870bf8ddb22e5cf7eb6eb216faaf8"
     },
     "unslop": {
       "source": "cursor/plugins",
@@ -250,8 +257,8 @@
       "source": "dragoscirjan/ai",
       "ref": "main",
       "sourceType": "github",
-      "skillPath": ".agents/skills/coding/vcs-workflow/SKILL.md",
-      "computedHash": "b9cbb2f8f73c7f97e6cc37cfa247050551b3dce8a4c1a59722594bfcff7a54da"
+      "skillPath": ".agents/skills/utility/vcs-workflow/SKILL.md",
+      "computedHash": "2edc59a5416491aad5a3f3240dadeedf099369986a369b8795d6eaf35a39ffac"
     },
     "wait-what": {
       "source": "dragoscirjan/ai",

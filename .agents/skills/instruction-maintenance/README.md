@@ -1,6 +1,6 @@
 # instruction-maintenance
 
-Identify instruction drift, routing problems, and stale skill metadata. Propose exact changes for human approval before modifying instructions.
+Audit broken, conflicting, or stale project instructions, routing metadata, dependencies, and active skills. Propose exact changes for human approval before editing.
 
 ## Usage
 
@@ -16,5 +16,5 @@ Run from the target project with Node.js 22.20 or newer, Git, and npm available.
 
 ```sh
 ref="<published-tag-or-commit>"
-npx -y skills@1.7.4 add "https://github.com/dragoscirjan/ai/tree/$ref/.agents/skills/unpolished/instruction-maintenance" --skill instruction-maintenance
+npx -y skills@1.7.4 add "https://github.com/dragoscirjan/ai/tree/$ref/.agents/skills/agentic-work/instruction-maintenance" --skill instruction-maintenance
 ```

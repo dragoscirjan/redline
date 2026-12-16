@@ -2,6 +2,10 @@
 
 Prevent unnecessary complexity and simplify code, configuration, or dependencies while preserving required behavior, contracts, security, and operational needs.
 
+## Dependencies
+
+Requires `coding` for shared reuse, dependency-policy, trust-boundary, and quality-gate rules.
+
 ## Usage
 
 Example request to an agent with the skill installed:
@@ -12,7 +16,7 @@ Use debloat to identify unnecessary complexity in this component and propose a s
 
 ## Install
 
-Run from the target project with Node.js 22.20 or newer, Git, and npm available. Replace the value of `ref` with a published tag or commit that contains this skill.
+Run from the target project with Node.js 22.20 or newer, Git, and npm available. Replace the value of `ref` with a published tag or commit that contains this skill. Install the dependencies listed above separately before using this skill.
 
 ```sh
 ref="<published-tag-or-commit>"

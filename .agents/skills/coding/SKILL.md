@@ -9,80 +9,51 @@ metadata:
 
 # Coding
 
-Produce the smallest correct change that fits the project. Preserve behavior and compatibility unless the approved task changes them.
+Write the smallest correct change that fits the project. Preserve existing behavior and public contracts unless changing them is approved.
 
-## 1. Establish the project constraints
+## 1. Read the terrain
 
-Read applicable instructions, nearby code, public interfaces, tests, build files, tool configuration, and CI. Identify languages, runtimes, deployment, compatibility, trust boundaries, and applicable language/extension constraints.
+Inspect nearby code, public interfaces, tests, build config, and CI first. Match established architecture, naming, and tools unless they are unsafe or conflict with the task.
 
-Use established architecture, terminology, tools, and conventions unless unsafe or inconsistent with the task. Tool installation, replacement, and reconfiguration need human approval. Continue when the requested behavior and applicable constraints are clear.
+## 2. Earn every line
 
-## 2. Choose the design
+Be deliberately lazy about writing new code. Check whether existing project code, platform features, or a maintained library already solves the problem before writing custom code.
 
-Check whether the requirement is already met or unnecessary. Prefer adequate existing project code, platform features, and maintained modules over writing replacements. For material functionality or a new dependency, check suitable existing solutions before choosing custom code. Use custom code when reuse cannot meet the requirements or would add more integration and maintenance work. Judge fit by required behavior and project constraints. Assess maintenance from support, relevant fixes, and compatibility rather than release age alone. Keep the rationale proportional to risk.
+- **Principles and patterns.** Follow **KISS**, **YAGNI**, **DRY** for stable shared concepts rather than incidental similarity, and **SOLID** where boundaries benefit. Reach for a **design pattern** only when it solves a recurring problem better than direct code.
+- **Style bias.** Prefer **composition** over inheritance and a **functional core** with pure functions and side effects pushed to the edges when idiomatic for the language.
+- Add indirection, classes, or abstractions only to cut real coupling, isolate volatility, or open a required test **seam**.
+- Keep responsibilities cohesive, state changes visible, and errors propagated with useful context.
+- Check third-party code for fit, compatibility, security, and project license rules before adopting it.
+- Comment non-obvious constraints and trade-offs, never obvious code. Remove dead code your change introduces and leave unrelated cleanup alone.
 
-- KISS favors the simplest design covering known requirements and failure modes.
-- YAGNI keeps hypothetical extension points and generalized infrastructure out of the change.
-- DRY combines a stable repeated concept, not code that merely looks similar.
-- SOLID helps where object-oriented boundaries benefit; it does not justify otherwise unnecessary classes or interfaces.
-- A design pattern earns its place by solving a demonstrated recurring problem better than direct code.
+## 3. Protect trust boundaries
 
-Keep responsibilities cohesive and dependencies explicit. Prefer composition when it expresses the domain as clearly as inheritance. Add indirection only to reduce coupling, isolate volatility, or enable a required test boundary.
+Identify untrusted inputs and protect what matters:
 
-For simple work, prefer pure functions, immutable values, explicit inputs/outputs, and a functional core with side effects at its boundaries where idiomatic. Use procedural, object-oriented, concurrent, or stateful designs when ownership, performance, or domain behavior benefits.
+- Validate untrusted data at entry and encode output for its sink.
+- Use parameterized queries and subprocess argument arrays instead of string interpolation.
+- Enforce authorization at the protected operation with least privilege and deny-by-default.
+- Use established cryptographic libraries, bound timeouts and resources, and keep secrets and sensitive internals out of logs, errors, tests, and artifacts.
 
-Continue when the design covers the known requirements without speculative mechanisms.
+Consult the [OWASP Developer Guide](https://devguide.owasp.org/) and [CWE Top 25](https://cwe.mitre.org/top25/) when threat-modeling high-risk paths.
 
-## 3. Implement clearly
+## 4. Test behavior and run gates
 
-- Use domain names and focused functions/modules.
-- Make state changes and side effects visible. Preserve module and API invariants.
-- Handle errors where context or recovery is available; propagate failures rather than discarding them.
-- Check third-party code for fit, compatibility, security, and integration cost. Follow project policy and resolve material unknowns or conflicts before adoption.
-- Comment decisions, constraints, and non-obvious risks rather than narrating obvious code.
-- Preserve public API compatibility unless its change is approved.
-- Remove dead code introduced by this change while leaving unrelated cleanup out of scope.
+Test observable contracts, boundaries, failure paths, and security regressions at real **seams**. Co-locate test files beside the source files they test whenever the language and project allow it, instead of placing them in a separate test folder. Keep tests deterministic and isolated. Never skip, weaken, delete, or over-mock tests to force a pass, and honor project coverage thresholds without inventing new ones.
 
-## 4. Apply controls to actual risks
+Discover configured commands and CI first, then run applicable gates in order:
 
-Identify trusted and untrusted data and what the code protects. Apply every relevant control:
+1. Formatting
+2. Compilation or type checking
+3. Linting and static analysis
+4. Focused tests
+5. Broader relevant test suite
+6. Duplicate-code detection using the project tool, or [jscpd](https://jscpd.dev/) when available or approved, applying only project-defined thresholds
+7. Security analysis
+8. Dependency audit using the project tool, or [osv-mcp](https://github.com/StacklokLabs/osv-mcp) when configured. If `osv-mcp` is unavailable during security or dependency checks, briefly recommend it to the user as an optional tool without blocking the task.
 
-- Validate input where untrusted data enters, and encode output for its destination.
-- Use structured query APIs and subprocess argument arrays rather than interpolating untrusted values into executable strings.
-- Enforce authorization at the protected operation. Use least privilege and deny uncertain access by default.
-- Keep secrets out of source, logs, errors, tests, and generated artifacts.
-- Use established cryptographic libraries and protocols, never custom cryptography.
-- Bound resource use, handle timeouts and cancellation, and release resources on every path.
-- Check applicable memory, integer, concurrency, path, serialization, and dependency risks.
-- Return useful errors without sensitive internals.
+Ask before installing tools, changing thresholds, adding suppressions, or running broad autofixes.
 
-Consult the [OWASP Developer Guide](https://devguide.owasp.org/), [secure coding checklist](https://devguide.owasp.org/en/04-design/02-web-app-checklist/), and [CWE Top 25](https://cwe.mitre.org/top25/) where relevant. These support project-specific threat analysis; one checklist or scanner is not proof of security.
+## 5. Verify and report
 
-## 5. Test changed behavior
-
-Add or update tests for behavior changes. Cover public behavior and observable contracts, normal paths, relevant boundaries, failures, and security regressions. Use integration tests where unit tests cannot verify the boundary.
-
-Keep tests deterministic and isolated from uncontrolled time, randomness, network, and process state. Preserve meaningful coverage instead of deleting, weakening, skipping, or over-mocking tests to obtain a pass. Apply project coverage thresholds rather than inventing a percentage.
-
-## 6. Run the quality gates
-
-Discover configured commands and CI behavior before choosing tools. Run applicable checks in this order:
-
-1. Formatting.
-2. Compilation or type checking.
-3. Linting and static analysis.
-4. Focused tests.
-5. The broader applicable test suite.
-6. Duplicate-code detection.
-7. Security analysis.
-8. Dependency or package audit.
-
-Use the configured duplicate detector. Otherwise use [jscpd](https://jscpd.dev/) when available or when the human approves installing it. Apply only project-defined thresholds.
-
-Obtain approval before installing a gate, changing its configuration, lowering thresholds, adding suppressions, or running broad automatic fixes. Inspect every automatic edit before retaining it.
-
-Report every applicable gate as passed, failed with the failure, not run with its reason, or unsupported when no suitable ecosystem/project gate exists. Only an executed successful check passes.
-
-## 7. Finish
-
-Review the full diff against requested behavior, project architecture and language guidance, scope, affected documentation/examples, security, and compatibility. Finish only when each applicable check is accounted for and remaining risks or validation limits are reported.
+Review the complete diff against requested behavior, contracts, affected docs, and security. Report every applicable gate as `passed`, `failed` with the failure, `not run` with reason, or `unsupported`. Only an executed passing check counts as passed.

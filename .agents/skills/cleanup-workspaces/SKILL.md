@@ -1,8 +1,8 @@
 ---
 name: cleanup-workspaces
-description: "Audit integrated Git/Jujutsu workspaces, stale registrations, or authorized temporary lanes; apply only an approved exact cleanup plan."
+description: "Audit integrated Git, Jujutsu, colocated jj+git, or Mercurial workspaces, stale registrations, or authorized temporary lanes; apply only an approved exact cleanup plan."
 requires: ["isolated-workspace"]
-compatibility: Requires Bun and either Git with worktree support or Jujutsu 0.38 or newer with workspace support.
+compatibility: Requires Bun and Git with worktree support, Jujutsu 0.38 or newer with workspace support (jj+git requires both Git and Jujutsu 0.38 or newer), or Mercurial with the share extension.
 metadata:
   author: dragoscirjan
   version: "2.0"
@@ -11,55 +11,41 @@ metadata:
 
 # Cleanup workspaces
 
-Use the bundled automation to audit isolated workspaces. Loading or invoking this skill authorizes audit only, never removal.
+Audit isolated workspaces with the bundled helper. Invoking this skill authorizes **audit only**, never removal.
 
-Ordinary cleanup requires the owner's approval of the exact plan. For one current-task temporary lane created under approved orchestration, its initial lane authorization permits the parent to confirm that exact cleanup plan. Preserve this exception's task and target limits.
+- **Ordinary cleanup:** Requires the owner's explicit approval of the exact plan.
+- **Temporary lane exception:** For one current-task lane created under approved orchestration, the initial lane authorization allows the parent to confirm that exact lane's cleanup plan within the task's scope.
 
-## 1. Select the audit
+## 1. Prepare the audit
 
-Read applicable project instructions and workspace configuration. Pass `--vcs git` or `--vcs jj` explicitly; use only that VCS, including in colocated repositories. Pass a configured base through `--base`. Otherwise the helper uses the Git remote default branch, then current Git branch, or `trunk()` for Jujutsu.
+Pass `--vcs git`, `--vcs jj`, `--vcs jj+git`, or `--vcs hg` explicitly (even in colocated repos). Pass `--base <ref>` whenever the intended base is known; otherwise the helper falls back to Git's `origin/HEAD` or the primary checkout's current branch, Jujutsu's `trunk()`, or Mercurial's `@`, `main`, or primary `.`. Stop if Bun or the chosen VCS is missing.
 
-Before auditing, read the selected eligibility rules: [Git](references/git.md) or [Jujutsu](references/jj.md). For `--lane`, also read [exact-lane cleanup](references/orchestration-lanes.md). These are required checks for their branches, not optional background.
+- Run ordinary cleanup from the primary or another surviving checkout.
+- Run lane cleanup from its surviving canonical workspace with `--lane <workspace-name> --base <canonical-ref>`.
+- Read the matching reference before running: [Git](references/git.md), [Jujutsu](references/jj.md), [Colocated jj+git](references/jj+git.md), [Mercurial](references/mercurial.md), or [lane cleanup](references/orchestration-lanes.md).
 
-Run ordinary cleanup from a surviving primary or other checkout. Run exact-lane cleanup from its surviving canonical sibling. Bun runs the helper without becoming a target dependency. Stop on missing Bun or VCS; installation and reconfiguration need owner approval.
-
-## 2. Produce and inspect the plan
-
-Resolve `<skill-directory>` to this skill's directory, then run:
+## 2. Run the audit and inspect the plan
 
 ```sh
 bun <skill-directory>/scripts/cleanup.ts --vcs git --base main
 ```
 
-Substitute the selected VCS and configured base. Default output is a JSON plan; `--dry-run` explicitly selects the same mode. The helper derives the primary local repository and sibling `<repository>--workspaces` root without hosted identity.
+Default output is a JSON plan (`--dry-run` is identical; add `--format text` for concise output). The helper uses local ancestry only (no fetch, pull, rebase, squash inference, or remote APIs) and automatically protects the primary checkout, current directory, dirty/locked/conflicted/out-of-root workspaces, and any tip without proven local ancestry into `--base`. **Unproven integration means skip.**
 
-Review the complete candidate and skipped sets, primary repository and workspace root, base expression and commit, exact tips and ancestry evidence, removal commands, safe stale registrations, ignored-file warnings, and blocking limits. `planId` binds this full set. Preserve eligibility rather than adding force flags or widening targets.
-
-## Protected state
-
-Leave these workspaces untouched:
-
-- The primary checkout, surviving canonical lane-cleanup workspace, and default Jujutsu workspace.
-- The current process directory or a workspace containing it.
-- Anything outside the derived root, or with an ambiguous, inaccessible, locked, detached, or conflicted state.
-- Any workspace with detected file changes or an active Git merge, rebase, cherry-pick, revert, or bisect.
-- A non-empty tip without proven ancestry into the selected base.
-- Any registration whose path, repository, ref, or exact tip does not match.
-
-Use local ancestry evidence. The helper neither fetches, pulls, rebases, moves bookmarks, updates the base, infers squash merges, nor consults hosting services. Unproven integration means skip.
+Inspect the full plan: candidates, skipped targets and reasons, ignored-file warnings, stale registrations, removal commands, limits, and `planId`.
 
 ## 3. Confirm and apply
 
-Show the complete plan. Obtain the owner's exact confirmation for ordinary cleanup, or have the parent review and confirm a current-task lane covered by the stated exception.
+Present the full plan and obtain exact confirmation (owner for ordinary cleanup; parent for an authorized current-task lane). Then repeat the exact command with `--apply --confirm --plan-id <PLAN_ID>`:
 
-Repeat the same command and append `--apply --confirm --plan-id PLAN_ID`.
+```sh
+bun <skill-directory>/scripts/cleanup.ts --vcs git --base main --apply --confirm --plan-id PLAN_ID
+```
 
-Use the approved plan's actual ID. For lanes, repeat the exact `--lane` and canonical `--base`. The helper audits twice before mutation and re-audits each eligible workspace immediately before removal. Changed mode, target, canonical workspace/ref/tip, VCS, base, candidate or skipped sets, paths, refs, tips, ignored previews, limits, or operations stop the operation or candidate.
+The helper re-audits before every removal and skips or aborts any candidate whose state changed.
 
-Apply only the selected VCS's documented safe removals. Never retry with `git worktree remove --force`, `git branch -D`, `git clean -f`, `jj abandon`, `jj bookmark delete`, or `rm -rf`.
+**Never bypass the helper or retry with destructive commands:** do not run `git worktree remove --force`, `git branch -D`, `git clean -f`, `jj abandon`, `jj bookmark delete`, `hg strip`, `hg purge`, `hg update --clean`, or `rm -rf`.
 
 ## 4. Report actual results
 
-Report removed workspaces and stale registrations, deleted Git branches or forgotten Jujutsu bookmarks, retained refs/directories, skipped targets and reasons, failed commands, partial results, and unavailable checks or limits.
-
-Use JSON by default or `--format text` for a concise report. Partial failure exits nonzero; report it as partial failure rather than success. Cleanup grants no merge or release authority.
+Report removed workspaces and stale registrations, deleted Git or Mercurial refs or forgotten Jujutsu bookmarks, retained items, skipped targets with reasons, failures, and limits. Treat a nonzero exit as partial failure, never success. Cleanup grants no merge or release authority.

@@ -5,10 +5,9 @@
 1. Confirm the outcome, issue, acceptance criteria, and owner agreement.
 2. Establish the task branch and location under `AGENTS.md`; verify ownership before continuing existing work.
 3. For code design, edits, tests, or review, follow `coding-with-rules` and affected-language rules. Use `tdd` for implementation and `debloat` to prevent unnecessary complexity.
-4. The entire code is subject to [Effect.ts](https://effect.website/) ideology. Write the code using this style and the Effect.ts modules. Whenever you find acode not aligned with the ideoligy, report it and refactor it.
-5. Implement a focused change. Assess user-documentation impact under `DOCUMENTATION.md` and engineering-documentation impact under `ARCHITECTURE.md`. Update affected material together or explain concretely why no update is needed.
-6. Self-review implementation changes with `code-review` before delivery.
-7. Follow `VALIDATION.md`, report its evidence, and complete the delivery requirements below. One phase does not authorize the next.
+4. Implement a focused change. Assess user-documentation impact under `DOCUMENTATION.md` and engineering-documentation impact under `ARCHITECTURE.md`. Update affected material together or explain concretely why no update is needed.
+5. Self-review implementation changes with `code-review` before delivery.
+6. Follow `VALIDATION.md`, report its evidence, and complete the delivery requirements below. One phase does not authorize the next.
 
 ## Setup and development
 
@@ -28,6 +27,12 @@ Keep user documentation in `docs/` and engineering documentation in `arch/`.
 ## Implementation and tests
 
 All code MUST follow [Effect.ts](https://effect.website/) style and use its modules. You MUST report and refactor any nonconforming code encountered. Obtain approval before expanding task scope.
+
+### Implementation and reuse
+
+- Before adding code, an option, or an abstraction, verify it is needed for the approved scope.
+- Prefer adequate existing project code, platform features, and maintained modules over custom replacements. Keep solutions proportional to risk.
+- Before adopting third-party code, obtain an owner-approved license allowlist if no project list exists. Verify that the license permits the intended use and distribution, and preserve required notices. License approval does not authorize dependency installation.
 
 ### Runtime contracts
 
@@ -55,7 +60,7 @@ All entrypoints share one application/validation pipeline; Docker packages it. R
 
 ### Tests
 
-Every PR adds or updates changed-behavior tests against approved public direct-runtime contracts, not inherited structure.
+Every PR adds or updates changed-behavior tests against approved public direct-runtime contracts, not inherited structure. Never weaken, skip, or delete failing tests to get a pass.
 
 Colocate tests with their owning code/configuration, including cross-module tests. Use `<module>.test.ts` for units and `<boundary>.integration.test.ts` for integrations. Keep fixtures/helpers beside tests. Never create separate `test/`, `tests/`, `__tests__/`, or `unit/` trees. Exclude tests and fixtures from production builds, packages, and Docker contexts.
 

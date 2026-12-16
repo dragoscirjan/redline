@@ -1,4 +1,8 @@
-# Architecture and design documentation
+# Architecture documentation for Redline
+
+## Commands
+
+`arch/.vitepress/config.ts` owns the engineering-site configuration. `mise run architecture` builds that site; `mise run docs` builds both documentation sites.
 
 ## Audience and ownership
 
@@ -38,5 +42,7 @@ Follow `document-project`, `asd-ste100-technical`, and `unslop`. For VitePress c
 Identify the verified revision. Link behavior to source paths and symbols; use fixed revision links for historical evidence.
 
 For every implementation change, update affected pages and diagrams or explain why none is needed. Update catalog relationships, navigation, and owned links with component/document additions, moves, or removals. Preserve useful incoming URLs.
+
+Do not write unit tests for prose. Preserve existing executable-example and documentation-site contract tests under the normal test policy.
 
 Follow `VALIDATION.md` before validation/delivery. Report builds, source/diagram checks, executed examples, agent walkthroughs, and human testing separately. Rendering alone proves neither correctness nor understanding.

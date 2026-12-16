@@ -86,6 +86,25 @@ it('retains the first numeric range diagnostic before inspecting later native ge
 });
 
 describe('trusted local configuration', () => {
+  it.each([
+    ['run', 'timeout', 1],
+    ['review', 'timeoutIncrement', 0],
+  ] as const)('retains numeric range diagnostics for %s.%s with readable defaults', (group, key, minimum) => {
+    for (const value of [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN]) {
+      const result = Effect.runSync(
+        Effect.result(parseConfigurationEffect({ model: localConfiguration().model, [group]: { [key]: value } })),
+      );
+      expect(result).toMatchObject({
+        _tag: 'Failure',
+        failure: {
+          code: 'config-value-out-of-range',
+          field: `${group}.${key}`,
+          range: { minimum, maximum: Number.MAX_SAFE_INTEGER },
+        },
+      });
+    }
+  });
+
   it('normalizes readable durations under suffix-free configuration keys', () => {
     const parsed = parseConfiguration({
       model: { ...localConfiguration().model, controls: { limits: { timeout: '30s' } } },
@@ -363,7 +382,7 @@ describe('trusted local configuration', () => {
       profile: 'local',
       outputMode: 'portable-json',
       run: {
-        timeoutMs: 120000,
+        timeoutMs: 1200000,
         maxModelCalls: 20,
         maxToolCalls: 50,
         maxOutputTokens: 20000,
@@ -371,7 +390,7 @@ describe('trusted local configuration', () => {
         maxResponseBytes: 16777216,
         maxConversationBytes: 2097152,
       },
-      review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrementMs: 1000 },
+      review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrementMs: 300000 },
       mcp: [],
       warmup: { components: {}, indexing: { mode: 'disabled' } },
       selectedCredentials: {},
@@ -413,7 +432,7 @@ describe('trusted local configuration', () => {
     };
     const before = JSON.stringify(input);
     const parsed = parseConfiguration(input);
-    expect(parsed.run).toMatchObject({ timeoutMs: 120000, maxToolCalls: 0, maxOutputTokens: 20000 });
+    expect(parsed.run).toMatchObject({ timeoutMs: 1200000, maxToolCalls: 0, maxOutputTokens: 20000 });
     expect(parsed.review).toEqual({ findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrementMs: 0 });
     expect(parsed.model.controls).toEqual({
       maxOutputTokens: 4096,
@@ -471,7 +490,7 @@ describe('trusted local configuration', () => {
     Reflect.set(parsed.model.controls.limits, 'timeoutMs', 1);
     Reflect.set(parsed.warmup.components, 'unknown', {});
     const next = parseConfiguration(minimal);
-    expect(next.run.timeoutMs).toBe(120000);
+    expect(next.run.timeoutMs).toBe(1200000);
     expect(next.model.controls.limits.timeoutMs).toBe(30000);
     expect(next.warmup.components).toEqual({});
   });
@@ -643,7 +662,8 @@ describe('trusted local configuration', () => {
         }),
       );
       expect(loaded.selectedCredentials).toEqual({ SELECTED_MODEL_KEY: 'synthetic-selected-token' });
-      expect(loaded.run.timeoutMs).toBe(minimal ? 120000 : configuration.run.timeout);
+      expect(loaded.run.timeoutMs).toBe(minimal ? 1200000 : configuration.run.timeout);
+      expect(loaded.review.timeoutIncrementMs).toBe(minimal ? 300000 : configuration.review.timeoutIncrement);
       expect(loaded.model.controls.maxOutputTokens).toBe(minimal ? 4096 : configuration.model.controls.maxOutputTokens);
       const inside = join(repository, 'review.json');
       await writeFile(inside, JSON.stringify(localConfiguration()));

@@ -129,7 +129,7 @@ const DEFAULT_CONFIGURATION = {
   profile: 'local',
   outputMode: 'portable-json',
   run: {
-    timeout: 120000,
+    timeout: '20m',
     maxModelCalls: 20,
     maxToolCalls: 50,
     maxOutputTokens: 20000,
@@ -137,7 +137,7 @@ const DEFAULT_CONFIGURATION = {
     maxResponse: 16777216,
     maxConversation: 2097152,
   },
-  review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrement: 1000 },
+  review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrement: '5m' },
   mcp: [],
   warmup: { components: {}, indexing: { mode: 'disabled' } },
 } as const;
@@ -208,7 +208,7 @@ export const parseConfiguration = Effect.fnUntraced(function* (
       if (candidate === null || typeof candidate !== 'object') return;
       if (yield* checking(Array.isArray, candidate)) return;
       for (const [key, fallback] of Object.entries(defaults)) {
-        if (typeof fallback !== 'number') continue;
+        if (typeof fallback !== 'number' && key !== 'timeout' && key !== 'timeoutIncrement') continue;
         const count: unknown = yield* checking(() =>
           Object.hasOwn(candidate, key) ? Reflect.get(candidate, key) : undefined,
         );

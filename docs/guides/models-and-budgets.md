@@ -102,9 +102,10 @@ Redline does not insert missing content or fall back to another output mode.
 
 ## Size the run budget for the target
 
-The default whole run has two minutes, 20 model calls, 50 tool calls and 20,000
+The default whole run has 20 minutes, 20 model calls, 50 tool calls and 20,000
 output tokens. Each binding defaults to 4,096 output tokens per request and a
-30-second request deadline. See the [complete defaults](../reference/configuration.md#defaults)
+30-second request deadline. Later file-review attempts add five minutes per
+attempt to that deadline, within the remaining run time. See the [complete defaults](../reference/configuration.md#defaults)
 for byte, concurrency and attempt limits.
 
 Warmup needs model work before file reviews. Each eligible file needs at least
@@ -119,7 +120,7 @@ configuration. This example replaces three run limits and keeps other defaults:
   "run": {
     "maxModelCalls": 100,
     "maxOutputTokens": "100k",
-    "timeout": "10m"
+    "timeout": "30m"
   }
 }
 ```

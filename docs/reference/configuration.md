@@ -704,7 +704,7 @@ exact network bytes or billing. No retry or correction resets run limits.
 
 - Type: positive safe-integer duration or readable duration string.
 - Required: no.
-- Default: `1200000`, or 20 minutes.
+- Default: `"20m"`, or 20 minutes.
 
 The whole-run deadline, covering setup and capture through warmup, file review
 and finalization. A longer model-request timeout does not extend it.
@@ -852,7 +852,7 @@ Example: `"maxAttempts": 2`.
 
 - Type: nonnegative safe-integer duration or readable duration string.
 - Required: no.
-- Default: `300000`, or 5 minutes.
+- Default: `"5m"`, or 5 minutes.
 
 Adds time to the base model-request deadline on later attempts. With a 30-second
 base and a five-minute increment, the second attempt can receive a 5-minute

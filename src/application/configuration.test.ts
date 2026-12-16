@@ -86,6 +86,25 @@ it('retains the first numeric range diagnostic before inspecting later native ge
 });
 
 describe('trusted local configuration', () => {
+  it.each([
+    ['run', 'timeout', 1],
+    ['review', 'timeoutIncrement', 0],
+  ] as const)('retains numeric range diagnostics for %s.%s with readable defaults', (group, key, minimum) => {
+    for (const value of [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN]) {
+      const result = Effect.runSync(
+        Effect.result(parseConfigurationEffect({ model: localConfiguration().model, [group]: { [key]: value } })),
+      );
+      expect(result).toMatchObject({
+        _tag: 'Failure',
+        failure: {
+          code: 'config-value-out-of-range',
+          field: `${group}.${key}`,
+          range: { minimum, maximum: Number.MAX_SAFE_INTEGER },
+        },
+      });
+    }
+  });
+
   it('normalizes readable durations under suffix-free configuration keys', () => {
     const parsed = parseConfiguration({
       model: { ...localConfiguration().model, controls: { limits: { timeout: '30s' } } },

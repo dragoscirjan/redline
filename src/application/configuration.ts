@@ -129,7 +129,7 @@ const DEFAULT_CONFIGURATION = {
   profile: 'local',
   outputMode: 'portable-json',
   run: {
-    timeout: 120000,
+    timeout: 1200000,
     maxModelCalls: 20,
     maxToolCalls: 50,
     maxOutputTokens: 20000,
@@ -137,7 +137,7 @@ const DEFAULT_CONFIGURATION = {
     maxResponse: 16777216,
     maxConversation: 2097152,
   },
-  review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrement: 1000 },
+  review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrement: 300000 },
   mcp: [],
   warmup: { components: {}, indexing: { mode: 'disabled' } },
 } as const;

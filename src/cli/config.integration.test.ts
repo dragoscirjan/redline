@@ -42,9 +42,13 @@ it('initializes a minimal no-auth default configuration without a running model'
       credential: { kind: 'none' },
     });
     expect(parseConfiguration(stored).model.model).toBe('installed-local-model');
-    const effective = await run(home, ['config', 'get', 'review.concurrency']);
+    const effective = await run(home, ['config', 'get']);
     expect(effective.exitCode).toBe(0);
-    expect(JSON.parse(effective.stdout)).toBe(1);
+    expect(JSON.parse(effective.stdout)).toMatchObject({
+      run: { timeout: 1200000 },
+      review: { concurrency: 1, timeoutIncrement: 300000 },
+      model: { controls: { limits: { timeout: 30000 } } },
+    });
     const raw = await run(home, ['config', 'get', '--stored']);
     expect(raw.exitCode).toBe(0);
     expect(JSON.parse(raw.stdout)).toEqual(stored);

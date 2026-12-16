@@ -154,7 +154,7 @@ Contains the allowance shared by the whole review. Warmup, parallel files,
 retries and corrections do not receive fresh budgets. Changing one field leaves
 the other run defaults intact.
 
-Example: `"run": { "timeout": "2m" }`.
+Example: `"run": { "timeout": "20m" }`.
 
 ### `review`
 
@@ -704,7 +704,7 @@ exact network bytes or billing. No retry or correction resets run limits.
 
 - Type: positive safe-integer duration or readable duration string.
 - Required: no.
-- Default: `120000`, or 2 minutes.
+- Default: `1200000`, or 20 minutes.
 
 The whole-run deadline, covering setup and capture through warmup, file review
 and finalization. A longer model-request timeout does not extend it.
@@ -713,7 +713,7 @@ Redline reserves up to 10% of the original timeout, capped at one second, for
 finalization without extending the deadline. Size this for the whole target,
 not just the time one file usually takes.
 
-Example: `"timeout": "2m"`.
+Example: `"timeout": "20m"`.
 
 ### `run.maxModelCalls`
 
@@ -852,16 +852,16 @@ Example: `"maxAttempts": 2`.
 
 - Type: nonnegative safe-integer duration or readable duration string.
 - Required: no.
-- Default: `1000`, or 1 second.
+- Default: `300000`, or 5 minutes.
 
 Adds time to the base model-request deadline on later attempts. With a 30-second
-base and a one-second increment, the second attempt can receive a 31-second
-request deadline, clamped to the remaining run time.
+base and a five-minute increment, the second attempt can receive a 5-minute
+30-second request deadline, clamped to the remaining run time.
 
 Zero keeps the base request deadline unchanged across attempts. This is not a
 sleep, retry backoff, or extension of `run.timeout`.
 
-Example: `"timeoutIncrement": "1s"`.
+Example: `"timeoutIncrement": "5m"`.
 
 See [budget sizing](../guides/models-and-budgets.md#size-the-run-budget-for-the-target)
 before raising limits for larger targets.

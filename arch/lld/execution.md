@@ -1,7 +1,7 @@
 ---
 docId: L10
 verified: "95b4c2d30a4f1211aff79074358dda4201be4960"
-updatedFor: "issue-330 based on ddc8772"
+updatedFor: "issue-343 based on be83b01; previous issue-330 based on ddc8772"
 status: implemented
 ---
 
@@ -15,7 +15,17 @@ Owner: [H01 application control](../hld/application.md), [H04 review execution](
 
 `reserve` synchronously admits a call and charges model/tool counts, requested output tokens and request/conversation bytes. `record` settles response bytes and usage once. Known unused output tokens can be released; unknown usage remains unknown and retains the reservation. Cost is not estimated.
 
-The run limits cover elapsed time, call counts, output tokens, request/response totals and peak conversation bytes. Capture, prompts, schemas and artifacts have separate safety/admission bounds. MCP/captured tools have no separate default Redline quotas or operation timeouts.
+The run limits cover elapsed time, model calls, output tokens, request/response totals and peak conversation bytes. `maxToolCalls` is an optional additional global count cap; omission leaves the cap absent rather than serializing infinity or a numeric stand-in. Capture, prompts, schemas and artifacts have separate safety/admission bounds. Tool-operation counts do not impose per-server host-resource quotas or operation timeouts.
+
+## Local tool-operation ownership
+
+`ToolAllowance` in `src/application/budget.ts` owns only a scope, finite limit and used count. Composition allocates one warmup allowance from `warmup.maxToolCalls`; `ReviewEngine.reviewChange` allocates one file allowance from `review.maxToolCallsPerFile` before entering that file's retry loop. Both default to 100. `reviewFile` allocates the same kind of file allowance for its standalone invocation. No local counter copies the run deadline, tokens or bytes.
+
+`ConversationContext.toolAllowance` identifies the active task, not the source path read by its tool. Warmup startup discovery, conversation operations, captured query witnesses and post-warmup review catalogs share the warmup counter. Every tool in a native batch is admitted individually. File counters survive fresh retries and native corrective continuations; concurrent files have independent counters.
+
+`RunBudget.reserve(input, toolAllowance)` validates and checks all shared admission limits before debiting the local count, then updates global accounting in the same synchronous Result evaluation. A global refusal spends no local count. A local refusal spends no global call/request-byte allowance and does not cancel the run. `record` still settles admitted work exactly once.
+
+A file refusal carries `scope: file` numeric diagnostics and is nonretryable for that file. Remaining files may continue under shared limits. Startup warmup exhaustion yields blocked diagnostics and `warmup-tool-calls`; later catalog exhaustion becomes an explicit aggregate preparation failure without overwriting the create-only warmup artifact.
 
 ## Parallelism and recovery
 
@@ -43,6 +53,8 @@ The CLI races review execution against SIGINT and SIGTERM. A signal interrupts t
 See [failure traces](../walkthroughs/failures.md) and [errors/statuses](../reference/errors.md).
 
 ## Source and checks
+
+The issue-343 revision is based on `be83b01`. Active ownership is in `src/application/budget.ts`, `composition.ts`, `warmup.ts`, `review-tools.ts`, `warmup-tools.ts`, `src/review/engine.ts` and `src/model-runtime/conversation.ts`. Colocated budget, conversation, warmup and application tests cover independent counters, atomic admission, retries, explicit legacy caps and concurrent omissions. The fixed links below retain the previous verified source revision.
 
 - [`src/application/budget.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/application/budget.ts)
 - [`src/application/composition.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/application/composition.ts)

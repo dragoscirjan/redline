@@ -1,6 +1,7 @@
 ---
 docId: L06
 verified: "95b4c2d30a4f1211aff79074358dda4201be4960"
+updatedFor: "issue-343 based on be83b01; previous verified source 95b4c2d"
 status: implemented
 ---
 
@@ -16,7 +17,9 @@ Owner: [H04 review execution](../hld/review.md).
 2. Reserve a model call, requested output tokens and request/conversation bytes in the shared budget.
 3. Call the injected driver's `generate`. Settle response bytes and known usage even when generation fails.
 4. On final output, require candidate JSON, retain a checkpoint and return.
-5. On native tool calls, resolve each offered alias, reserve the tool call and dispatch sequentially. Append tool results and continue with binding-local native state.
+5. On native tool calls, resolve each offered alias and reserve each individual operation against the shared run budget and `context.toolAllowance` before sequential dispatch. Append tool results and continue with binding-local native state.
+
+The local allowance belongs to the active file review or warmup, regardless of which captured path or MCP tool the call targets. The engine retains the file counter across retries/corrections; a new conversation does not grant another allowance. Local refusal propagates `BudgetFailure` without dispatching the refused operation, changing credentials or reasoning, or cancelling other file counters. Shared admission and response accounting remain on the original `RunBudget`.
 
 A correctable captured-tool failure supplies safe result messages for all pending native calls, marks unexecuted calls as such, retains a checkpoint and returns control to the engine. It does not execute the rest of the rejected batch.
 
@@ -31,6 +34,8 @@ The driver adds JSON-format instructions for portable/native JSON-object output.
 Next: [engine recovery](./file-review.md), [prompt order](../reference/prompts.md) and [shared limits](./execution.md).
 
 ## Source and checks
+
+The issue-343 revision adds scoped admission in `src/application/budget.ts`, `src/model-runtime/conversation.ts` and `src/review/engine.ts`. Real Chat/Responses loopback tests cover batched calls, per-file isolation and shared retry lifetimes. The fixed links below identify the earlier verified source baseline.
 
 - [`src/model-runtime/conversation.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/model-runtime/conversation.ts)
 - [`src/model-runtime/conversation/contracts.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/model-runtime/conversation/contracts.ts)

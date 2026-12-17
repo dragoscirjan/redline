@@ -4,7 +4,7 @@ import type { ModelResponse } from '../model-runtime/types.ts';
 export interface RunLimits {
   readonly timeoutMs: number;
   readonly maxModelCalls: number;
-  readonly maxToolCalls: number;
+  readonly maxToolCalls?: number;
   readonly maxOutputTokens: number;
   readonly maxRequestBytes: number;
   readonly maxResponseBytes: number;
@@ -32,7 +32,7 @@ export interface BudgetDiagnostic {
     | 'response-bytes'
     | 'conversation-bytes'
     | 'deadline';
-  readonly scope: 'run' | 'response';
+  readonly scope: 'run' | 'response' | 'file' | 'warmup';
   readonly unit: 'tokens' | 'calls' | 'bytes' | 'ms';
   readonly limit: number;
   /** Accounted use includes outstanding and unreported output allowances. */
@@ -45,12 +45,58 @@ export class BudgetFailure extends Error {
   readonly code: BudgetFailureCode;
   readonly diagnostic?: BudgetDiagnostic;
   constructor(code: BudgetFailureCode, diagnostic?: BudgetDiagnostic) {
-    super(`Budget ${code}`);
+    super(
+      diagnostic?.scope === 'file' || diagnostic?.scope === 'warmup'
+        ? `Budget ${code}: ${diagnostic.scope} allowance used ${diagnostic.used} of ${diagnostic.limit}; requested ${diagnostic.requested}`
+        : `Budget ${code}`,
+    );
     this.name = 'BudgetFailure';
     this.code = code;
     if (diagnostic !== undefined) this.diagnostic = diagnostic;
   }
 }
+/** Counts operations for one task without copying any shared run resources. */
+export class ToolAllowance {
+  private used = 0;
+
+  private readonly scope: 'file' | 'warmup';
+  private readonly limit: number;
+
+  private constructor(scope: 'file' | 'warmup', limit: number) {
+    this.scope = scope;
+    this.limit = limit;
+  }
+
+  static make(scope: 'file' | 'warmup', limit: number): Effect.Effect<ToolAllowance, BudgetFailure> {
+    return Effect.suspend(() =>
+      Effect.fromResult(
+        Result.gen(function* () {
+          yield* count(limit, 'invalid-limits');
+          if (scope !== 'file' && scope !== 'warmup') return yield* Result.fail(new BudgetFailure('invalid-limits'));
+          return new ToolAllowance(scope, limit);
+        }),
+      ),
+    );
+  }
+
+  admit(): Result.Result<void, BudgetFailure> {
+    if (this.used >= this.limit)
+      return Result.fail(
+        new BudgetFailure('tool-calls', {
+          resource: 'tool-calls',
+          scope: this.scope,
+          unit: 'calls',
+          limit: this.limit,
+          used: this.used,
+          reserved: 0,
+          requested: 1,
+        }),
+      );
+    this.used++;
+    return Result.succeed(undefined);
+  }
+}
+
 export type BudgetReservation = Readonly<{ kind: 'model' | 'tool'; outputTokens: number }>;
 export interface RunUsage {
   readonly reservation: BudgetReservation;
@@ -108,14 +154,18 @@ export class RunBudget {
           const fields = [
             'timeoutMs',
             'maxModelCalls',
-            'maxToolCalls',
             'maxOutputTokens',
             'maxRequestBytes',
             'maxResponseBytes',
             'maxConversationBytes',
           ] as const;
-          yield* data(limits, fields, 'invalid-limits');
-          for (const key of fields) yield* count(limits[key], 'invalid-limits', key === 'maxToolCalls' ? 0 : 1);
+          const hasToolLimit = yield* Result.try({
+            try: () => Object.hasOwn(limits, 'maxToolCalls'),
+            catch: () => new BudgetFailure('invalid-limits'),
+          });
+          const checkedFields: readonly (keyof RunLimits)[] = hasToolLimit ? [...fields, 'maxToolCalls'] : fields;
+          yield* data(limits, checkedFields, 'invalid-limits');
+          for (const key of checkedFields) yield* count(limits[key], 'invalid-limits', key === 'maxToolCalls' ? 0 : 1);
           return new RunBudget(limits);
         }),
       ),
@@ -139,12 +189,15 @@ export class RunBudget {
     );
   }
 
-  reserve(input: {
-    readonly kind: 'model' | 'tool';
-    readonly outputTokens: number;
-    readonly requestBytes: number;
-    readonly conversationBytes: number;
-  }): Effect.Effect<BudgetReservation, BudgetFailure> {
+  reserve(
+    input: {
+      readonly kind: 'model' | 'tool';
+      readonly outputTokens: number;
+      readonly requestBytes: number;
+      readonly conversationBytes: number;
+    },
+    toolAllowance?: ToolAllowance,
+  ): Effect.Effect<BudgetReservation, BudgetFailure> {
     return Effect.suspend(() =>
       Effect.fromResult(
         Result.gen(this, function* () {
@@ -159,13 +212,18 @@ export class RunBudget {
           yield* count(input.conversationBytes, 'invalid-usage');
           if (input.kind === 'model' && this.modelCalls >= this.limits.maxModelCalls)
             return yield* Result.fail(this.failure('model-calls', 1));
-          if (input.kind === 'tool' && this.toolCalls >= this.limits.maxToolCalls)
+          if (
+            input.kind === 'tool' &&
+            this.limits.maxToolCalls !== undefined &&
+            this.toolCalls >= this.limits.maxToolCalls
+          )
             return yield* Result.fail(this.failure('tool-calls', 1));
           if (input.outputTokens > this.limits.maxOutputTokens - this.reservedOutputTokens)
             return yield* Result.fail(this.failure('output-tokens', input.outputTokens));
           if (this.requestBytes + input.requestBytes > this.limits.maxRequestBytes)
             return yield* Result.fail(this.failure('request-bytes', input.requestBytes));
           yield* this.conversationNow(input.conversationBytes);
+          if (input.kind === 'tool' && toolAllowance !== undefined) yield* toolAllowance.admit();
           if (input.kind === 'model') this.modelCalls++;
           else this.toolCalls++;
           this.reservedOutputTokens += input.outputTokens;
@@ -275,7 +333,10 @@ export class RunBudget {
   }
 
   private failure(resource: BudgetDiagnostic['resource'], requested = 0): BudgetFailure {
-    const measurements: Record<BudgetDiagnostic['resource'], readonly [BudgetDiagnostic['unit'], number, number]> = {
+    const measurements: Record<
+      BudgetDiagnostic['resource'],
+      readonly [BudgetDiagnostic['unit'], number | undefined, number]
+    > = {
       'model-calls': ['calls', this.limits.maxModelCalls, this.modelCalls],
       'tool-calls': ['calls', this.limits.maxToolCalls, this.toolCalls],
       'output-tokens': ['tokens', this.limits.maxOutputTokens, this.reservedOutputTokens],
@@ -285,6 +346,7 @@ export class RunBudget {
       deadline: ['ms', this.limits.timeoutMs, Math.max(0, performance.now() - this.started)],
     };
     const [unit, limit, used] = measurements[resource];
+    if (limit === undefined) return new BudgetFailure('invalid-limits');
     return new BudgetFailure(resource, {
       resource,
       scope: 'run',

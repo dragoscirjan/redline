@@ -113,11 +113,12 @@ export interface ReviewConfiguration {
     readonly findingScope: FindingScope;
     readonly concurrency: number;
     readonly maxAttempts: number;
+    readonly maxToolCallsPerFile: number;
     readonly timeoutIncrementMs: number;
   };
   /** Transport credential values are environment references until application composition. */
   readonly mcp: readonly McpServerConfiguration[];
-  readonly warmup: Pick<WarmupRequest, 'components' | 'indexing'>;
+  readonly warmup: Pick<WarmupRequest, 'components' | 'indexing'> & { readonly maxToolCalls: number };
   /** In-memory selected references only. Never serialize this configuration. */
   readonly selectedCredentials: Readonly<Record<string, string>>;
 }
@@ -131,15 +132,14 @@ const DEFAULT_CONFIGURATION = {
   run: {
     timeout: '20m',
     maxModelCalls: 20,
-    maxToolCalls: 50,
     maxOutputTokens: 20000,
     maxRequest: 16777216,
     maxResponse: 16777216,
     maxConversation: 2097152,
   },
-  review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrement: '5m' },
+  review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, maxToolCallsPerFile: 100, timeoutIncrement: '5m' },
   mcp: [],
-  warmup: { components: {}, indexing: { mode: 'disabled' } },
+  warmup: { components: {}, indexing: { mode: 'disabled' }, maxToolCalls: 100 },
 } as const;
 const DEFAULT_BINDING_CONTROLS = {
   maxOutputTokens: 4096,
@@ -217,13 +217,14 @@ export const parseConfiguration = Effect.fnUntraced(function* (
             count,
             `${prefix}.${key}`,
             Number.MAX_SAFE_INTEGER,
-            key === 'maxToolCalls' || key === 'timeoutIncrement' ? 0 : 1,
+            key === 'maxToolCalls' || key === 'maxToolCallsPerFile' || key === 'timeoutIncrement' ? 0 : 1,
           );
       }
     });
     const raw = yield* checking(object, value, code);
-    yield* counts(yield* checking(() => raw.run), DEFAULT_CONFIGURATION.run, 'run');
+    yield* counts(yield* checking(() => raw.run), { ...DEFAULT_CONFIGURATION.run, maxToolCalls: 0 }, 'run');
     yield* counts(yield* checking(() => raw.review), DEFAULT_CONFIGURATION.review, 'review');
+    yield* counts(yield* checking(() => raw.warmup), DEFAULT_CONFIGURATION.warmup, 'warmup');
     const rawModel: unknown = yield* checking(() => raw.model);
     if (rawModel !== null && typeof rawModel === 'object' && !(yield* checking(Array.isArray, rawModel))) {
       const controls: unknown = yield* checking(Reflect.get, rawModel, 'controls');
@@ -378,11 +379,16 @@ export const parseConfiguration = Effect.fnUntraced(function* (
       run,
       ['timeout', 'maxModelCalls', 'maxToolCalls', 'maxOutputTokens', 'maxRequest', 'maxResponse', 'maxConversation'],
       code,
+      Object.keys(DEFAULT_CONFIGURATION.run),
     );
     const limits: RunLimits = {
       timeoutMs: yield* configurationInteger(run.timeout, 'run.timeout', Number.MAX_SAFE_INTEGER, 1, 'duration'),
       maxModelCalls: yield* configurationInteger(run.maxModelCalls, 'run.maxModelCalls', Number.MAX_SAFE_INTEGER),
-      maxToolCalls: yield* configurationInteger(run.maxToolCalls, 'run.maxToolCalls', Number.MAX_SAFE_INTEGER, 0),
+      ...(run.maxToolCalls === undefined
+        ? {}
+        : {
+            maxToolCalls: yield* configurationInteger(run.maxToolCalls, 'run.maxToolCalls', Number.MAX_SAFE_INTEGER, 0),
+          }),
       maxOutputTokens: yield* configurationInteger(run.maxOutputTokens, 'run.maxOutputTokens', Number.MAX_SAFE_INTEGER),
       maxRequestBytes: yield* configurationInteger(
         run.maxRequest,
@@ -416,7 +422,12 @@ export const parseConfiguration = Effect.fnUntraced(function* (
       );
     field = 'review';
     const review = yield* checking(object, input.review, code);
-    yield* checking(keys, review, ['findingScope', 'concurrency', 'maxAttempts', 'timeoutIncrement'], code);
+    yield* checking(
+      keys,
+      review,
+      ['findingScope', 'concurrency', 'maxAttempts', 'maxToolCallsPerFile', 'timeoutIncrement'],
+      code,
+    );
     if (review.findingScope !== 'defects' && review.findingScope !== 'defects-and-risks')
       return yield* Effect.fail(new Error('Unknown finding scope'));
     field = 'mcp';
@@ -435,7 +446,7 @@ export const parseConfiguration = Effect.fnUntraced(function* (
           return yield* Effect.fail(new Error('Invalid tool credential reference'));
     field = 'warmup';
     const warmup = yield* checking(object, input.warmup, code);
-    yield* checking(keys, warmup, ['components', 'indexing'], code);
+    yield* checking(keys, warmup, ['components', 'indexing', 'maxToolCalls'], code);
     const { controls: warmupControls, ...warmupBinding } = model;
     const request = yield* snapshotWarmupRequest({
       binding: { ...warmupBinding, credential: { kind: 'none' } },
@@ -454,6 +465,12 @@ export const parseConfiguration = Effect.fnUntraced(function* (
         findingScope: review.findingScope,
         concurrency: yield* configurationInteger(review.concurrency, 'review.concurrency', Number.MAX_SAFE_INTEGER),
         maxAttempts: yield* configurationInteger(review.maxAttempts, 'review.maxAttempts', Number.MAX_SAFE_INTEGER),
+        maxToolCallsPerFile: yield* configurationInteger(
+          review.maxToolCallsPerFile,
+          'review.maxToolCallsPerFile',
+          Number.MAX_SAFE_INTEGER,
+          0,
+        ),
         timeoutIncrementMs: yield* configurationInteger(
           review.timeoutIncrement,
           'review.timeoutIncrement',
@@ -463,7 +480,16 @@ export const parseConfiguration = Effect.fnUntraced(function* (
         ),
       },
       mcp,
-      warmup: { components: request.components, indexing: request.indexing },
+      warmup: {
+        components: request.components,
+        indexing: request.indexing,
+        maxToolCalls: yield* configurationInteger(
+          warmup.maxToolCalls,
+          'warmup.maxToolCalls',
+          Number.MAX_SAFE_INTEGER,
+          0,
+        ),
+      },
       selectedCredentials: {},
     } satisfies ReviewConfiguration;
   }).pipe(

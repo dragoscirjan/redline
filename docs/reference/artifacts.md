@@ -178,6 +178,12 @@ output or tool-result bodies.
 It does not prove coverage. Required tool/index failures or invalid model
 responses block. `model.failure: "invalid-response"` differs from
 `"output-schema"`; older `invalid-output` cannot identify which check failed.
+`model.failure: "warmup-tool-calls"` identifies exhaustion of the local startup
+tool allowance; warnings record the scope, admitted count and limit. Catalog
+preparation can also exhaust this allowance after model warmup has been saved.
+That failure appears in the aggregate preparation diagnostics without
+overwriting the earlier warmup evidence.
+
 A missing root warmup report after an early failure is not itself proof of a
 separate write failure.
 
@@ -194,8 +200,16 @@ New runs also save numeric `usage.limits` and `usage.pendingOutputTokens`.
 reservations and retained allowances for unreported usage. `pendingOutputTokens`
 is only the in-flight portion. A failure's `budget.used` and `budget.reserved`
 have those same meanings at the refusal, not at final report time. `scope`
-distinguishes a shared `run` limit from a single `response` overrun. Units are
-`tokens`, `calls`, `bytes` or `ms`, never money.
+distinguishes a shared `run` limit, a single `response` overrun or a local `file`
+tool allowance. File-local tool refusals use `resource: "tool-calls"` and do not
+cancel other files' local allowances. Units are `tokens`, `calls`, `bytes` or
+`ms`, never money.
+
+Within a recorded `usage.limits`, omission of `maxToolCalls` means no global
+tool-count cap was selected. It does not mean the overall run is unbounded:
+local file/warmup tool allowances and other shared limits still apply.
+`usage.toolCalls` remains the combined admitted-operation count. An older report
+with no `usage.limits` has unknown limits, which is a different case.
 
 These fields are optional for older version-4 aggregates and version-6 file
 records. Missing values cannot be reconstructed. Files with no admitted request

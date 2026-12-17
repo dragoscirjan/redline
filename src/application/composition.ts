@@ -17,7 +17,7 @@ import { ReviewReuseStore } from '../review/reuse.ts';
 import { ReviewWriter } from '../review/writer.ts';
 import { GitRevisionSource } from '../revision-source/git.ts';
 import type { CapturedRevision } from '../revision-source/types.ts';
-import { RunBudget, BudgetFailure } from './budget.ts';
+import { RunBudget, BudgetFailure, ToolAllowance } from './budget.ts';
 import type { ReviewConfiguration } from './configuration.ts';
 import { guardSelectedCredentials } from './credential-guard.ts';
 import { reviewTools } from './review-tools.ts';
@@ -124,6 +124,7 @@ export function createReviewLayer(
                 })),
               );
             const work = Effect.gen(function* () {
+              const warmupToolAllowance = yield* ToolAllowance.make('warmup', configuration.warmup.maxToolCalls);
               notify({ kind: 'phase', phase: 'warmup' });
               for (const server of configuration.mcp) {
                 const credentials = Object.fromEntries(
@@ -144,7 +145,8 @@ export function createReviewLayer(
                     binding,
                     controls: selected.controls,
                     outputMode: configuration.outputMode,
-                    ...configuration.warmup,
+                    components: configuration.warmup.components,
+                    indexing: configuration.warmup.indexing,
                   },
                   {
                     driver,
@@ -152,6 +154,7 @@ export function createReviewLayer(
                     tools: deps.tools,
                     toolContext,
                     budget: deps.budget,
+                    toolAllowance: warmupToolAllowance,
                     secrets: Object.values(configuration.selectedCredentials),
                   },
                 )
@@ -166,9 +169,11 @@ export function createReviewLayer(
                       ? 'The model startup response did not match the required format. No file reviews started. Inspect warmup.json before retrying.'
                       : 'The model returned an invalid startup response. No file reviews started. Inspect warmup.json before retrying.'
                     : warmup?.model.status === 'failed'
-                      ? warmup.model.failure === 'credential-exposure'
-                        ? 'The credential guard rejected unsafe startup data. No file reviews started. Inspect warmup.json; do not copy credentials into prompts.'
-                        : 'The model startup request failed. No file reviews started. Inspect warmup.json and check the provider connection before retrying.'
+                      ? warmup.model.failure === 'warmup-tool-calls'
+                        ? 'Warmup tool-call allowance exhausted. No file reviews started. Inspect warmup.json for the scoped limit.'
+                        : warmup.model.failure === 'credential-exposure'
+                          ? 'The credential guard rejected unsafe startup data. No file reviews started. Inspect warmup.json; do not copy credentials into prompts.'
+                          : 'The model startup request failed. No file reviews started. Inspect warmup.json and check the provider connection before retrying.'
                       : 'A required startup or tool check failed. No file reviews started. Check startup diagnostics and required tool configuration.';
               related = yield* staticHeadContext(bundle);
               tools =
@@ -177,6 +182,7 @@ export function createReviewLayer(
                       toolContext,
                       deps.budget,
                       new Set(configuration.mcp.filter((server) => server.required).map((server) => server.id)),
+                      warmupToolAllowance,
                     )
                   : [];
               notify({ kind: 'phase', phase: 'review' });
@@ -205,7 +211,11 @@ export function createReviewLayer(
                     }),
                     Effect.catch((error) =>
                       fallback(
-                        error instanceof BudgetFailure ? 'Run budget exhausted' : 'Review preparation failed',
+                        error instanceof BudgetFailure
+                          ? error.diagnostic?.scope === 'warmup'
+                            ? error.message
+                            : 'Run budget exhausted'
+                          : 'Review preparation failed',
                         error instanceof BudgetFailure && error.code === 'deadline',
                       ),
                     ),

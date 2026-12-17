@@ -221,12 +221,15 @@ export const prepareWarmupTools = Effect.fnUntraced(function* (
               name: 'read_file' as const,
               arguments: { path: paths[0], startLine: 1, endLine: 1 },
             };
-            const reservation = yield* context.budget.reserve({
-              kind: 'tool',
-              outputTokens: 0,
-              requestBytes: Buffer.byteLength(JSON.stringify(witness)),
-              conversationBytes: 0,
-            });
+            const reservation = yield* context.budget.reserve(
+              {
+                kind: 'tool',
+                outputTokens: 0,
+                requestBytes: Buffer.byteLength(JSON.stringify(witness)),
+                conversationBytes: 0,
+              },
+              context.toolAllowance,
+            );
             yield* context.tools.call(witness, toolContext).pipe(
               Effect.onExit((exit) =>
                 context.budget.record({

@@ -1,7 +1,7 @@
 ---
 docId: L07
 verified: "95b4c2d30a4f1211aff79074358dda4201be4960"
-updatedFor: "issue-311 based on b1b4469"
+updatedFor: "issue-343 based on be83b01; previous issue-311 based on b1b4469"
 status: implemented
 ---
 
@@ -10,6 +10,8 @@ status: implemented
 Owner: [H04 review execution](../hld/review.md).
 
 `ReviewEngine.reviewChange` filters eligible manifest files and uses `Effect.forEach` with configured file concurrency. A blocked run reuses completed records where available and marks remaining files omitted.
+
+For each eligible file that starts, it creates one `ToolAllowance` from `review.maxToolCallsPerFile` before the attempt loop. Every attempt receives that same allowance through `conversationContext`, even when the tool reads another file. No retry or native correction resets it. Other files own separate counters; they continue after a local refusal when shared run resources permit. A local `budget-tool-calls` diagnostic is nonretryable and includes `scope: file` with the original limit and used count.
 
 ## One attempt
 
@@ -33,7 +35,7 @@ After all records, the engine derives coverage, findings, synthesis and verdict.
 
 ## Source and checks
 
-The single-model changes in issue #311 are based on `b1b4469`. The fixed source links below identify the preceding baseline.
+The issue-343 revision is based on `be83b01`; `src/review/engine.ts`, `src/application/budget.ts` and application loopback tests establish the local counter lifetime across retries and concurrent file work. The previous single-model revision in issue #311 is based on `b1b4469`. The fixed source links below identify that preceding baseline.
 
 - [`src/review/engine.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/review/engine.ts)
 - [`src/review/attempt.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/review/attempt.ts)

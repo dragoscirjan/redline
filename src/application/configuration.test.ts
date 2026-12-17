@@ -86,6 +86,63 @@ it('retains the first numeric range diagnostic before inspecting later native ge
 });
 
 describe('trusted local configuration', () => {
+  it('defaults each file and warmup to independent tool allowances without a global count cap', () => {
+    const parsed = parseConfiguration({ model: localConfiguration().model });
+    expect(parsed.review).toMatchObject({ maxToolCallsPerFile: 100 });
+    expect(parsed.warmup).toMatchObject({ maxToolCalls: 100 });
+    expect(parsed.run).not.toHaveProperty('maxToolCalls');
+  });
+
+  it.each([
+    ['run', 'maxToolCalls'],
+    ['review', 'maxToolCallsPerFile'],
+    ['warmup', 'maxToolCalls'],
+  ] as const)('reports nonfinite tool counts at %s.%s with a zero minimum', (group, key) => {
+    for (const value of [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN]) {
+      const result = Effect.runSync(
+        Effect.result(parseConfigurationEffect({ model: localConfiguration().model, [group]: { [key]: value } })),
+      );
+      expect(result).toMatchObject({
+        _tag: 'Failure',
+        failure: {
+          code: 'config-value-out-of-range',
+          field: `${group}.${key}`,
+          range: { minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+        },
+      });
+    }
+  });
+
+  it.each([
+    ['review', 'maxToolCallsPerFile'],
+    ['warmup', 'maxToolCalls'],
+  ] as const)('accepts zero and rejects malformed local counts at %s.%s', (group, key) => {
+    const zero = parseConfiguration({ model: localConfiguration().model, [group]: { [key]: '0k' } });
+    expect(Reflect.get(zero[group], key)).toBe(0);
+    for (const value of [null, -1, 0.1, Number.MAX_SAFE_INTEGER + 1, '1k calls']) {
+      expect(
+        Effect.runSync(
+          Effect.result(parseConfigurationEffect({ model: localConfiguration().model, [group]: { [key]: value } })),
+        ),
+      ).toMatchObject({
+        _tag: 'Failure',
+        failure: { field: `${group}.${key}` },
+      });
+    }
+  });
+
+  it('parses independent local overrides without rewriting an explicit legacy global cap', () => {
+    const parsed = parseConfiguration({
+      model: localConfiguration().model,
+      run: { maxToolCalls: 50 },
+      review: { maxToolCallsPerFile: '1k' },
+      warmup: { maxToolCalls: 0 },
+    });
+    expect(parsed.run.maxToolCalls).toBe(50);
+    expect(parsed.review.maxToolCallsPerFile).toBe(1000);
+    expect(parsed.warmup.maxToolCalls).toBe(0);
+  });
+
   it.each([
     ['run', 'timeout', 1],
     ['review', 'timeoutIncrement', 0],
@@ -279,6 +336,7 @@ describe('trusted local configuration', () => {
     expect(parseConfiguration({ model: localConfiguration().model, warmup: { components } }).warmup).toEqual({
       components,
       indexing: { mode: 'disabled' },
+      maxToolCalls: 100,
     });
   });
 
@@ -339,7 +397,7 @@ describe('trusted local configuration', () => {
         query: operation,
       };
       const parsed = parseConfiguration({ model: localConfiguration().model, warmup: { indexing } });
-      expect(parsed.warmup).toEqual({ components: {}, indexing });
+      expect(parsed.warmup).toEqual({ components: {}, indexing, maxToolCalls: 100 });
       expect(parsed.mcp).toEqual([]);
     },
   );
@@ -384,15 +442,20 @@ describe('trusted local configuration', () => {
       run: {
         timeoutMs: 1200000,
         maxModelCalls: 20,
-        maxToolCalls: 50,
         maxOutputTokens: 20000,
         maxRequestBytes: 16777216,
         maxResponseBytes: 16777216,
         maxConversationBytes: 2097152,
       },
-      review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrementMs: 300000 },
+      review: {
+        findingScope: 'defects',
+        concurrency: 1,
+        maxAttempts: 2,
+        maxToolCallsPerFile: 100,
+        timeoutIncrementMs: 300000,
+      },
       mcp: [],
-      warmup: { components: {}, indexing: { mode: 'disabled' } },
+      warmup: { components: {}, indexing: { mode: 'disabled' }, maxToolCalls: 100 },
       selectedCredentials: {},
     });
     expect(parsed.model.id).toBe(binding.id);
@@ -433,13 +496,19 @@ describe('trusted local configuration', () => {
     const before = JSON.stringify(input);
     const parsed = parseConfiguration(input);
     expect(parsed.run).toMatchObject({ timeoutMs: 1200000, maxToolCalls: 0, maxOutputTokens: 20000 });
-    expect(parsed.review).toEqual({ findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrementMs: 0 });
+    expect(parsed.review).toEqual({
+      findingScope: 'defects',
+      concurrency: 1,
+      maxAttempts: 2,
+      maxToolCallsPerFile: 100,
+      timeoutIncrementMs: 0,
+    });
     expect(parsed.model.controls).toEqual({
       maxOutputTokens: 4096,
       limits: { timeoutMs: 3000000, maxRequestBytes: 1048576, maxResponseBytes: 1048576 },
       reasoning: { effort: 'high' },
     });
-    expect(parsed.warmup).toEqual({ components: {}, indexing: { mode: 'disabled' } });
+    expect(parsed.warmup).toEqual({ components: {}, indexing: { mode: 'disabled' }, maxToolCalls: 100 });
     expect(JSON.stringify(input)).toBe(before);
   });
 
@@ -526,6 +595,7 @@ describe('trusted local configuration', () => {
       findingScope: 'defects',
       concurrency: 32,
       maxAttempts: 32,
+      maxToolCallsPerFile: 100,
       timeoutIncrementMs: 3000000,
     });
     expect(parsed.model.controls.limits).toMatchObject({

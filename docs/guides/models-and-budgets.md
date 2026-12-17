@@ -102,8 +102,12 @@ Redline does not insert missing content or fall back to another output mode.
 
 ## Size the run budget for the target
 
-The default whole run has 20 minutes, 20 model calls, 50 tool calls and 20,000
-output tokens. Each binding defaults to 4,096 output tokens per request and a
+The default whole run has 20 minutes, 20 model calls and 20,000 output tokens.
+Each file independently receives 100 tool operations, shared across its retries
+and corrections. Warmup and catalog setup have a separate 100-operation
+allowance. There is no default global tool-count cap.
+
+Each binding defaults to 4,096 output tokens per request and a
 30-second request deadline. Later file-review attempts add five minutes per
 attempt to that deadline, within the remaining run time. See the [complete defaults](../reference/configuration.md#defaults)
 for byte, concurrency and attempt limits.
@@ -137,7 +141,8 @@ provider limits can still end a request earlier. The effective retry deadline
 adds `review.timeoutIncrement` but never exceeds remaining run time.
 
 All concurrent files, attempts, corrections and tool continuations share the
-same original run allowance. A request reserves its full selected output cap
+same original run time, model-call, token and byte allowances. Their local tool
+counters do not renew or multiply those shared resources. A request reserves its full selected output cap
 before dispatch. Only known unused tokens are refunded; unknown usage retains
 the reservation. This is not an input-token or monetary cap. A binding's selected
 request cap must not exceed the whole-run output-token limit.
@@ -157,12 +162,28 @@ or your provider balance. A token-limit refusal is not an account-balance error.
 
 Configured time/call/token/byte budgets, concurrency and attempts have no extra
 Redline policy ceiling below `9007199254740991`. Positive integers up
-to that value are accepted; `run.maxToolCalls` and
-`review.timeoutIncrement` also permit zero. Capture, schema, path and evidence
+to that value are accepted; `run.maxToolCalls`, `review.maxToolCallsPerFile`,
+`warmup.maxToolCalls` and `review.timeoutIncrement` also permit zero. Capture, schema, path and evidence
 bounds remain separate. Higher token caps do not increase byte limits, call
 limits or deadlines.
 
 ## Keep tool work in the same allowance
+
+`review.maxToolCallsPerFile` counts operations for the active file review, even
+when a tool reads another file or searches the repository. Retries and corrective
+continuations share that counter. Exhaustion omits that file explicitly; other
+files can continue within the remaining shared run budgets. Initial supplied
+review context is not itself a model-requested tool call.
+
+`warmup.maxToolCalls` covers setup catalogs, warmup operations and query
+witnesses independently of file work. Each admitted tool in a batch counts
+separately. These are operation counts, not counts of model/tool conversation
+rounds or guarantees of review quality.
+
+To impose an additional whole-run tool ceiling, explicitly set
+`run.maxToolCalls`. Existing configurations that contain `"maxToolCalls": 50`
+under `run` retain that global cap. Remove that field if you want to use only the
+local count limits. Redline never silently changes an explicit cap.
 
 The review acquires each configured MCP connection once and shares it across
 model calls. It adds no separate MCP resource quota, operation timeout or

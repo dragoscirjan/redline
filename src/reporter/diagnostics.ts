@@ -37,6 +37,11 @@ const omissionReasons: ReadonlyMap<string, string> = new Map([
 
 export function budgetText(budget: BudgetDiagnostic): string {
   const amount = `${Math.ceil(budget.used)} / ${budget.limit} ${budget.unit}`;
+  if (budget.resource === 'tool-calls' && (budget.scope === 'file' || budget.scope === 'warmup')) {
+    const setting = budget.scope === 'file' ? 'review.maxToolCallsPerFile' : 'warmup.maxToolCalls';
+    const label = budget.scope === 'file' ? 'File' : 'Warmup';
+    return `${label} tool-call allowance reached: ${amount}; next operation needs ${budget.requested} more. Check ${setting}.`;
+  }
   if (budget.resource === 'output-tokens') {
     if (budget.scope === 'response')
       return `The provider reported ${amount} for one response, exceeding its allowed output. Check model.controls.maxOutputTokens.`;
@@ -123,7 +128,7 @@ export function budgetSummary(report: ReviewPresentation): readonly string[] {
     ...(limits === undefined
       ? ['Run limits were not recorded in this older report.']
       : [
-          `Model calls: ${usage.modelCalls} / ${limits.maxModelCalls}. Tool calls: ${usage.toolCalls} / ${limits.maxToolCalls}.`,
+          `Model calls: ${usage.modelCalls} / ${limits.maxModelCalls}. Tool calls: ${usage.toolCalls}${limits.maxToolCalls === undefined ? ' (no global count cap)' : ` / ${limits.maxToolCalls}`}.`,
           `Time: ${Math.max(0, Math.round(limits.timeoutMs - usage.remainingMs))} / ${limits.timeoutMs} ms; ${Math.round(usage.remainingMs)} ms remaining.`,
         ]),
     ...(usage.unknownModelCalls === 0

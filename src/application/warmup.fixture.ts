@@ -12,7 +12,7 @@ import { ModelConversation } from '../model-runtime/conversation.ts';
 import { chatReply, wireFixture } from '../model-runtime/drivers/openai/wire.fixture.ts';
 import { OpenAiDriver } from '../model-runtime/drivers/openai.ts';
 import { fixtureBinding } from '../model-runtime/model.fixture.ts';
-import { RunBudget } from './budget.ts';
+import { RunBudget, ToolAllowance } from './budget.ts';
 import { WarmupService } from './warmup.ts';
 
 export const components = ['cgc', 'gitnexus', 'sequential-thinking', 'context-mode'] as const;
@@ -38,6 +38,7 @@ export interface WarmupFixtureOptions {
   hangDiscovery?: boolean;
   budgetTimeoutMs?: number;
   maxToolCalls?: number;
+  warmupMaxToolCalls?: number;
   missingTools?: boolean;
   mcpRequired?: boolean;
   missingSession?: boolean;
@@ -205,11 +206,16 @@ export async function warmupFixture(options: WarmupFixtureOptions = {}) {
               credentials: options.toolSecret === undefined ? {} : { Authorization: `Bearer ${options.toolSecret}` },
             },
           });
+          const toolAllowance =
+            options.warmupMaxToolCalls === undefined
+              ? undefined
+              : yield* ToolAllowance.make('warmup', options.warmupMaxToolCalls);
           return yield* new WarmupService().run(request, {
             driver: new OpenAiDriver(),
             conversation: new ModelConversation(),
             tools: new ToolDispatcher(),
             budget,
+            ...(toolAllowance === undefined ? {} : { toolAllowance }),
             secrets: options.redactionValues ?? (options.toolSecret === undefined ? [] : [options.toolSecret]),
             toolContext: {
               mcp,

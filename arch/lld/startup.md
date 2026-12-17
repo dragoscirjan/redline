@@ -1,7 +1,7 @@
 ---
 docId: L01
 verified: "94ab8fc87e14a15e27388b25c4b9fdbe86ea7ce4"
-updatedFor: "issue-322 based on d1d09e8; issue-330 based on ddc8772"
+updatedFor: "issue-343 based on be83b01; previous issue-322 based on d1d09e8 and issue-330 based on ddc8772"
 status: implemented
 ---
 
@@ -91,7 +91,8 @@ Library failures become `ConfigurationFailure` in the Effect error channel;
 raw library messages and input strings are not exposed.
 
 Every converted result still passes the shared numeric `integer` contract.
-Only `run.maxToolCalls` and `review.timeoutIncrement` permit zero. Fractional,
+`run.maxToolCalls`, `review.maxToolCallsPerFile`, `warmup.maxToolCalls` and
+`review.timeoutIncrement` permit zero. Fractional,
 non-finite and unsafe-integer results fail. The normalized model output cap
 still cannot exceed the run cap. Configuration failure occurs before credential
 resolution, capture or model/MCP work. MCP arguments and warmup schemas are not
@@ -104,6 +105,8 @@ fields back to public names with Effect `Struct.renameKeys`, excluding
 rewrites it, and `saveConfiguration` writes the user's original notation after
 validation. Thus `config get run.timeout --stored` can return `"2m"` while ordinary
 `config get run.timeout` returns `120000`.
+
+For issue #343, `review.maxToolCallsPerFile` and `warmup.maxToolCalls` each default to 100. An omitted `run.maxToolCalls` remains absent in `RunLimits` and effective configuration; explicit legacy values, including zero and 50, retain global meaning. Numeric preflight still inspects that optional legacy path before generic JSON validation, preserving nonfinite range diagnostics. No parser or editor silently rewrites a stored global cap.
 
 The existing parser tests cover normalization, removed-key rejection and numeric
 bounds. CLI configuration tests exercise initialization, stored/effective round

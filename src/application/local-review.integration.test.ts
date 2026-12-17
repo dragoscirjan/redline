@@ -77,6 +77,200 @@ it('completes a captured-source review without MCP or an indexing provider', asy
   }
 });
 
+it.each([undefined, 50, 0])(
+  'preserves an explicit global tool cap of %s without injecting one when omitted',
+  async (globalCap) => {
+    const fixture = await reviewFixture(undefined, {
+      reviewToolName: 'capture_read_file',
+      reviewToolArguments: { path: 'run.ts', startLine: 3, endLine: 3 },
+      reviewToolBatchSize: () => 60,
+    });
+    fixture.configuration.mcp = [];
+    if (globalCap === undefined) Reflect.deleteProperty(fixture.configuration.run, 'maxToolCalls');
+    else fixture.configuration.run.maxToolCalls = globalCap;
+    try {
+      expect((await run(fixture)).status).toBe(globalCap === undefined ? 'completed' : 'incomplete');
+      const report = parseReviewDocument(
+        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+      );
+      expect(report.usage.toolCalls).toBe(globalCap === undefined ? 60 : globalCap);
+      expect(Object.hasOwn(report.usage.limits ?? {}, 'maxToolCalls')).toBe(globalCap !== undefined);
+      expect(report.usage.limits?.maxToolCalls).toBe(globalCap);
+      expect(report.records[0]?.attempts.at(-1)?.failure?.budget).toEqual(
+        globalCap === undefined
+          ? undefined
+          : {
+              resource: 'tool-calls',
+              scope: 'run',
+              unit: 'calls',
+              limit: globalCap,
+              used: globalCap,
+              reserved: 0,
+              requested: 1,
+            },
+      );
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it('keeps startup exhaustion visible when the independent warmup allowance is zero', async () => {
+  const fixture = await reviewFixture();
+  Object.assign(fixture.configuration.warmup, { maxToolCalls: 0 });
+  try {
+    expect((await run(fixture)).status).toBe('failed');
+    const report = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(report.warmup).toMatchObject({ gate: 'blocked', model: { failure: 'warmup-tool-calls' } });
+    expect(report.coverage.complete).toBe(false);
+    expect(report.usage).toMatchObject({ modelCalls: 0, toolCalls: 0, cancelled: false });
+    expect(JSON.parse(await readFile(join(fixture.outputDirectory, 'warmup.json'), 'utf8'))).toEqual(report.warmup);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('reports post-warmup catalog exhaustion as warmup preparation rather than a global cap', async () => {
+  const fixture = await reviewFixture();
+  Object.assign(fixture.configuration.warmup, { maxToolCalls: 1 });
+  try {
+    expect((await run(fixture)).status).toBe('failed');
+    const report = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(report.coverage).toMatchObject({ complete: false, reviewedFiles: 0, omittedFiles: 1 });
+    expect(report.records[0]?.reason).toContain('warmup allowance used 1 of 1');
+    expect(report.usage).toMatchObject({ modelCalls: 1, toolCalls: 1, cancelled: false });
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('keeps warmup and catalog operations independent of the file allowance', async () => {
+  const fixture = await reviewFixture();
+  Object.assign(fixture.configuration.warmup, { maxToolCalls: 2 });
+  Object.assign(fixture.configuration.review, { maxToolCallsPerFile: 1 });
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const report = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(report.usage).toMatchObject({ modelCalls: 3, toolCalls: 3 });
+    expect(report.coverage).toMatchObject({ reviewedFiles: 1, omittedFiles: 0 });
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each([
+  ['openai-chat-completions', 1],
+  ['openai-chat-completions', 2],
+  ['openai-responses', 1],
+  ['openai-responses', 2],
+] as const)('isolates file tool exhaustion through %s with concurrency %s', async (protocol, concurrency) => {
+  const fixture = await reviewFixture(undefined, {
+    reviewToolName: 'capture_read_file',
+    reviewToolArguments: { path: 'run.ts', startLine: 3, endLine: 3 },
+    reviewToolBatchSize: (_request, fileId) => (fileId === '000001' ? 2 : 1),
+  });
+  fixture.configuration.model.protocol = protocol;
+  fixture.configuration.mcp = [];
+  Object.assign(fixture.configuration.review, { maxToolCallsPerFile: 1, concurrency });
+  try {
+    await writeFile(join(fixture.repository, 'other.ts'), 'export const other = 1;\n');
+    fixture.git('add', 'other.ts');
+    fixture.git('commit', '--quiet', '-m', 'second file');
+    fixture.head = fixture.git('rev-parse', 'HEAD');
+    expect((await run(fixture)).status).toBe('incomplete');
+    const review = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(review.coverage).toMatchObject({ reviewedFiles: 1, omittedFiles: 1 });
+    expect(review.records[0]?.attempts).toMatchObject([
+      {
+        outcome: 'omitted',
+        failure: { code: 'budget-tool-calls', retryable: false, budget: { scope: 'file', limit: 1, used: 1 } },
+      },
+    ]);
+    expect(review.records[0]?.attempts).toHaveLength(1);
+    expect(review.records[1]?.attempts).toMatchObject([{ outcome: 'clean' }]);
+    expect(review.usage).toMatchObject({ toolCalls: 2, cancelled: false });
+  } finally {
+    await fixture.close();
+  }
+});
+
+it.each(['openai-chat-completions', 'openai-responses'] as const)(
+  'shares a file allowance across corrective %s continuations instead of resetting it',
+  async (protocol) => {
+    const fixture = await reviewFixture(undefined, {
+      reviewToolName: 'capture_read_file',
+      reviewToolArguments: { path: 'run.ts', startLine: 3, endLine: 1 },
+      repeatReviewTools: true,
+    });
+    fixture.configuration.model.protocol = protocol;
+    fixture.configuration.mcp = [];
+    Object.assign(fixture.configuration.review, { maxToolCallsPerFile: 1 });
+    try {
+      expect((await run(fixture)).status).toBe('incomplete');
+      const report = parseReviewDocument(
+        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+      );
+      expect(report.records[0]?.attempts).toMatchObject([
+        { kind: 'initial', failure: { code: 'conversation-tool', retryable: true } },
+        {
+          kind: 'correction',
+          failure: { code: 'budget-tool-calls', retryable: false, budget: { scope: 'file', used: 1, limit: 1 } },
+        },
+      ]);
+      expect(report.records[0]?.attempts).toHaveLength(2);
+      expect(report.usage).toMatchObject({ modelCalls: 3, toolCalls: 1, cancelled: false });
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+it.each(['openai-chat-completions', 'openai-responses'] as const)(
+  'shares a file allowance across fresh %s retries after a dispatched tool',
+  async (protocol) => {
+    let requests = 0;
+    const options: NonNullable<Parameters<typeof reviewFixture>[1]> = {
+      reviewToolName: 'capture_read_file',
+      reviewToolArguments: { path: 'run.ts', startLine: 3, endLine: 3 },
+      repeatReviewTools: true,
+      onReviewRequest: () => {
+        if (++requests === 2)
+          options.reviewFailure = { status: 503, message: 'synthetic transient failure after tool' };
+        else Reflect.deleteProperty(options, 'reviewFailure');
+      },
+    };
+    const fixture = await reviewFixture(undefined, options);
+    fixture.configuration.model.protocol = protocol;
+    fixture.configuration.mcp = [];
+    Object.assign(fixture.configuration.review, { maxToolCallsPerFile: 1 });
+    try {
+      expect((await run(fixture)).status).toBe('incomplete');
+      const report = parseReviewDocument(
+        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+      );
+      expect(report.records[0]?.attempts).toMatchObject([
+        { kind: 'initial', modelRequests: 2, failure: { code: 'model-provider', retryable: true } },
+        {
+          kind: 'retry',
+          failure: { code: 'budget-tool-calls', retryable: false, budget: { scope: 'file', used: 1, limit: 1 } },
+        },
+      ]);
+      expect(report.records[0]?.attempts).toHaveLength(2);
+      expect(report.usage).toMatchObject({ modelCalls: 4, toolCalls: 1, cancelled: false });
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
 it('executes an indexed native tool call and completes the original conversation without correction', async () => {
   const fixture = await reviewFixture(undefined, { reviewToolIndex: 0 });
   try {

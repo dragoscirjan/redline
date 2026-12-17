@@ -1,6 +1,6 @@
 import { Effect, Result } from 'effect';
 import { expect, it, vi } from 'vitest';
-import { RunBudget } from './budget.ts';
+import { RunBudget, ToolAllowance } from './budget.ts';
 
 const limits = {
   timeoutMs: 10_000,
@@ -11,6 +11,110 @@ const limits = {
   maxResponseBytes: 10_000,
   maxConversationBytes: 10_000,
 };
+
+it('accounts tool operations without inventing a global count cap when it is omitted', () => {
+  const unbounded = { ...limits };
+  Reflect.deleteProperty(unbounded, 'maxToolCalls');
+  const budget = Effect.runSync(RunBudget.make(unbounded));
+  for (let index = 0; index < 60; index++) {
+    const reservation = Effect.runSync(
+      budget.reserve({ kind: 'tool', outputTokens: 0, requestBytes: 1, conversationBytes: 0 }),
+    );
+    Effect.runSync(budget.record({ reservation, responseBytes: 1 }));
+  }
+  expect(Effect.runSync(budget.snapshot())).toMatchObject({ toolCalls: 60, requestBytes: 60, responseBytes: 60 });
+  expect(Effect.runSync(budget.snapshot()).limits).not.toHaveProperty('maxToolCalls');
+});
+
+it('isolates file tool exhaustion without charging refused work to the shared run', () => {
+  const budget = Effect.runSync(RunBudget.make(limits));
+  const first = Effect.runSync(ToolAllowance.make('file', 1));
+  const second = Effect.runSync(ToolAllowance.make('file', 1));
+  const operation = { kind: 'tool' as const, outputTokens: 0, requestBytes: 3, conversationBytes: 0 };
+  const reservation = Effect.runSync(budget.reserve(operation, first));
+  Effect.runSync(budget.record({ reservation, responseBytes: 2 }));
+  expect(Effect.runSync(Effect.result(budget.reserve(operation, first)))).toMatchObject({
+    _tag: 'Failure',
+    failure: {
+      code: 'tool-calls',
+      diagnostic: {
+        resource: 'tool-calls',
+        scope: 'file',
+        unit: 'calls',
+        limit: 1,
+        used: 1,
+        reserved: 0,
+        requested: 1,
+      },
+    },
+  });
+  const other = Effect.runSync(budget.reserve(operation, second));
+  Effect.runSync(budget.record({ reservation: other, responseBytes: 2 }));
+  expect(Effect.runSync(budget.snapshot())).toMatchObject({
+    toolCalls: 2,
+    requestBytes: 6,
+    responseBytes: 4,
+    cancelled: false,
+  });
+});
+
+it('admits only one concurrent tool when a file has one remaining operation', async () => {
+  const budget = Effect.runSync(RunBudget.make({ ...limits, maxToolCalls: 100 }));
+  const allowance = Effect.runSync(ToolAllowance.make('file', 1));
+  const reservation = budget.reserve(
+    { kind: 'tool', outputTokens: 0, requestBytes: 1, conversationBytes: 0 },
+    allowance,
+  );
+  const results = await Effect.runPromise(
+    Effect.forEach(Array.from({ length: 100 }), () => Effect.result(reservation), { concurrency: 'unbounded' }),
+  );
+  expect(results.filter(Result.isSuccess)).toHaveLength(1);
+  expect(Effect.runSync(budget.snapshot())).toMatchObject({ toolCalls: 1, requestBytes: 1 });
+});
+
+it('does not spend a local allowance on global refusal or model admission', () => {
+  const budget = Effect.runSync(RunBudget.make({ ...limits, maxRequestBytes: 5 }));
+  const allowance = Effect.runSync(ToolAllowance.make('warmup', 1));
+  expect(
+    Effect.runSync(
+      Effect.result(
+        budget.reserve({ kind: 'tool', outputTokens: 0, requestBytes: 6, conversationBytes: 0 }, allowance),
+      ),
+    ),
+  ).toMatchObject({
+    _tag: 'Failure',
+    failure: { code: 'request-bytes', diagnostic: { scope: 'run' } },
+  });
+  Effect.runSync(budget.reserve({ kind: 'model', outputTokens: 1, requestBytes: 1, conversationBytes: 0 }, allowance));
+  Effect.runSync(budget.reserve({ kind: 'tool', outputTokens: 0, requestBytes: 1, conversationBytes: 0 }, allowance));
+  expect(Effect.runSync(budget.snapshot())).toMatchObject({ modelCalls: 1, toolCalls: 1, requestBytes: 2 });
+});
+
+it.each(['file', 'warmup'] as const)('leaves no local tool allowance when the %s limit is zero', (scope) => {
+  const budget = Effect.runSync(RunBudget.make(limits));
+  const allowance = Effect.runSync(ToolAllowance.make(scope, 0));
+  expect(
+    Effect.runSync(
+      Effect.result(
+        budget.reserve({ kind: 'tool', outputTokens: 0, requestBytes: 1, conversationBytes: 0 }, allowance),
+      ),
+    ),
+  ).toMatchObject({
+    _tag: 'Failure',
+    failure: { diagnostic: { scope, limit: 0, used: 0, requested: 1 } },
+  });
+  expect(Effect.runSync(budget.snapshot())).toMatchObject({ toolCalls: 0, requestBytes: 0, cancelled: false });
+});
+
+it.each([-1, 0.1, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1])(
+  'rejects invalid local operation limits: %s',
+  (limit) => {
+    expect(Effect.runSync(Effect.result(ToolAllowance.make('file', limit)))).toMatchObject({
+      _tag: 'Failure',
+      failure: { code: 'invalid-limits' },
+    });
+  },
+);
 
 it('reports invalid limits through the typed factory failure channel', () => {
   const result = Effect.runSync(Effect.result(RunBudget.make({ ...limits, maxOutputTokens: Number.NaN })));

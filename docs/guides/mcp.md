@@ -98,7 +98,11 @@ warmup. Optional connections can skip warmup discovery when unused.
 
 Before file reviews, Redline requests the tool catalog for every connected
 session, including optional connections. These catalog requests count against
-the shared tool-call budget even if the model never calls their tools.
+`warmup.maxToolCalls`, even if the model never calls their tools or discovery is
+cached. They do not consume a file's allowance. Model-requested file-review
+operations use that file's `review.maxToolCallsPerFile` allowance, including when
+they read dependency or caller files. An explicitly configured `run.maxToolCalls`
+also caps the combined whole-run work.
 
 Arguments, names, tool definitions and structured results are validated. The
 schema subset is structural JSON Schema 2020-12, not every MCP schema feature.

@@ -39,6 +39,8 @@ export async function reviewFixture(
     reviewToolName?: string;
     reviewToolNameForRequest?: (request: Readonly<Record<string, unknown>>) => string | null;
     reviewToolArguments?: unknown;
+    reviewToolBatchSize?: (request: Readonly<Record<string, unknown>>, fileId: string) => number;
+    repeatReviewTools?: boolean;
     reviewToolIndex?: unknown;
     chatFields?: Readonly<Record<string, unknown>>;
     fenceWithoutJsonObject?: boolean;
@@ -160,7 +162,7 @@ export async function reviewFixture(
     const selectedTool =
       options.reviewToolNameForRequest === undefined ? options.reviewToolName : options.reviewToolNameForRequest(body);
     const tool =
-      review && !toolsUsed.has(fileId) && selectedTool !== null
+      review && (!toolsUsed.has(fileId) || options.repeatReviewTools === true) && selectedTool !== null
         ? body.tools?.find((tool: { name?: string; function?: { name: string } }) =>
             selectedTool === undefined
               ? (tool.function?.name ?? tool.name ?? '').startsWith('mcp_')
@@ -174,23 +176,28 @@ export async function reviewFixture(
       options.fenceWithoutJsonObject && body.response_format?.type !== 'json_object'
         ? '```json\n' + answerText + '\n```'
         : answerText;
+    const toolCalls = tool
+      ? Array.from({ length: options.reviewToolBatchSize?.(body, fileId) ?? 1 }, (_, index) => ({
+          id: options.repeatReviewTools
+            ? `review-tool-${modelRequests.length}-${index}`
+            : index === 0
+              ? 'review-tool'
+              : `review-tool-${index}`,
+          ...(options.reviewToolIndex === undefined ? {} : { index: options.reviewToolIndex }),
+          type: 'function',
+          function: {
+            name: toolName,
+            arguments: JSON.stringify(
+              options.reviewToolArguments ?? { value: options.reviewToolValue ?? 'review probe' },
+            ),
+          },
+        }))
+      : [];
     const message = tool
       ? {
           role: 'assistant',
           content: null,
-          tool_calls: [
-            {
-              id: 'review-tool',
-              ...(options.reviewToolIndex === undefined ? {} : { index: options.reviewToolIndex }),
-              type: 'function',
-              function: {
-                name: toolName,
-                arguments: JSON.stringify(
-                  options.reviewToolArguments ?? { value: options.reviewToolValue ?? 'review probe' },
-                ),
-              },
-            },
-          ],
+          tool_calls: toolCalls,
         }
       : { role: 'assistant', content };
     response.writeHead(200, { 'content-type': 'application/json' });
@@ -201,18 +208,14 @@ export async function reviewFixture(
               ...responsesReply(JSON.stringify(review ? answer : claims)),
               ...(tool
                 ? {
-                    output: [
-                      {
-                        type: 'function_call',
-                        id: 'review-tool',
-                        call_id: 'review-tool',
-                        status: 'completed',
-                        name: toolName,
-                        arguments: JSON.stringify(
-                          options.reviewToolArguments ?? { value: options.reviewToolValue ?? 'review probe' },
-                        ),
-                      },
-                    ],
+                    output: toolCalls.map((call) => ({
+                      type: 'function_call',
+                      id: call.id,
+                      call_id: call.id,
+                      status: 'completed',
+                      name: call.function.name,
+                      arguments: call.function.arguments,
+                    })),
                   }
                 : {}),
             }

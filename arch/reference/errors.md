@@ -1,7 +1,7 @@
 ---
 docId: R03
 verified: "95b4c2d30a4f1211aff79074358dda4201be4960"
-updatedFor: "Issue #333, based on b7ca749"
+updatedFor: "issue-343 based on be83b01; previous issue-333 based on b7ca749"
 status: implemented
 ---
 
@@ -55,6 +55,10 @@ Evidence mismatch codes include `evidence-multiline`, `evidence-whitespace`, `ev
 
 `BudgetFailure` codes identify `model-calls`, `tool-calls`, `output-tokens`, `request-bytes`, `response-bytes`, `conversation-bytes`, `deadline` or `cancelled`. Invalid ledger inputs use `invalid-limits`, `invalid-usage` or `invalid-reservation`. Persisted attempt codes add `budget-`; they are not retryable.
 
+Tool-count refusals distinguish global `scope: run` from local `scope: file` or `scope: warmup` in `BudgetFailure.diagnostic`. File attempt artifacts persist the scoped numeric diagnostic; local file exhaustion does not cancel the shared run or reset on retry. CLI/Markdown directs users to `review.maxToolCallsPerFile` rather than the optional `run.maxToolCalls`.
+
+A warmup-local refusal during discovery or conversation produces `model.failure: warmup-tool-calls`, a blocked gate and scoped count/limit warnings. Required startup blocks file work with the existing `failed` execution status. Later review-catalog refusal retains a safe warmup-scoped aggregate preparation reason; the earlier create-only warmup report is not rewritten. Existing global discovery failures keep their original failure propagation.
+
 `McpFailure` originates in connection, discovery, permissions, schema/argument/result, path and transport checks. Ordinary returned `tool-error` is distinct from a thrown transport/validation failure. Optional failures warn; required readiness failures block completion. Failed wire sessions are not retried.
 
 Writer errors become `Review artifact validation or write failed`. Completed earlier files survive, but the CLI reports failure. The outer deadline can return without a projection. See [W03](../walkthroughs/failures.md) for artifact survival and [R04](./statuses.md) for exits.
@@ -62,6 +66,8 @@ Writer errors become `Review artifact validation or write failed`. Completed ear
 This is a boundary map, not an invented closed registry of every internal message. The linked error definitions and mapping functions are authoritative.
 
 ## Source and checks
+
+The issue-343 paths are `src/application/budget.ts`, `warmup.ts`, `composition.ts`, `src/review/attempt.ts`, `document.ts` and `src/reporter/diagnostics.ts`. Public warmup/application and formatter tests verify scoped failures, artifact survival and missing-global-cap presentation. The fixed links below identify the previous verified baseline.
 
 - [`src/application/configuration.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/application/configuration.ts)
 - [`src/revision-source/process.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/revision-source/process.ts)

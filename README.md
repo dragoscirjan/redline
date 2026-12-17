@@ -55,6 +55,10 @@ To validate a contributor change, run `mise run validate` after the approved
 setup. See [VALIDATION.md](VALIDATION.md) for the checks, evidence limits, and
 required reporting. Passing checks does not authorize publication, merge, or release.
 
+See [Project alternatives](PROJECT_ALTERNATIVES.md) for the owner-selected
+open-source projects and commercial services used in product and configuration
+comparisons.
+
 Historical designs and diagrams remain labeled records in the
 [contributor documentation](docs/contributing/architecture.md). Old configuration
 and command examples are not alternatives to the current setup guide.

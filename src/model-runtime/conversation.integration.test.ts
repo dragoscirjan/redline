@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Effect } from 'effect';
 import { afterEach, expect, it } from 'vitest';
-import { RunBudget } from '../application/budget.ts';
+import { RunBudget, ToolAllowance } from '../application/budget.ts';
 import type { McpSession } from '../mcp/contracts.ts';
 import { fixtureHttp } from '../mcp/http.fixture.ts';
 import { conversationContext, conversationLimits, conversationRequest } from './conversation.fixture.ts';
@@ -97,6 +97,61 @@ it.each(['chat', 'responses'] as const)(
       toolCalls: 0,
     });
     expect(result.budget).toMatchObject({ modelCalls: 1, pendingModelCalls: 0, cost: null });
+  },
+);
+
+it.each(['chat', 'responses'] as const)(
+  'bounds a %s tool batch by its active file allowance rather than the paths being read',
+  async (api) => {
+    const model = await wireFixture(api, (_request, response) =>
+      response.end(
+        JSON.stringify(
+          toolReply(api, 1, ['capture_list_files', 'capture_list_files', 'capture_list_files'], {
+            prefix: '',
+            limit: 10,
+          }),
+        ),
+      ),
+    );
+    cleanup.push(model.close);
+    const fixture = await conversationContext();
+    cleanup.push(fixture.close);
+    const toolAllowance = Effect.runSync(ToolAllowance.make('file', 1));
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        new ModelConversation().run(
+          fixtureBinding(model.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses'),
+          {
+            ...conversationRequest(),
+            tools: [
+              {
+                definition: {
+                  name: 'capture_list_files',
+                  description: 'List captured source paths.',
+                  parameters: {
+                    type: 'object',
+                    properties: { prefix: { type: 'string' }, limit: { type: 'integer' } },
+                    required: ['prefix', 'limit'],
+                    additionalProperties: false,
+                  },
+                },
+                route: { kind: 'capture', name: 'list_files' },
+              },
+            ],
+          },
+          { ...fixture.context, toolAllowance },
+        ),
+      ).pipe(Effect.result),
+    );
+    expect(result).toMatchObject({
+      _tag: 'Failure',
+      failure: { code: 'tool-calls', diagnostic: { scope: 'file', limit: 1, used: 1 } },
+    });
+    expect(Effect.runSync(fixture.context.budget.snapshot())).toMatchObject({
+      modelCalls: 1,
+      toolCalls: 1,
+      cancelled: false,
+    });
   },
 );
 

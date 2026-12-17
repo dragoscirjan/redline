@@ -10,6 +10,48 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
+it.each([0, 1])('persists scoped warmup exhaustion after %s admitted operations', async (warmupMaxToolCalls) => {
+  const fixture = await warmupFixture({ disabled: true, warmupMaxToolCalls, calls: ['probe_context_mode'] });
+  cleanup.push(fixture.close);
+  const report = await Effect.runPromise(fixture.run());
+  expect(report).toMatchObject({
+    gate: 'blocked',
+    model: { status: 'failed', failure: 'warmup-tool-calls', claims: null },
+  });
+  expect(report.warnings).toContain(
+    `Budget tool-calls: warmup allowance used ${warmupMaxToolCalls} of ${warmupMaxToolCalls}; requested 1`,
+  );
+  expect(Effect.runSync(fixture.budget.snapshot())).toMatchObject({ toolCalls: warmupMaxToolCalls, cancelled: false });
+  expect(parseWarmupReport(JSON.parse(await readFile(join(fixture.reviewDirectory, 'warmup.json'), 'utf8')))).toEqual(
+    report,
+  );
+});
+
+it.each([8, 9])(
+  'charges captured query witnesses to the same %s-operation warmup allowance',
+  async (warmupMaxToolCalls) => {
+    const fixture = await warmupFixture({
+      required: true,
+      warmupMaxToolCalls,
+      calls: [
+        'probe_cgc',
+        'probe_gitnexus',
+        'probe_sequential_thinking',
+        'probe_context_mode',
+        'index_probe',
+        'index_prepare',
+        'index_query',
+      ],
+    });
+    cleanup.push(fixture.close);
+    const report = await Effect.runPromise(fixture.run());
+    expect(report.gate).toBe(warmupMaxToolCalls === 8 ? 'blocked' : 'ready');
+    expect(report.indexing.ready).toBe(warmupMaxToolCalls === 9);
+    expect(Effect.runSync(fixture.budget.snapshot()).toolCalls).toBe(warmupMaxToolCalls);
+    expect(report.model.failure).toBe(warmupMaxToolCalls === 8 ? 'warmup-tool-calls' : null);
+  },
+);
+
 it('does not turn model claims or discovered catalogs into required indexing readiness', async () => {
   const fixture = await warmupFixture({ required: true });
   cleanup.push(fixture.close);

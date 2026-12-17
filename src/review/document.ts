@@ -41,15 +41,18 @@ const rejection = object(
   },
   ['path', 'schemaPath', 'keyword', 'missingProperty'],
 );
-const runLimits = object({
-  timeoutMs: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
-  maxModelCalls: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
-  maxToolCalls: count(Number.MAX_SAFE_INTEGER),
-  maxOutputTokens: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
-  maxRequestBytes: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
-  maxResponseBytes: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
-  maxConversationBytes: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
-});
+const runLimits = object(
+  {
+    timeoutMs: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+    maxModelCalls: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+    maxToolCalls: count(Number.MAX_SAFE_INTEGER),
+    maxOutputTokens: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+    maxRequestBytes: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+    maxResponseBytes: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+    maxConversationBytes: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+  },
+  ['maxToolCalls'],
+);
 const budgetDiagnostic = object({
   resource: {
     enum: [
@@ -62,7 +65,7 @@ const budgetDiagnostic = object({
       'deadline',
     ],
   },
-  scope: { enum: ['run', 'response'] },
+  scope: { enum: ['run', 'response', 'file', 'warmup'] },
   unit: { enum: ['tokens', 'calls', 'bytes', 'ms'] },
   limit: count(Number.MAX_SAFE_INTEGER),
   used: { type: 'number', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
@@ -373,6 +376,7 @@ export function parseReviewDocument(value: unknown): ReviewDocument {
         budget.reserved > budget.used ||
         (unit !== 'ms' && !Number.isSafeInteger(budget.used)) ||
         (budget.resource !== 'output-tokens' && budget.reserved !== 0) ||
+        ((budget.scope === 'file' || budget.scope === 'warmup') && budget.resource !== 'tool-calls') ||
         (budget.scope === 'response' &&
           (budget.resource !== 'output-tokens' || budget.requested !== 0 || budget.reserved !== 0))
       )

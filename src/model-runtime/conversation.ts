@@ -1,5 +1,5 @@
 import { Effect, Exit, Option, type Scope } from 'effect';
-import { BudgetFailure, type RunBudget } from '../application/budget.ts';
+import { BudgetFailure, type RunBudget, type ToolAllowance } from '../application/budget.ts';
 import { McpFailure } from '../mcp/contracts.ts';
 import type { ToolDispatcher, ToolExecutionContext } from '../mcp/tools.ts';
 import { json, parseModelBinding, parseModelRequest } from './contracts.ts';
@@ -23,6 +23,7 @@ export interface ConversationContext {
   readonly tools: Pick<ToolDispatcher, 'call'>;
   readonly toolContext: ToolExecutionContext;
   readonly budget: RunBudget;
+  readonly toolAllowance?: ToolAllowance;
   readonly onCheckpoint?: (checkpoint: ConversationCheckpoint) => void;
   readonly onModelRequest?: () => void;
   readonly onModelObservation?: (observation: {
@@ -157,12 +158,15 @@ export class ModelConversation implements ConversationRunner {
           const route = prepared.routes.get(call.name);
           if (route === undefined) return yield* Effect.fail(new ConversationFailure('invalid-response'));
           const dispatch = { ...route, arguments: call.arguments };
-          const reservation = yield* context.budget.reserve({
-            kind: 'tool',
-            outputTokens: 0,
-            requestBytes: Buffer.byteLength(JSON.stringify(dispatch)),
-            conversationBytes: bytes,
-          });
+          const reservation = yield* context.budget.reserve(
+            {
+              kind: 'tool',
+              outputTokens: 0,
+              requestBytes: Buffer.byteLength(JSON.stringify(dispatch)),
+              conversationBytes: bytes,
+            },
+            context.toolAllowance,
+          );
           let correction: ConversationFailure | undefined;
           const content = yield* Effect.scoped(context.tools.call(dispatch, context.toolContext)).pipe(
             Effect.mapError((error) => (error instanceof BudgetFailure ? error : toolFailure(error, call.name, route))),

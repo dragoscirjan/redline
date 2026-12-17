@@ -73,6 +73,36 @@ it('renders a compact terminal summary without repeating per-file model prose', 
   }
 });
 
+it('explains a file-local tool refusal without inventing a global count denominator', async () => {
+  const fixture = await presentationFixture(
+    undefined,
+    {
+      reviewToolName: 'capture_read_file',
+      reviewToolArguments: { path: 'run.ts', startLine: 3, endLine: 3 },
+      reviewToolBatchSize: () => 2,
+    },
+    async (fixture) => {
+      fixture.configuration.mcp = [];
+      Reflect.deleteProperty(fixture.configuration.run, 'maxToolCalls');
+      Object.assign(fixture.configuration.review, { maxToolCallsPerFile: 1 });
+    },
+  );
+  try {
+    if (fixture.result.projection === undefined) throw new Error('Missing projection');
+    const output = formatCliReview(fixture.result.projection, { verbose: true, columns: 200 });
+    expect(output).toContain('File tool-call allowance reached: 1 / 1 calls');
+    expect(output).toContain('review.maxToolCallsPerFile');
+    expect(output).toContain('Tool calls: 1 (no global count cap).');
+    expect(output).not.toContain('run.maxToolCalls');
+    expect(output).not.toContain('undefined');
+    const markdown = formatFileReview(fixture.result.projection);
+    expect(markdown).toContain('maxToolCallsPerFile');
+    expect(markdown).not.toContain('run.maxToolCalls');
+  } finally {
+    await fixture.close();
+  }
+});
+
 it('explains attempt stages, unknown usage and configured timeouts in CLI and Markdown', async () => {
   const fixture = await presentationFixture(undefined, {
     reviewFailure: { status: 401, message: 'synthetic-selected-token private provider text' },

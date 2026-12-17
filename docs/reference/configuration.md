@@ -162,8 +162,9 @@ Example: `"run": { "timeout": "20m" }`.
 - Required: no.
 - Default: the [review settings](#run-and-review-settings).
 
-Controls finding scope, concurrent file reviews, attempt allowance and retry
-request deadlines. It does not replace review policy or source validation.
+Controls finding scope, concurrent file reviews, per-file tool and attempt
+allowances, and retry request deadlines. It does not replace review policy or
+source validation.
 
 Example: `"review": { "concurrency": 2 }`.
 
@@ -186,11 +187,12 @@ quotas, retry settings or operation timeouts.
 
 - Type: object.
 - Required: no.
-- Default: `{ "components": {}, "indexing": { "mode": "disabled" } }`.
+- Default: `{ "components": {}, "indexing": { "mode": "disabled" }, "maxToolCalls": 100 }`.
 
-Configures diagnostic operations and optional indexing readiness. Disabled
-indexing does not disable the model warmup conversation. Warmup uses the same
-model and run allowance as the subsequent review.
+Configures diagnostic operations, optional indexing readiness and an independent
+tool-operation allowance. Disabled indexing does not disable the model warmup
+conversation. Warmup uses the same model and shared run resources as file
+reviews, but does not consume any file's tool allowance.
 
 A `ready` warmup allows file review to continue; it is not a completed review.
 See [Warmup settings](#warmup-settings).
@@ -680,8 +682,8 @@ For example, `"1.5s"` is 1500 milliseconds and `"0.5KiB"` is 512 bytes;
   bytes, and `"1Mb"` fails. Bits are not supported. The trailing `B` is optional;
   use it in examples to make byte quantities explicit.
 - Abbreviated counts apply to `run.maxModelCalls`, `run.maxToolCalls`,
-  `run.maxOutputTokens`, `model.controls.maxOutputTokens`, `review.concurrency`
-  and `review.maxAttempts`. All supported suffixes are `k`/`K` for thousand,
+  `run.maxOutputTokens`, `model.controls.maxOutputTokens`, `review.concurrency`,
+  `review.maxAttempts`, `review.maxToolCallsPerFile` and `warmup.maxToolCalls`. All supported suffixes are `k`/`K` for thousand,
   `m`/`M` for million, `b`/`B` or `g`/`G` for billion, and `t`/`T` for trillion.
   For example, `"20k"` is 20000 and `"1m"` is 1000000. In a duration field,
   `"1m"` means one minute instead. Numeric strings without suffixes also work.
@@ -691,8 +693,9 @@ MCP arguments and warmup schemas are not reinterpreted. `version` and
 `model.controls.temperature` still require their original numeric types.
 
 All configured timeout/call/token/byte budgets accept normalized safe integers up
-to `9007199254740991`. They must be positive except `run.maxToolCalls` and
-`review.timeoutIncrement`, which can be zero. There is no separate Redline
+to `9007199254740991`. They must be positive except `run.maxToolCalls`,
+`review.maxToolCallsPerFile`, `warmup.maxToolCalls` and `review.timeoutIncrement`,
+which can be zero. There is no separate Redline
 spending-policy ceiling. These are not monetary or input-token caps. Capture,
 schema and source-validation bounds remain separate.
 
@@ -733,16 +736,24 @@ Example: `"maxModelCalls": 20`.
 
 - Type: nonnegative safe-integer count or readable count string.
 - Required: no.
-- Default: `50`.
+- Default: omitted, with no global tool-count cap.
 
-Limits budgeted tool operations shared by the review. MCP catalog requests also
-consume tool-call allowance; do not budget only for model-requested tools.
+An optional whole-run ceiling across warmup, catalog discovery, every file,
+retries and corrections. When configured, it applies in addition to
+[`review.maxToolCallsPerFile`](#review-maxtoolcallsperfile) and
+[`warmup.maxToolCalls`](#warmup-maxtoolcalls). All other shared run limits remain
+active when this field is omitted. Reports still count admitted tool operations.
 
-Zero leaves no allowance for budgeted tool work and can prevent a workflow that
-needs source reads or MCP operations from completing. It does not prevent an
-independently configured server process from having its own host permissions.
+**Migration:** the previous omitted-field default was 50. An existing file that
+explicitly contains `"maxToolCalls": 50` still limits the whole run to 50. Redline
+does not reinterpret that value as a per-file limit or silently raise it. Remove
+the field from your private configuration if you want only the local tool-count
+limits, or deliberately select another whole-run ceiling.
 
-Example: `"maxToolCalls": 50`.
+Zero leaves no allowance for any budgeted tool work and can prevent completion.
+This counter does not restrict a server process's host permissions or resources.
+
+Example explicit ceiling: `"maxToolCalls": 100000`. This is not a default.
 
 ### `run.maxOutputTokens`
 
@@ -847,6 +858,29 @@ At most one corrective continuation per file consumes this same allowance.
 Neither a retry nor a correction resets the run limits.
 
 Example: `"maxAttempts": 2`.
+
+### `review.maxToolCallsPerFile`
+
+- Type: nonnegative safe-integer count or readable count string.
+- Required: no.
+- Default: `100`.
+
+Limits individual budgeted tool operations for one eligible file's review.
+Every retry and corrective continuation shares that file's original allowance.
+A call reading a caller, dependency or different file is charged to the active
+review task, not to the path being read. A response requesting several tools
+consumes one operation for each admitted call, not one operation for the batch.
+
+Files have independent allowances, including during concurrent review. If one
+file exhausts its allowance, its attempt is omitted with a scoped diagnostic.
+Other files can continue while shared run resources permit. This does not
+promise completion under the separate model-call, token, byte or time limits.
+
+Zero allows no tool dispatch for that file. A model can still review its supplied
+context, but a requested tool causes an explicit omission. Warmup and catalog
+discovery do not consume this allowance.
+
+Example: `"maxToolCallsPerFile": 100`.
 
 ### `review.timeoutIncrement`
 
@@ -1104,6 +1138,31 @@ nonsecret maps, arguments or URLs.
 Warmup checks model output and selected capabilities before file review. The
 default needs no external tooling. Labels identify diagnostics, not installed
 products or provider-specific adapters.
+
+### `warmup.maxToolCalls`
+
+- Type: nonnegative safe-integer count or readable count string.
+- Required: no.
+- Default: `100`.
+
+An independent allowance for warmup tool work and catalog setup before file
+reviews. It includes startup discovery, model-requested warmup operations,
+captured query witnesses and subsequent review-tool catalog requests. A cached
+catalog lookup still counts as a budgeted operation. Model requests themselves
+use `run.maxModelCalls`, not this counter.
+
+This allowance is separate from every file's tool allowance. An explicit
+`run.maxToolCalls` also applies to the combined work. Exhausting startup warmup
+records `model.failure: "warmup-tool-calls"` with scoped warning details and blocks
+file review. Exhaustion during later catalog preparation is recorded in the
+aggregate report's preparation failure; an already saved warmup artifact is not
+overwritten.
+
+Zero leaves no warmup/setup tool allowance. It can block configured MCP or
+indexing checks even when the file allowances are positive. It does not disable
+model-only warmup or change server permissions.
+
+Example: `"maxToolCalls": 100`.
 
 ### `warmup.components`
 

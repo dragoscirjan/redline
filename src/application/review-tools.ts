@@ -2,7 +2,7 @@ import { Effect, Exit } from 'effect';
 import type { ToolExecutionContext } from '../mcp/tools.ts';
 import { jsonObject } from '../model-runtime/contracts.ts';
 import type { ConversationTool, JsonObject } from '../model-runtime/types.ts';
-import type { RunBudget } from './budget.ts';
+import type { RunBudget, ToolAllowance } from './budget.ts';
 const object = (properties: Record<string, JsonObject>): JsonObject => ({
   type: 'object',
   properties,
@@ -15,6 +15,7 @@ export function reviewTools(
   context: ToolExecutionContext,
   budget: RunBudget,
   required: ReadonlySet<string>,
+  toolAllowance?: ToolAllowance,
 ): Effect.Effect<readonly ConversationTool[], Error> {
   return Effect.gen(function* () {
     const names = ['list_files', 'read_file', 'search', 'read_diff'] as const;
@@ -43,12 +44,15 @@ export function reviewTools(
     }));
     let connection = 0;
     for (const [connectionId, session] of context.sessions) {
-      const reservation = yield* budget.reserve({
-        kind: 'tool',
-        outputTokens: 0,
-        requestBytes: Buffer.byteLength(connectionId),
-        conversationBytes: 0,
-      });
+      const reservation = yield* budget.reserve(
+        {
+          kind: 'tool',
+          outputTokens: 0,
+          requestBytes: Buffer.byteLength(connectionId),
+          conversationBytes: 0,
+        },
+        toolAllowance,
+      );
       const catalog = yield* context.mcp.listTools(session).pipe(
         Effect.onExit((exit) =>
           budget.record({

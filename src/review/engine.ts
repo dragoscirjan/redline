@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { Effect, type Scope } from 'effect';
-import type { RunBudget } from '../application/budget.ts';
+import { ToolAllowance as ToolCallAllowance, type RunBudget } from '../application/budget.ts';
 import type { ReviewConfiguration } from '../application/configuration.ts';
 import type { CodeContextProvider } from '../code-context/provider.ts';
 import { credentialRedactionValues, ToolAllowance } from '../mcp/contracts.ts';
@@ -507,7 +507,19 @@ export class ReviewEngine {
     input: FileReviewInput,
     context: ReviewEngineContext,
   ): Effect.Effect<CandidateValidationResult, Error, Scope.Scope> {
-    return this.attempt(input, context, 1).pipe(Effect.map((value) => value.result));
+    return ToolCallAllowance.make('file', context.configuration.review.maxToolCallsPerFile).pipe(
+      Effect.flatMap((toolAllowance) =>
+        this.attempt(
+          input,
+          {
+            ...context,
+            conversationContext: { ...context.conversationContext, toolAllowance },
+          },
+          1,
+        ),
+      ),
+      Effect.map((value) => value.result),
+    );
   }
   reviewChange(
     capture: CapturedRevision,
@@ -536,6 +548,11 @@ export class ReviewEngine {
           Effect.gen(function* () {
             let record = omittedFile(file, context.binding.id, context.blockedReason ?? 'Review did not start');
             if (context.blockedReason !== undefined) return context.completedRecords?.get(file.id) ?? record;
+            const toolAllowance = yield* ToolCallAllowance.make(
+              'file',
+              context.configuration.review.maxToolCallsPerFile,
+            );
+            const fileContext = { ...context, conversationContext: { ...context.conversationContext, toolAllowance } };
             const attempts: FileReviewRecord['attempts'][number][] = [];
             let feedback: string | undefined;
             let checkpoint: ReviewCheckpoint | undefined;
@@ -559,10 +576,13 @@ export class ReviewEngine {
                 | { readonly ok: false; readonly error: ReviewAttemptFailure } = yield* attemptFile(
                 { capture, fileId: file.id },
                 finalizeDocument
-                  ? { ...context, reviewTools: [] }
+                  ? { ...fileContext, reviewTools: [] }
                   : captureProtocolCorrection
-                    ? { ...context, reviewTools: context.reviewTools.filter((tool) => tool.route.kind === 'capture') }
-                    : context,
+                    ? {
+                        ...fileContext,
+                        reviewTools: context.reviewTools.filter((tool) => tool.route.kind === 'capture'),
+                      }
+                    : fileContext,
                 attempt,
                 feedback,
                 (interrupted) => {

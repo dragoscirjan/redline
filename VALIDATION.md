@@ -12,6 +12,8 @@ mise run validate
 
 For every change, review the complete diff/status, preserve unrelated work, check scope, and run `git diff --check` and `git status`. Check affected docs, links, Markdown headings/references, examples, and commands against implemented behavior. Report results as required under Completion.
 
+For code or behavior changes, run affected changed-behavior tests without weakening existing assertions or thresholds.
+
 ## Completion
 
 Report changed paths, separate user- and engineering-documentation impact, each check as passed/failed/not run/unsupported, failures, unrun reasons, risks, and remaining owner actions.

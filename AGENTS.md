@@ -1,8 +1,10 @@
 # Agent instructions for Redline
 
-`redline` reviews local Git changes and pull requests. The goal is one npm-installed CLI with Docker, forge, and editor integrations. Validate findings and coverage before rendering or publishing authoritative JSON.
+`redline` reviews local Git changes and saves source-validated JSON and Markdown reports for Git and terminal users. The goal is one npm-installed CLI with Docker, forge, and editor integrations, including pull-request review. Validate findings and coverage before rendering or publishing authoritative JSON.
 
-## Project goals
+## Project scope and status
+
+### Goals
 
 - [x] Immutable Git capture
 - [x] MCP and captured-source tools
@@ -11,7 +13,7 @@
 - [ ] Gemini and Anthropic support, with authentication still to be decided
 - [ ] Pi Durable as alternative to OpenAI modules
 
-## Subprojects
+### Subprojects
 
 The CLI is the active focus. Other integrations remain planned or gated.
 
@@ -29,11 +31,17 @@ The CLI is the active focus. Other integrations remain planned or gated.
   - [ ] Zed
   - [ ] IntelliJ
 
-## Review outputs
+### Review outputs
 
 - [x] Source-validated JSON/Markdown artifacts
 - [x] CLI formatting for users
 - [ ] Formatters for the other integrations
+
+## Stack and tooling
+
+- TypeScript and Effect.ts, Node.js 24 or newer, Bun, Python, pnpm, and Mise.
+- VitePress owns the separate user site in `docs/` and engineering site in `arch/`.
+- `bin/redline.mjs` enters the CLI through `src/cli/main.ts`. Shared review composition lives in `src/application/`; runtime adapters live in `src/model-runtime/`. Planned integrations are not delivery claims.
 
 ## Instruction routing
 
@@ -47,7 +55,7 @@ Read only the guidance needed for the current task and phase. Paths are relative
 - **Architecture, design, implementation, or engineering documentation:** Read `ARCHITECTURE.md`.
 - **Repository mutation:** Use `isolated-workspace` to establish the task branch and owner-selected checkout or worktree.
 - **Validation, commits, pushes, or publication:** Read `VALIDATION.md`.
-- **Delegation:** Use `subagent-orchestration` only when delegation is authorized.
+- **Delegation:** Use `background-agents` and `subagent-orchestration` only when delegation is authorized.
 - **Merged PRs or workspace audits/removal:** Use `cleanup-workspaces` when applicable. Removal requires owner approval of the exact cleanup plan.
 - **Instruction problems or changes:** Use `instruction-maintenance`. Instruction maintenance and synchronization start read-only and require exact-diff approval.
 - **Missing prerequisites:** Stop the affected phase, report the gap, and obtain approval. Do not invent substitutes or install dependencies without approval.
@@ -60,7 +68,7 @@ Read only the guidance needed for the current task and phase. Paths are relative
 - For design or coding work without an issue, use `grilling`, obtain confirmation of shared understanding, and create the issue before starting work.
 - Use a dedicated task branch based on `origin/main` unless the owner approves otherwise. Continue an existing branch only for the same verified task.
 - Finish implementation with an issue-linked pull request when publication is authorized. Do not create a duplicate PR.
-- In final repository-work reports, state the branch, absolute working directory, and whether a separate worktree was created, reused, or not used.
+- In final repository-work reports, state whether the task is complete or incomplete and why, the branch, any existing or created PR URL, the absolute working directory, and whether a separate worktree was created, reused, or not used.
 
 ## Safety and authority
 

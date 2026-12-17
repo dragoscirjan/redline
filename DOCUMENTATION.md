@@ -1,4 +1,8 @@
-# Documenting Redline
+# User documentation for Redline
+
+## Commands
+
+`docs/.vitepress/config.ts` owns the user-site configuration. `mise run docs` builds both documentation sites; `pnpm run docs` builds only the user site.
 
 ## Audience and boundaries
 
@@ -56,5 +60,7 @@ Preserve exact identifiers, required inputs, warnings, and CLI/Docker/isolated-A
 ## Tools and verification
 
 Keep the approved VitePress configuration, theme, plugins, and locked toolchain. Follow `CONTRIBUTING.md` and configured Mise documentation tasks. Preserve other approved systems; ambiguous ownership, new setup, migrations, tool changes, and deployment need approval. For received built documentation, regenerate in its owning repository rather than editing output or initializing another site.
+
+Do not write unit tests for prose. Preserve existing executable-example and documentation-site contract tests under the normal test policy.
 
 Follow `VALIDATION.md`. Check builds, links, headings, navigation, examples, and commands. Report builds, executed examples, agent walkthroughs, and human testing separately. Rendering does not prove usability. Blocked required documentation/checks need a reported gap and explicit owner decision before completion.

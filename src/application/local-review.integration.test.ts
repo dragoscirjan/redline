@@ -513,13 +513,18 @@ it('keeps captured-tool access in an active review after the client was created 
   }
 });
 
-it.each(['source-byte-limit', 'deadline'] as const)(
-  'retains a blocking captured-tool %s diagnostic without retrying or renewing its allowance',
-  async (code) => {
+it.each([
+  ['source-byte-limit', 'run.ts'],
+  ['deadline', 'run.ts'],
+  ['invalid-path', '../untrusted.ts'],
+  ['invalid-path', '/untrusted.ts'],
+] as const)(
+  'retains a blocking captured-tool %s diagnostic for %s without retrying or renewing its allowance',
+  async (code, path) => {
     const fixture = await reviewFixture(undefined, {
       reviewToolName: 'capture_read_file',
       reviewToolArguments: {
-        path: 'run.ts',
+        path,
         startLine: 1,
         endLine: 1,
       },
@@ -2461,9 +2466,14 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
   },
 );
 
-it.each(['openai-chat-completions', 'openai-responses'] as const)(
-  'distinguishes rejected second native %s tool arguments from a malformed final document',
-  (protocol) =>
+it.each([
+  ['openai-chat-completions', 'json-schema'],
+  ['openai-chat-completions', 'json-syntax'],
+  ['openai-responses', 'json-schema'],
+  ['openai-responses', 'json-syntax'],
+] as const)(
+  'distinguishes rejected second native %s tool arguments (%s) from a malformed final document',
+  (protocol, subcode) =>
     Effect.runPromise(
       Effect.forEach([false, true], (malformedFinal) => {
         let reviewRequests = 0;
@@ -2478,14 +2488,17 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
                     path: 'run.ts',
                     startLine: 3,
                     endLine: 3,
-                    ...(extra ? { unrecognized: true } : {}),
+                    ...(extra ? { unrecognized: 'private-rejected-argument' } : {}),
                   });
                 if (reviewRequests === 1 || (reviewRequests === 2 && !malformedFinal)) {
                   const calls =
                     reviewRequests === 1
                       ? [
                           { id: 'first-valid', arguments: argumentsFor(false) },
-                          { id: 'second-invalid', arguments: argumentsFor(true) },
+                          {
+                            id: 'second-invalid',
+                            arguments: subcode === 'json-syntax' ? argumentsFor(true).slice(0, -1) : argumentsFor(true),
+                          },
                         ]
                       : [{ id: 'corrected', arguments: argumentsFor(false) }];
                   return protocol === 'openai-responses'
@@ -2550,8 +2563,8 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
               expect(report.records[0]!.attempts[0]!.failure).toMatchObject({
                 code: 'model-output-schema',
                 rejection: {
-                  subcode: 'json-schema',
-                  keyword: 'additionalProperties',
+                  subcode,
+                  ...(subcode === 'json-schema' ? { keyword: 'additionalProperties' } : {}),
                   path:
                     protocol === 'openai-responses'
                       ? '/output/1/arguments'
@@ -2565,7 +2578,9 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
               expect(correction).toContain('entire rejected tool-call batch was not executed');
               expect(correction).toContain('first-valid');
               expect(correction).toContain('second-invalid');
-              expect(correction).toContain('unrecognized');
+              expect(correction).toContain('private-rejected-argument');
+              expect(raw).not.toContain('private-rejected-argument');
+              expect(raw).not.toContain('second-invalid');
               expect(correction.match(/tool-arguments-invalid/gu)).toHaveLength(2);
               expect(report.records[0]!.attempts[1]).toMatchObject(
                 malformedFinal

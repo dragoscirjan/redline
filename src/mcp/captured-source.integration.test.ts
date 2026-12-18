@@ -222,6 +222,8 @@ describe('captured-source review tools', () => {
     ['search', 'added'],
     ['search', 'deleted'],
     ['search', 'renamed'],
+    ['search', 'enlarged'],
+    ['search', 'binary'],
   ] as const)('rejects %s completeness after a captured file is %s', async (name, change) => {
     const captured = await capture();
     const head = 'a'.repeat(40);
@@ -238,6 +240,8 @@ describe('captured-source review tools', () => {
     };
     if (change === 'added') await writeFile(join(captured.sourceDirectory, 'extra.ts'), 'extra needle\n');
     else if (change === 'deleted') await rm(join(captured.sourceDirectory, 'example.ts'));
+    else if (change === 'enlarged' || change === 'binary')
+      await writeFile(join(captured.sourceDirectory, 'example.ts'), change === 'binary' ? '\0' : 'x'.repeat(524289));
     else await rename(join(captured.sourceDirectory, 'example.ts'), join(captured.sourceDirectory, 'renamed.ts'));
     const args = name === 'list_files' ? { prefix: '', limit: 100 } : { query: 'needle', limit: 100 };
     await expect(dispatch(bound, { kind: 'capture', name, arguments: args })).rejects.toThrow('capture-changed');

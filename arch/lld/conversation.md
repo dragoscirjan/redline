@@ -23,7 +23,7 @@ The local allowance belongs to the active file review or warmup, regardless of w
 
 A correctable captured-tool failure supplies safe result messages for all pending native calls, marks unexecuted calls as such, retains a checkpoint and returns control to the engine. It does not execute the rest of the rejected batch.
 
-For a missing `read_file` path, `callCapturedTool` in `src/mcp/captured-source.ts` checks the head and source hashes. The requested path must have no admitted head hash. The current inventory and manifest must match their stored hashes, and the manifest must not require this path. Only then can `source-not-captured` use the file's one correction. Lost admitted source, missing required source and unverifiable captures remain blocking.
+For a missing `read_file` path, `callCapturedTool` in `src/mcp/captured-source.ts` checks the head and source hashes. The requested path must have no admitted head hash. The current inventory and manifest must match their stored hashes, and the manifest must not require this path. Only then can `source-not-captured` use the file's one correction. Unsafe paths, lost admitted source, missing required source and unverifiable captures remain blocking. A search cannot skip admitted text that becomes binary or exceeds the capture limit.
 
 ## Native boundary
 

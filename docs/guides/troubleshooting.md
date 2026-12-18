@@ -113,8 +113,9 @@ source checks. It is not a fallback or a schema repair.
 
 For `capture_read_file`, `source-not-captured` means the model requested a
 path outside the captured file list. Redline can ask the model to use an
-available path instead. A missing required file or the loss of a captured file
-blocks that review. Redline never reads the live checkout to fill the gap.
+available path instead. Unsafe paths, missing required files, and lost or
+modified captured files block that review. Redline never reads the live
+checkout to fill the gap.
 Check [capture limits](./select-changes.md) if a changed file is missing.
 
 An argument error in a native tool call rejects the entire batch before any

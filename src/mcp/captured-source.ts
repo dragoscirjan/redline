@@ -255,15 +255,22 @@ export const callCapturedTool = Effect.fnUntraced(function* (
       const matches: { path: string; line: number; text: string }[] = [];
       let omitted = inventory.inert;
       let capped = false;
+      const readLimit = Math.min(MAX_CAPTURED_SOURCE_BYTES, allowance.limits.messageBytes);
       outer: for (const sourcePath of inventory.paths) {
-        const source = yield* read(
-          capture.sourceDirectory,
-          sourcePath,
-          Math.min(MAX_CAPTURED_SOURCE_BYTES, allowance.limits.messageBytes),
-        ).pipe(
+        const source = yield* read(capture.sourceDirectory, sourcePath, readLimit).pipe(
           Effect.catchIf(
             (error) => error instanceof McpFailure && ['binary-source', 'source-byte-limit'].includes(error.code),
-            () => Effect.void,
+            (error) => {
+              if (capture.sourceHashes === undefined) return Effect.void;
+              // Every path in the bound search inventory was admitted as text within the capture limit.
+              if (
+                error instanceof McpFailure &&
+                error.code === 'source-byte-limit' &&
+                readLimit < MAX_CAPTURED_SOURCE_BYTES
+              )
+                return Effect.fail(error);
+              return Effect.fail(new McpFailure('capture-changed'));
+            },
           ),
         );
         if (source === undefined) {

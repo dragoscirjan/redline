@@ -47,6 +47,7 @@ export async function reviewFixture(
     baseFiles?: Readonly<Record<string, string | Uint8Array>>;
     candidateForRequest?: (request: Readonly<Record<string, unknown>>, fileId: string) => unknown;
     reviewResponse?: Readonly<Record<string, unknown>>;
+    reviewResponseForRequest?: (request: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>;
     reviewFailure?: { readonly status: number; readonly message: string };
   } = {},
 ) {
@@ -218,6 +219,7 @@ export async function reviewFixture(
                     })),
                   }
                 : {}),
+              ...(review ? options.reviewResponseForRequest?.(body) : {}),
             }
           : {
               id: 'fixture',
@@ -232,6 +234,7 @@ export async function reviewFixture(
               ],
               usage: { prompt_tokens: 5, completion_tokens: 10, total_tokens: 15 },
               ...(review ? options.reviewResponse : {}),
+              ...(review ? options.reviewResponseForRequest?.(body) : {}),
             },
       ),
     );

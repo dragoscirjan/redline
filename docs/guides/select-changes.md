@@ -88,7 +88,7 @@ working-tree policy changes cannot select their own eligibility. Binary files,
 lock files and generated/vendor directories are excluded deterministically.
 Do not confuse an excluded file with a reviewed clean file.
 
-Capture has fixed source bounds, including 128 KiB per materialized source file,
+Capture has fixed source bounds, including 512 KiB per materialized source file,
 20,000 source/changed files or refs, and 256 MiB each for source and bundle bytes.
 Oversized regular source files are omitted and counted. Required changed-source
 omissions block completion. Unrelated context omissions remain visible but do

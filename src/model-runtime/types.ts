@@ -104,6 +104,7 @@ export const TOOL_FAILURE_CODES = [
   'invalid-arguments',
   'invalid-name',
   'source-missing',
+  'source-not-captured',
   'access-denied',
   'capture-changed',
   'symlink-denied',

@@ -136,6 +136,27 @@ it('shows the actual missing document fields in the default CLI omission summary
   }
 });
 
+it('distinguishes an uncaptured optional lookup from lost evidence without printing the requested path', () =>
+  Effect.acquireUseRelease(
+    Effect.tryPromise(() =>
+      presentationFixture(undefined, {
+        reviewToolName: 'capture_read_file',
+        reviewToolArguments: { path: 'private-lookup.ts', startLine: 1, endLine: 1 },
+        repeatReviewTools: true,
+      }),
+    ),
+    (fixture) =>
+      Effect.sync(() => {
+        const { projection } = fixture.result;
+        if (projection === undefined) throw new Error('Missing projection');
+        for (const output of [formatCliReview(projection, { columns: 200 }), formatFileReview(projection)]) {
+          expect(output).toContain('The requested path was not part of the captured source');
+          expect(output).not.toContain('private-lookup.ts');
+        }
+      }),
+    (fixture) => Effect.promise(() => fixture.close()),
+  ).pipe(Effect.runPromise));
+
 it('explains captured-tool failures in the default CLI summary and Markdown', async () => {
   const fixture = await presentationFixture(
     undefined,

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { Effect, Exit } from 'effect';
 import { buildBundle, MAX_CAPTURE_FILES, type BundleGit } from '../context-bundle.ts';
-import { fileOperation } from './files.ts';
+import { fileOperation, MAX_CAPTURED_SOURCE_BYTES } from './files.ts';
 import {
   executable,
   GitCommand,
@@ -359,7 +359,7 @@ const exportSnapshot = Effect.fnUntraced(function* (git: GitCommand, revision: s
       continue;
     }
     const size = Number((yield* decodeGit(yield* git.run(['cat-file', '-s', entry.oid]))).trim());
-    if (!Number.isSafeInteger(size) || size > 128 * 1024) {
+    if (!Number.isSafeInteger(size) || size > MAX_CAPTURED_SOURCE_BYTES) {
       omittedPaths.add(entry.path);
       continue;
     }

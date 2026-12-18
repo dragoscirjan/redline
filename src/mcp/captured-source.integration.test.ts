@@ -38,6 +38,86 @@ function dispatch(captured: CapturedRevision, request: ReviewToolCall, client = 
 }
 
 describe('captured-source review tools', () => {
+  it.each([524288, 524289])('enforces the independent 512 KiB captured read bound at %i bytes', (bytes) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const captured = yield* Effect.tryPromise(() => capture());
+        yield* Effect.tryPromise(() =>
+          writeFile(join(captured.sourceDirectory, 'bounded.ts'), 'line\n' + 'x'.repeat(bytes - 5)),
+        );
+        const result = yield* Effect.result(
+          Effect.scoped(
+            new ToolDispatcher().call(
+              {
+                kind: 'capture',
+                name: 'read_file',
+                arguments: { path: 'bounded.ts', startLine: 1, endLine: 1 },
+              },
+              { capture: captured, mcp: new McpClient({ profile: 'local' }), sessions: new Map() },
+            ),
+          ),
+        );
+        expect(result).toMatchObject(
+          bytes === 524288 ? { success: { content: { text: 'line\n' } } } : { failure: { code: 'source-byte-limit' } },
+        );
+      }),
+    ),
+  );
+
+  it.each(['never-admitted', 'required', 'unknown-admission', 'lost-inventory', 'changed-manifest'] as const)(
+    'corrects a missing path only with intact optional-path admission evidence: %s',
+    (state) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const captured = yield* Effect.tryPromise(() => capture());
+          const head = 'a'.repeat(40);
+          const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+          const manifest = JSON.stringify({
+            version: 2,
+            head,
+            files: state === 'required' ? [{ newPath: 'absent.ts', reviewed: true }] : [],
+          });
+          yield* Effect.tryPromise(() => writeFile(join(captured.reviewDirectory, 'manifest.json'), manifest));
+          const sourceHashes = new Map([
+            [JSON.stringify(['manifest']), hash(manifest)],
+            [JSON.stringify(['inventory', head]), hash(JSON.stringify(['example.ts', 'nested/other.ts']))],
+          ]);
+          if (state === 'unknown-admission') sourceHashes.delete(JSON.stringify(['inventory', head]));
+          if (state === 'lost-inventory')
+            yield* Effect.tryPromise(() => rm(join(captured.sourceDirectory, 'example.ts')));
+          if (state === 'changed-manifest')
+            yield* Effect.tryPromise(() => writeFile(join(captured.reviewDirectory, 'manifest.json'), '{}'));
+          const bound = {
+            ...captured,
+            sourceHashes,
+            contextSnapshot: { repository: '/synthetic', base: 'b'.repeat(40), head },
+          };
+          const result = yield* Effect.result(
+            Effect.scoped(
+              new ToolDispatcher().call(
+                {
+                  kind: 'capture',
+                  name: 'read_file',
+                  arguments: { path: 'absent.ts', startLine: 1, endLine: 1 },
+                },
+                { capture: bound, mcp: new McpClient({ profile: 'local' }), sessions: new Map() },
+              ),
+            ),
+          );
+          expect(result).toMatchObject({
+            failure: {
+              code:
+                state === 'never-admitted'
+                  ? 'source-not-captured'
+                  : state === 'lost-inventory' || state === 'changed-manifest'
+                    ? 'capture-changed'
+                    : 'source-missing',
+            },
+          });
+        }),
+      ),
+  );
+
   it('keeps captured tools available after two minutes without refreshing the shared client', async () => {
     const captured = await capture();
     const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
@@ -142,6 +222,8 @@ describe('captured-source review tools', () => {
     ['search', 'added'],
     ['search', 'deleted'],
     ['search', 'renamed'],
+    ['search', 'enlarged'],
+    ['search', 'binary'],
   ] as const)('rejects %s completeness after a captured file is %s', async (name, change) => {
     const captured = await capture();
     const head = 'a'.repeat(40);
@@ -158,6 +240,8 @@ describe('captured-source review tools', () => {
     };
     if (change === 'added') await writeFile(join(captured.sourceDirectory, 'extra.ts'), 'extra needle\n');
     else if (change === 'deleted') await rm(join(captured.sourceDirectory, 'example.ts'));
+    else if (change === 'enlarged' || change === 'binary')
+      await writeFile(join(captured.sourceDirectory, 'example.ts'), change === 'binary' ? '\0' : 'x'.repeat(524289));
     else await rename(join(captured.sourceDirectory, 'example.ts'), join(captured.sourceDirectory, 'renamed.ts'));
     const args = name === 'list_files' ? { prefix: '', limit: 100 } : { query: 'needle', limit: 100 };
     await expect(dispatch(bound, { kind: 'capture', name, arguments: args })).rejects.toThrow('capture-changed');

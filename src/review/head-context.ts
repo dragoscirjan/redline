@@ -3,7 +3,12 @@ import type { Dirent } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
 import { posix } from 'node:path';
 import { Effect } from 'effect';
-import { forEachDirectoryEntry, readCapturedTextEffect, safeCapturedPathEffect } from '../revision-source/files.ts';
+import {
+  MAX_CAPTURED_SOURCE_BYTES,
+  forEachDirectoryEntry,
+  readCapturedTextEffect,
+  safeCapturedPathEffect,
+} from '../revision-source/files.ts';
 import type { ReviewBundle } from './bundle.ts';
 // Bounded lexical discovery adapted from the parked static-head fallback.
 export interface RelatedSpan {
@@ -19,7 +24,7 @@ const LIMITS = {
   files: 512,
   directories: 256,
   depth: 12,
-  fileBytes: 128 * 1024,
+  fileBytes: MAX_CAPTURED_SOURCE_BYTES,
   totalBytes: 8 * 1024 * 1024,
   imports: 32,
   importLineCharacters: 1_024,

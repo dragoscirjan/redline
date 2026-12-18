@@ -3,6 +3,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { Effect } from 'effect';
 import {
+  MAX_CAPTURED_SOURCE_BYTES,
   fileOperation,
   forEachDirectoryEntry,
   readCapturedTextEffect,
@@ -147,7 +148,41 @@ export const callCapturedTool = Effect.fnUntraced(function* (
       };
     });
     if (end < start) return yield* Effect.fail(new McpFailure('invalid-line-range'));
-    const source = yield* read(capture.sourceDirectory, sourcePath);
+    const source = yield* read(
+      capture.sourceDirectory,
+      sourcePath,
+      Math.min(MAX_CAPTURED_SOURCE_BYTES, allowance.limits.messageBytes),
+    ).pipe(
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          const head = capture.contextSnapshot?.head;
+          const hashes = capture.sourceHashes;
+          if (
+            !('code' in error) ||
+            error.code !== 'ENOENT' ||
+            head === undefined ||
+            hashes === undefined ||
+            hashes.has(JSON.stringify([head, sourcePath])) ||
+            !hashes.has(JSON.stringify(['inventory', head])) ||
+            !hashes.has(JSON.stringify(['manifest']))
+          )
+            return yield* Effect.fail(error);
+          // Missing optional paths are correctable only while admission evidence remains intact.
+          const inventory = yield* files(capture.sourceDirectory, allowance, signal);
+          if (inventory.inert !== 0) return yield* Effect.fail(new McpFailure('capture-changed'));
+          yield* check(['inventory', head], JSON.stringify(inventory.paths));
+          const raw = yield* read(capture.reviewDirectory, 'manifest.json', allowance.limits.transportBytes);
+          yield* check(['manifest'], raw);
+          const required = yield* checked(() => {
+            const manifest = record(JSON.parse(raw));
+            if (manifest.head !== head || !Array.isArray(manifest.files) || manifest.files.length > 20_000)
+              throw new McpFailure('invalid-manifest');
+            return manifest.files.map(record).some((file) => file.newPath === sourcePath && file.reviewed !== false);
+          });
+          return yield* Effect.fail(required ? error : new McpFailure('source-not-captured'));
+        }),
+      ),
+    );
     yield* check([capture.contextSnapshot?.head, sourcePath], source);
     const lines = source.match(/[^\n]*\n|[^\n]+$/gu) ?? [];
     if (start > lines.length && !(lines.length === 0 && start === 1))
@@ -220,11 +255,22 @@ export const callCapturedTool = Effect.fnUntraced(function* (
       const matches: { path: string; line: number; text: string }[] = [];
       let omitted = inventory.inert;
       let capped = false;
+      const readLimit = Math.min(MAX_CAPTURED_SOURCE_BYTES, allowance.limits.messageBytes);
       outer: for (const sourcePath of inventory.paths) {
-        const source = yield* read(capture.sourceDirectory, sourcePath).pipe(
+        const source = yield* read(capture.sourceDirectory, sourcePath, readLimit).pipe(
           Effect.catchIf(
             (error) => error instanceof McpFailure && ['binary-source', 'source-byte-limit'].includes(error.code),
-            () => Effect.void,
+            (error) => {
+              if (capture.sourceHashes === undefined) return Effect.void;
+              // Every path in the bound search inventory was admitted as text within the capture limit.
+              if (
+                error instanceof McpFailure &&
+                error.code === 'source-byte-limit' &&
+                readLimit < MAX_CAPTURED_SOURCE_BYTES
+              )
+                return Effect.fail(error);
+              return Effect.fail(new McpFailure('capture-changed'));
+            },
           ),
         );
         if (source === undefined) {

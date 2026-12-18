@@ -19,6 +19,7 @@ import { pathToFileURL } from 'node:url';
 import { Effect } from 'effect';
 import { execaSync } from 'execa';
 import { afterEach, describe, expect, it } from 'vitest';
+import { loadAuthoritativeContext, loadReviewBundle } from '../review/bundle.ts';
 import { GitRevisionSource } from './git.ts';
 import { executable, repositoryRootEffect } from './process.ts';
 
@@ -800,9 +801,65 @@ process.exit(result.status ?? 1);
     }
   });
 
+  it.each([524288, 524289])('captures source up to exactly 512 KiB: %i bytes', (bytes) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const fixture = yield* Effect.tryPromise(() => repository());
+        yield* Effect.tryPromise(() => writeFile(join(fixture.directory, 'large.ts'), 'x'.repeat(bytes)));
+        fixture.git('add', '.');
+        fixture.git('commit', '--quiet', '-m', 'bounded source');
+        yield* Effect.acquireUseRelease(
+          Effect.tryPromise(() =>
+            new GitRevisionSource(
+              {
+                repository: fixture.directory,
+                base: fixture.head,
+                target: { kind: 'revision', head: 'HEAD', comparison: 'direct' },
+                outputDirectory: join(fixture.root, 'capture'),
+              },
+              fixture.environment,
+            ).capture(new AbortController().signal),
+          ),
+          (captured) =>
+            Effect.gen(function* () {
+              expect(captured.coverage?.omittedSourceFiles).toBe(bytes === 524288 ? 0 : 1);
+              const observed = yield* Effect.gen(function* () {
+                if (bytes === 524288) {
+                  const source = yield* Effect.tryPromise(() => readFile(join(captured.sourceDirectory, 'large.ts')));
+                  const bundle = yield* loadReviewBundle(captured);
+                  const file = bundle.manifest.files.find((file) => file.newPath === 'large.ts');
+                  const authority = yield* loadAuthoritativeContext(bundle, file?.id ?? '', 'defects', []);
+                  return {
+                    capturedBytes: source.length,
+                    admittedBytes: authority.sources.find((source) => source.path === 'large.ts')?.text.length,
+                  };
+                }
+                const missing = yield* Effect.result(
+                  Effect.tryPromise(() => lstat(join(captured.sourceDirectory, 'large.ts'))),
+                );
+                yield* Effect.tryPromise(() =>
+                  writeFile(join(captured.sourceDirectory, 'large.ts'), 'x'.repeat(bytes)),
+                );
+                return { missing, oversized: yield* Effect.result(loadReviewBundle(captured)) };
+              });
+              expect(observed).toMatchObject(
+                bytes === 524288
+                  ? { capturedBytes: 524288, admittedBytes: 524288 }
+                  : {
+                      missing: { failure: { cause: { code: 'ENOENT' } } },
+                      oversized: { failure: { code: 'source-byte-limit' } },
+                    },
+              );
+            }),
+          (captured) => Effect.promise(() => captured.dispose()),
+        );
+      }),
+    ),
+  );
+
   it('records omitted oversized source spans instead of presenting complete source coverage', async () => {
     const fixture = await repository();
-    await writeFile(join(fixture.directory, 'large.ts'), 'x'.repeat(128 * 1024 + 1));
+    await writeFile(join(fixture.directory, 'large.ts'), 'x'.repeat(512 * 1024 + 1));
     fixture.git('add', '.');
     fixture.git('commit', '--quiet', '-m', 'large source');
     const captured = await new GitRevisionSource(

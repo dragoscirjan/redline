@@ -1,7 +1,7 @@
 ---
 docId: L02
 verified: "95b4c2d30a4f1211aff79074358dda4201be4960"
-updatedFor: "issue-330 based on ddc8772"
+updatedFor: "issue-354 based on 12bc082"
 status: implemented
 ---
 
@@ -38,7 +38,7 @@ Working-file fingerprints, index bytes, HEAD and shallow-history boundaries are 
 
 ## Bounds and side effects
 
-Worktree reads reject unsafe paths and unsupported file states. Head export omits blobs above 128 KiB; required changed-file omissions later prevent completion. Capture has separate file/total-byte bounds; [bundle validation](./bundle.md) adds its own admission checks.
+Worktree reads reject unsafe paths and unsupported file states. Head export omits blobs above 512 KiB. Required changed-file omissions prevent completion. `MAX_CAPTURED_SOURCE_BYTES` in `src/revision-source/files.ts` also bounds bundle loading, authoritative head reads, static context and captured reads and searches. Capture has separate file/total-byte bounds; [bundle validation](./bundle.md) adds its own admission checks.
 
 Only scratch metadata and the new output are written. No source checkout changes, hooks, external diff/filter execution or submodule checkout occurs.
 

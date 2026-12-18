@@ -83,7 +83,6 @@ it('explains a file-local tool refusal without inventing a global count denomina
     },
     async (fixture) => {
       fixture.configuration.mcp = [];
-      Reflect.deleteProperty(fixture.configuration.run, 'maxToolCalls');
       Object.assign(fixture.configuration.review, { maxToolCallsPerFile: 1 });
     },
   );
@@ -277,7 +276,6 @@ it('groups recorded omission reasons without listing every file or implying a cl
     fixture.head = fixture.git('rev-parse', 'HEAD');
     Object.assign(fixture.configuration.run, {
       maxModelCalls: 39,
-      maxToolCalls: 50,
       maxOutputTokens: 100000,
       timeout: 600000,
       maxRequest: 16777216,

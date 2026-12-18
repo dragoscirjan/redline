@@ -6,7 +6,7 @@ import { rejectionText, terminalText, toolFailureText } from './text.ts';
 type PresentationRecord = ReviewPresentation['records'][number];
 const omissionReasons: ReadonlyMap<string, string> = new Map([
   ['budget-model-calls', 'The shared model-call limit prevented further requests. Check run.maxModelCalls.'],
-  ['budget-tool-calls', 'The shared tool-call limit prevented further tool use. Check run.maxToolCalls.'],
+  ['budget-tool-calls', 'A tool-call allowance prevented further tool use. Numeric refusal details were not recorded.'],
   [
     'budget-output-tokens',
     'The shared output-token allowance prevented another response. Numeric refusal details were not recorded. This is not an account-balance error. Check run.maxOutputTokens.',
@@ -37,10 +37,13 @@ const omissionReasons: ReadonlyMap<string, string> = new Map([
 
 export function budgetText(budget: BudgetDiagnostic): string {
   const amount = `${Math.ceil(budget.used)} / ${budget.limit} ${budget.unit}`;
-  if (budget.resource === 'tool-calls' && (budget.scope === 'file' || budget.scope === 'warmup')) {
-    const setting = budget.scope === 'file' ? 'review.maxToolCallsPerFile' : 'warmup.maxToolCalls';
-    const label = budget.scope === 'file' ? 'File' : 'Warmup';
-    return `${label} tool-call allowance reached: ${amount}; next operation needs ${budget.requested} more. Check ${setting}.`;
+  if (budget.resource === 'tool-calls') {
+    if (budget.scope === 'file' || budget.scope === 'warmup') {
+      const setting = budget.scope === 'file' ? 'review.maxToolCallsPerFile' : 'warmup.maxToolCalls';
+      const label = budget.scope === 'file' ? 'File' : 'Warmup';
+      return `${label} tool-call allowance reached: ${amount}; next operation needs ${budget.requested} more. Check ${setting}.`;
+    }
+    return `Recorded tool-call limit reached: ${amount}; next operation needs ${budget.requested} more. This report used a retired run-wide limit.`;
   }
   if (budget.resource === 'output-tokens') {
     if (budget.scope === 'response')
@@ -51,7 +54,6 @@ export function budgetText(budget: BudgetDiagnostic): string {
   }
   const settings = {
     'model-calls': 'run.maxModelCalls',
-    'tool-calls': 'run.maxToolCalls',
     'request-bytes': 'run.maxRequestBytes',
     'response-bytes': 'run.maxResponseBytes',
     'conversation-bytes': 'run.maxConversationBytes',
@@ -115,6 +117,7 @@ export function selectionSummary(report: ReviewPresentation): string | undefined
 export function budgetSummary(report: ReviewPresentation): readonly string[] {
   const { usage } = report;
   const limits = usage.limits;
+  const recordedToolLimit: unknown = limits === undefined ? undefined : Reflect.get(limits, 'maxToolCalls');
   const responses = [
     ...new Set(
       report.records.flatMap((record) =>
@@ -128,7 +131,7 @@ export function budgetSummary(report: ReviewPresentation): readonly string[] {
     ...(limits === undefined
       ? ['Run limits were not recorded in this older report.']
       : [
-          `Model calls: ${usage.modelCalls} / ${limits.maxModelCalls}. Tool calls: ${usage.toolCalls}${limits.maxToolCalls === undefined ? ' (no global count cap)' : ` / ${limits.maxToolCalls}`}.`,
+          `Model calls: ${usage.modelCalls} / ${limits.maxModelCalls}. Tool calls: ${usage.toolCalls}${typeof recordedToolLimit === 'number' ? ` / ${recordedToolLimit}` : ' (no global count cap)'}.`,
           `Time: ${Math.max(0, Math.round(limits.timeoutMs - usage.remainingMs))} / ${limits.timeoutMs} ms; ${Math.round(usage.remainingMs)} ms remaining.`,
         ]),
     ...(usage.unknownModelCalls === 0

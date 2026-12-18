@@ -205,11 +205,11 @@ tool allowance. File-local tool refusals use `resource: "tool-calls"` and do not
 cancel other files' local allowances. Units are `tokens`, `calls`, `bytes` or
 `ms`, never money.
 
-Within a recorded `usage.limits`, omission of `maxToolCalls` means no global
-tool-count cap was selected. It does not mean the overall run is unbounded:
-local file/warmup tool allowances and other shared limits still apply.
-`usage.toolCalls` remains the combined admitted-operation count. An older report
-with no `usage.limits` has unknown limits, which is a different case.
+New reports omit `maxToolCalls` from `usage.limits` because there is no run-wide
+tool-count cap. Local file/warmup tool allowances and other shared limits still
+apply. `usage.toolCalls` remains the combined admitted-operation count. Historical
+reports can still record the retired global limit, but it is no longer accepted
+in configuration. An older report with no `usage.limits` has unknown limits.
 
 These fields are optional for older version-4 aggregates and version-6 file
 records. Missing values cannot be reconstructed. Files with no admitted request

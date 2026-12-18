@@ -93,8 +93,17 @@ describe('trusted local configuration', () => {
     expect(parsed.run).not.toHaveProperty('maxToolCalls');
   });
 
+  it.each([0, 50, '1k'])('rejects the removed run.maxToolCalls setting %s', (maxToolCalls) => {
+    const result = Effect.runSync(
+      Effect.result(parseConfigurationEffect({ model: localConfiguration().model, run: { maxToolCalls } })),
+    );
+    expect(result).toMatchObject({
+      _tag: 'Failure',
+      failure: { code: 'config-invalid-value', field: 'run' },
+    });
+  });
+
   it.each([
-    ['run', 'maxToolCalls'],
     ['review', 'maxToolCallsPerFile'],
     ['warmup', 'maxToolCalls'],
   ] as const)('reports nonfinite tool counts at %s.%s with a zero minimum', (group, key) => {
@@ -131,14 +140,13 @@ describe('trusted local configuration', () => {
     }
   });
 
-  it('parses independent local overrides without rewriting an explicit legacy global cap', () => {
+  it('parses independent local tool-count overrides', () => {
     const parsed = parseConfiguration({
       model: localConfiguration().model,
-      run: { maxToolCalls: 50 },
       review: { maxToolCallsPerFile: '1k' },
       warmup: { maxToolCalls: 0 },
     });
-    expect(parsed.run.maxToolCalls).toBe(50);
+    expect(parsed.run).not.toHaveProperty('maxToolCalls');
     expect(parsed.review.maxToolCallsPerFile).toBe(1000);
     expect(parsed.warmup.maxToolCalls).toBe(0);
   });
@@ -196,11 +204,11 @@ describe('trusted local configuration', () => {
   it('normalizes decimal counts without interpreting million as milli or minutes', () => {
     const parsed = parseConfiguration({
       model: { ...localConfiguration().model, controls: { maxOutputTokens: '1m' } },
-      run: { maxModelCalls: '1K', maxToolCalls: '0', maxOutputTokens: '2M' },
+      run: { maxModelCalls: '1K', maxOutputTokens: '2M' },
       review: { concurrency: '1k', maxAttempts: '1.5k' },
     });
     expect(parsed.model.controls.maxOutputTokens).toBe(1000000);
-    expect(parsed.run).toMatchObject({ maxModelCalls: 1000, maxToolCalls: 0, maxOutputTokens: 2000000 });
+    expect(parsed.run).toMatchObject({ maxModelCalls: 1000, maxOutputTokens: 2000000 });
     expect(parsed.review).toMatchObject({ concurrency: 1000, maxAttempts: 1500 });
   });
 
@@ -263,8 +271,8 @@ describe('trusted local configuration', () => {
     expect(
       parseConfiguration({
         model: { ...localConfiguration().model, controls: {} },
-        run: { maxToolCalls: `1${suffix}` },
-      }).run.maxToolCalls,
+        review: { maxToolCallsPerFile: `1${suffix}` },
+      }).review.maxToolCallsPerFile,
     ).toBe(expected);
   });
 
@@ -277,7 +285,7 @@ describe('trusted local configuration', () => {
     ).toThrow('Invalid local review configuration');
     const parsed = parseConfiguration({
       model: { ...localConfiguration().model, controls: { limits: { toolTimeout: '1.5s', maxToolResult: '0.5KiB' } } },
-      run: { timeout: '1m30s', maxToolCalls: '0' },
+      run: { timeout: '1m30s' },
       review: { timeoutIncrement: '0s' },
     });
     expect(parsed.run.timeoutMs).toBe(90000);
@@ -489,18 +497,17 @@ describe('trusted local configuration', () => {
         ...config.model,
         controls: { limits: { timeout: 3000000 }, reasoning: { effort: 'high' } },
       },
-      run: { maxToolCalls: 0 },
-      review: { timeoutIncrement: 0 },
+      review: { maxToolCallsPerFile: 0, timeoutIncrement: 0 },
       warmup: { indexing: {} },
     };
     const before = JSON.stringify(input);
     const parsed = parseConfiguration(input);
-    expect(parsed.run).toMatchObject({ timeoutMs: 1200000, maxToolCalls: 0, maxOutputTokens: 20000 });
+    expect(parsed.run).toMatchObject({ timeoutMs: 1200000, maxOutputTokens: 20000 });
     expect(parsed.review).toEqual({
       findingScope: 'defects',
       concurrency: 1,
       maxAttempts: 2,
-      maxToolCallsPerFile: 100,
+      maxToolCallsPerFile: 0,
       timeoutIncrementMs: 0,
     });
     expect(parsed.model.controls).toEqual({
@@ -574,7 +581,6 @@ describe('trusted local configuration', () => {
     Object.assign(config.run, {
       timeout: 3_000_000_000,
       maxModelCalls: 1_000_000,
-      maxToolCalls: 1_000_000,
       maxOutputTokens: 10_000_000,
       maxRequest: 2 ** 40,
       maxResponse: 2 ** 40,
@@ -585,7 +591,6 @@ describe('trusted local configuration', () => {
     expect(parsed.run).toEqual({
       timeoutMs: 3000000000,
       maxModelCalls: 1000000,
-      maxToolCalls: 1000000,
       maxOutputTokens: 10000000,
       maxRequestBytes: 1099511627776,
       maxResponseBytes: 1099511627776,
@@ -694,7 +699,10 @@ describe('trusted local configuration', () => {
       model: { ...config.model, credential: { kind: 'api-key', value: 'literal' } },
     }),
     (config: ReturnType<typeof localConfiguration>) => ({ ...config, review: { ...config.review, concurrency: 0 } }),
-    (config: ReturnType<typeof localConfiguration>) => ({ ...config, run: { ...config.run, maxToolCalls: -1 } }),
+    (config: ReturnType<typeof localConfiguration>) => ({
+      ...config,
+      review: { ...config.review, maxToolCallsPerFile: -1 },
+    }),
     (config: ReturnType<typeof localConfiguration>) => ({ ...config, warmup: { ...config.warmup, extra: true } }),
   ])('rejects unknown, unavailable or invalid trusted settings %#', (change) => {
     expect(() => parseConfiguration(change(localConfiguration()))).toThrow('Invalid local review configuration');

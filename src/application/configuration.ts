@@ -222,7 +222,7 @@ export const parseConfiguration = Effect.fnUntraced(function* (
       }
     });
     const raw = yield* checking(object, value, code);
-    yield* counts(yield* checking(() => raw.run), { ...DEFAULT_CONFIGURATION.run, maxToolCalls: 0 }, 'run');
+    yield* counts(yield* checking(() => raw.run), DEFAULT_CONFIGURATION.run, 'run');
     yield* counts(yield* checking(() => raw.review), DEFAULT_CONFIGURATION.review, 'review');
     yield* counts(yield* checking(() => raw.warmup), DEFAULT_CONFIGURATION.warmup, 'warmup');
     const rawModel: unknown = yield* checking(() => raw.model);
@@ -377,18 +377,13 @@ export const parseConfiguration = Effect.fnUntraced(function* (
     yield* checking(
       keys,
       run,
-      ['timeout', 'maxModelCalls', 'maxToolCalls', 'maxOutputTokens', 'maxRequest', 'maxResponse', 'maxConversation'],
+      ['timeout', 'maxModelCalls', 'maxOutputTokens', 'maxRequest', 'maxResponse', 'maxConversation'],
       code,
       Object.keys(DEFAULT_CONFIGURATION.run),
     );
     const limits: RunLimits = {
       timeoutMs: yield* configurationInteger(run.timeout, 'run.timeout', Number.MAX_SAFE_INTEGER, 1, 'duration'),
       maxModelCalls: yield* configurationInteger(run.maxModelCalls, 'run.maxModelCalls', Number.MAX_SAFE_INTEGER),
-      ...(run.maxToolCalls === undefined
-        ? {}
-        : {
-            maxToolCalls: yield* configurationInteger(run.maxToolCalls, 'run.maxToolCalls', Number.MAX_SAFE_INTEGER, 0),
-          }),
       maxOutputTokens: yield* configurationInteger(run.maxOutputTokens, 'run.maxOutputTokens', Number.MAX_SAFE_INTEGER),
       maxRequestBytes: yield* configurationInteger(
         run.maxRequest,

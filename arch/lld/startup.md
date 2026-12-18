@@ -91,7 +91,7 @@ Library failures become `ConfigurationFailure` in the Effect error channel;
 raw library messages and input strings are not exposed.
 
 Every converted result still passes the shared numeric `integer` contract.
-`run.maxToolCalls`, `review.maxToolCallsPerFile`, `warmup.maxToolCalls` and
+`review.maxToolCallsPerFile`, `warmup.maxToolCalls` and
 `review.timeoutIncrement` permit zero. Fractional,
 non-finite and unsafe-integer results fail. The normalized model output cap
 still cannot exceed the run cap. Configuration failure occurs before credential
@@ -106,7 +106,7 @@ rewrites it, and `saveConfiguration` writes the user's original notation after
 validation. Thus `config get run.timeout --stored` can return `"2m"` while ordinary
 `config get run.timeout` returns `120000`.
 
-For issue #343, `review.maxToolCallsPerFile` and `warmup.maxToolCalls` each default to 100. An omitted `run.maxToolCalls` remains absent in `RunLimits` and effective configuration; explicit legacy values, including zero and 50, retain global meaning. Numeric preflight still inspects that optional legacy path before generic JSON validation, preserving nonfinite range diagnostics. No parser or editor silently rewrites a stored global cap.
+For issue #348, `review.maxToolCallsPerFile` and `warmup.maxToolCalls` retain their defaults of 100. `run.maxToolCalls` is removed from configuration, numeric preflight and `RunLimits`. Explicit legacy values fail normal unknown-setting validation before review. No parser or editor silently rewrites stored configuration. This replaces issue #343's compatibility behavior for explicit global caps.
 
 The existing parser tests cover normalization, removed-key rejection and numeric
 bounds. CLI configuration tests exercise initialization, stored/effective round

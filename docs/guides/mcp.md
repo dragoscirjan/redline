@@ -101,8 +101,8 @@ session, including optional connections. These catalog requests count against
 `warmup.maxToolCalls`, even if the model never calls their tools or discovery is
 cached. They do not consume a file's allowance. Model-requested file-review
 operations use that file's `review.maxToolCallsPerFile` allowance, including when
-they read dependency or caller files. An explicitly configured `run.maxToolCalls`
-also caps the combined whole-run work.
+they read dependency or caller files. There is no combined run-wide tool-count
+cap. Other shared run budgets still apply.
 
 Arguments, names, tool definitions and structured results are validated. The
 schema subset is structural JSON Schema 2020-12, not every MCP schema feature.

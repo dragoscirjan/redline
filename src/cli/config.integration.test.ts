@@ -86,7 +86,6 @@ it('round trips readable quantities through stored and effective suffix-free key
       ['review.timeoutIncrement', '0s', 0],
       ['review.maxToolCallsPerFile', '1k', 1000],
       ['warmup.maxToolCalls', '0k', 0],
-      ['run.maxToolCalls', '0.05k', 50],
     ] as const) {
       expect((await run(home, ['config', 'set', key, notation])).exitCode).toBe(0);
       const stored = await run(home, ['config', 'get', key, '--stored']);
@@ -104,6 +103,7 @@ it('round trips readable quantities through stored and effective suffix-free key
     const path = join(home, '.config/redline/redline.json');
     const before = await readFile(path, 'utf8');
     for (const [key, value] of [
+      ['run.maxToolCalls', '0.05k'],
       ['run.timeoutMs', '120000'],
       ['run.maxRequest', '16Mb'],
       ['run.maxOutputTokens', '3k'],

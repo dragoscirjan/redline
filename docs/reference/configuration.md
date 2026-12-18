@@ -681,8 +681,7 @@ For example, `"1.5s"` is 1500 milliseconds and `"0.5KiB"` is 512 bytes;
   and `GiB`. Casing is strict: `"1MB"` is 1000000 bytes, `"1MiB"` is 1048576
   bytes, and `"1Mb"` fails. Bits are not supported. The trailing `B` is optional;
   use it in examples to make byte quantities explicit.
-- Abbreviated counts apply to `run.maxModelCalls`, `run.maxToolCalls`,
-  `run.maxOutputTokens`, `model.controls.maxOutputTokens`, `review.concurrency`,
+- Abbreviated counts apply to `run.maxModelCalls`, `run.maxOutputTokens`, `model.controls.maxOutputTokens`, `review.concurrency`,
   `review.maxAttempts`, `review.maxToolCallsPerFile` and `warmup.maxToolCalls`. All supported suffixes are `k`/`K` for thousand,
   `m`/`M` for million, `b`/`B` or `g`/`G` for billion, and `t`/`T` for trillion.
   For example, `"20k"` is 20000 and `"1m"` is 1000000. In a duration field,
@@ -693,7 +692,7 @@ MCP arguments and warmup schemas are not reinterpreted. `version` and
 `model.controls.temperature` still require their original numeric types.
 
 All configured timeout/call/token/byte budgets accept normalized safe integers up
-to `9007199254740991`. They must be positive except `run.maxToolCalls`,
+to `9007199254740991`. They must be positive except
 `review.maxToolCallsPerFile`, `warmup.maxToolCalls` and `review.timeoutIncrement`,
 which can be zero. There is no separate Redline
 spending-policy ceiling. These are not monetary or input-token caps. Capture,
@@ -732,28 +731,16 @@ It is not a per-file allowance.
 
 Example: `"maxModelCalls": 20`.
 
-### `run.maxToolCalls`
+### Removed `run.maxToolCalls` {#run-maxtoolcalls}
 
-- Type: nonnegative safe-integer count or readable count string.
-- Required: no.
-- Default: omitted, with no global tool-count cap.
+Remove `maxToolCalls` from the `run` object in existing configurations, including
+files with the previous generated value of 50. Redline rejects this retired
+setting as an unknown key. It does not convert it to a per-file limit.
 
-An optional whole-run ceiling across warmup, catalog discovery, every file,
-retries and corrections. When configured, it applies in addition to
-[`review.maxToolCallsPerFile`](#review-maxtoolcallsperfile) and
-[`warmup.maxToolCalls`](#warmup-maxtoolcalls). All other shared run limits remain
-active when this field is omitted. Reports still count admitted tool operations.
-
-**Migration:** the previous omitted-field default was 50. An existing file that
-explicitly contains `"maxToolCalls": 50` still limits the whole run to 50. Redline
-does not reinterpret that value as a per-file limit or silently raise it. Remove
-the field from your private configuration if you want only the local tool-count
-limits, or deliberately select another whole-run ceiling.
-
-Zero leaves no allowance for any budgeted tool work and can prevent completion.
-This counter does not restrict a server process's host permissions or resources.
-
-Example explicit ceiling: `"maxToolCalls": 100000`. This is not a default.
+Use [`review.maxToolCallsPerFile`](#review-maxtoolcallsperfile) for file reviews
+and [`warmup.maxToolCalls`](#warmup-maxtoolcalls) for warmup and catalog setup.
+There is no run-wide tool-count cap. Other shared run budgets remain active,
+and reports still count all admitted tool operations.
 
 ### `run.maxOutputTokens`
 
@@ -1151,8 +1138,7 @@ captured query witnesses and subsequent review-tool catalog requests. A cached
 catalog lookup still counts as a budgeted operation. Model requests themselves
 use `run.maxModelCalls`, not this counter.
 
-This allowance is separate from every file's tool allowance. An explicit
-`run.maxToolCalls` also applies to the combined work. Exhausting startup warmup
+This allowance is separate from every file's tool allowance. Exhausting startup warmup
 records `model.failure: "warmup-tool-calls"` with scoped warning details and blocks
 file review. Exhaustion during later catalog preparation is recorded in the
 aggregate report's preparation failure; an already saved warmup artifact is not

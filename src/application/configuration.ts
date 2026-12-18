@@ -200,7 +200,11 @@ export const parseConfiguration = Effect.fnUntraced(function* (
     });
   return yield* Effect.gen(function* () {
     // Preserve known numeric paths before the generic JSON guard rejects non-finite numbers.
-    const counts = Effect.fnUntraced(function* (candidate: unknown, numericKeys: readonly string[], prefix: string) {
+    const checkNonfiniteQuantities = Effect.fnUntraced(function* (
+      candidate: unknown,
+      numericKeys: readonly string[],
+      prefix: string,
+    ) {
       if (candidate === null || typeof candidate !== 'object') return;
       if (yield* checking(Array.isArray, candidate)) return;
       for (const key of numericKeys) {
@@ -217,15 +221,19 @@ export const parseConfiguration = Effect.fnUntraced(function* (
       }
     });
     const raw = yield* checking(object, value, code);
-    yield* counts(yield* checking(() => raw.run), runKeys, 'run');
-    yield* counts(yield* checking(() => raw.review), ['concurrency', 'maxAttempts', 'maxToolCallsPerFile'], 'review');
-    yield* counts(yield* checking(() => raw.warmup), ['maxToolCalls'], 'warmup');
+    yield* checkNonfiniteQuantities(yield* checking(() => raw.run), runKeys, 'run');
+    yield* checkNonfiniteQuantities(
+      yield* checking(() => raw.review),
+      ['concurrency', 'maxAttempts', 'maxToolCallsPerFile'],
+      'review',
+    );
+    yield* checkNonfiniteQuantities(yield* checking(() => raw.warmup), ['maxToolCalls'], 'warmup');
     const rawModel: unknown = yield* checking(() => raw.model);
     if (rawModel !== null && typeof rawModel === 'object' && !(yield* checking(Array.isArray, rawModel))) {
       const controls: unknown = yield* checking(Reflect.get, rawModel, 'controls');
-      yield* counts(controls, ['maxOutputTokens'], 'model.controls');
+      yield* checkNonfiniteQuantities(controls, ['maxOutputTokens'], 'model.controls');
       if (controls !== null && typeof controls === 'object' && !(yield* checking(Array.isArray, controls)))
-        yield* counts(
+        yield* checkNonfiniteQuantities(
           yield* checking(Reflect.get, controls, 'limits'),
           Object.keys(DEFAULT_BINDING_CONTROLS.limits),
           'model.controls.limits',

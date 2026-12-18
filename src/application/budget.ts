@@ -152,7 +152,7 @@ export class RunBudget {
         Result.gen(function* () {
           const required = ['timeoutMs', 'maxConversationBytes'] as const;
           const optional = ['maxModelCalls', 'maxOutputTokens', 'maxRequestBytes', 'maxResponseBytes'] as const;
-          yield* data(limits, required, 'invalid-limits', optional);
+          yield* validateDataProperties(limits, required, 'invalid-limits', optional);
           for (const key of required) yield* count(limits[key], 'invalid-limits', 1);
           for (const key of optional) if (Object.hasOwn(limits, key)) yield* count(limits[key], 'invalid-limits', 1);
           return new RunBudget(limits);
@@ -191,7 +191,11 @@ export class RunBudget {
       Effect.fromResult(
         Result.gen(this, function* () {
           yield* this.checkNow();
-          yield* data(input, ['kind', 'outputTokens', 'requestBytes', 'conversationBytes'], 'invalid-usage');
+          yield* validateDataProperties(
+            input,
+            ['kind', 'outputTokens', 'requestBytes', 'conversationBytes'],
+            'invalid-usage',
+          );
           if (input.kind !== 'model' && input.kind !== 'tool')
             return yield* Result.fail(new BudgetFailure('invalid-usage'));
           yield* count(input.outputTokens, 'invalid-usage', input.kind === 'model' ? 1 : 0);
@@ -239,7 +243,7 @@ export class RunBudget {
           try: () => input.usage !== undefined,
           catch: () => new BudgetFailure('invalid-usage'),
         });
-        yield* data(
+        yield* validateDataProperties(
           input,
           !hasUsage ? ['reservation', 'responseBytes'] : ['reservation', 'responseBytes', 'usage'],
           'invalid-usage',
@@ -249,7 +253,7 @@ export class RunBudget {
         if (!Number.isSafeInteger(this.responseBytes + input.responseBytes))
           return yield* Result.fail(new BudgetFailure('invalid-usage'));
         if (input.usage !== undefined) {
-          yield* data(input.usage, usageFields, 'invalid-usage');
+          yield* validateDataProperties(input.usage, usageFields, 'invalid-usage');
           for (const key of usageFields) {
             const value = input.usage[key];
             if (value !== null) yield* count(value, 'invalid-usage');
@@ -274,10 +278,7 @@ export class RunBudget {
           }
           this.reservedOutputTokens = nextReserved;
         }
-        if (this.limits.maxResponseBytes !== undefined && this.responseBytes > this.limits.maxResponseBytes)
-          return yield* Result.fail(this.failure('response-bytes'));
-        if (this.limits.maxOutputTokens !== undefined && this.reservedOutputTokens > this.limits.maxOutputTokens)
-          return yield* Result.fail(this.failure('output-tokens'));
+        yield* this.checkSettledQuotas();
         if (
           input.reservation.kind === 'model' &&
           input.usage?.outputTokens != null &&
@@ -370,14 +371,19 @@ export class RunBudget {
       if (this.cancelled) return yield* Result.fail(new BudgetFailure('cancelled'));
       if (performance.now() - this.started >= this.limits.timeoutMs)
         return yield* Result.fail(this.failure('deadline'));
-      if (this.limits.maxResponseBytes !== undefined && this.responseBytes > this.limits.maxResponseBytes)
-        return yield* Result.fail(this.failure('response-bytes'));
-      if (this.limits.maxOutputTokens !== undefined && this.reservedOutputTokens > this.limits.maxOutputTokens)
-        return yield* Result.fail(this.failure('output-tokens'));
+      yield* this.checkSettledQuotas();
     });
   }
+
+  private checkSettledQuotas(): Result.Result<void, BudgetFailure> {
+    if (this.limits.maxResponseBytes !== undefined && this.responseBytes > this.limits.maxResponseBytes)
+      return Result.fail(this.failure('response-bytes'));
+    if (this.limits.maxOutputTokens !== undefined && this.reservedOutputTokens > this.limits.maxOutputTokens)
+      return Result.fail(this.failure('output-tokens'));
+    return Result.succeed(undefined);
+  }
 }
-function data(
+function validateDataProperties(
   value: unknown,
   fields: readonly string[],
   code: BudgetFailureCode,

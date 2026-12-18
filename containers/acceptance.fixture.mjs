@@ -46,8 +46,6 @@ const configuration = (protocol = 'openai-chat-completions') => ({
         timeout: 20000,
         maxRequest: 1048576,
         maxResponse: 1048576,
-        toolTimeout: 5000,
-        maxToolResult: 65536,
       },
     },
   },
@@ -59,7 +57,7 @@ const configuration = (protocol = 'openai-chat-completions') => ({
     maxResponse: 16777216,
     maxConversation: 2097152,
   },
-  review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrement: 100 },
+  review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2 },
   mcp: [
     {
       id: 'fixture',

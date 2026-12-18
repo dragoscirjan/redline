@@ -242,7 +242,10 @@ it('reviews through the CLI with omitted defaultable sections and no external to
     expect(report.status).toBe('completed');
     expect(report.records[0].outcome).toBe('clean');
     expect(fixture.modelRequests).toHaveLength(2);
-    expect(fixture.modelRequests.every((body) => body.max_completion_tokens === 4096)).toBe(true);
+    expect(fixture.modelRequests.every((body) => body.max_completion_tokens === 16384)).toBe(true);
+    expect(result.stdout).toContain('Model calls: 2.');
+    expect(result.stdout).toContain('Output tokens: 20 reported');
+    expect(result.stdout).not.toContain('undefined');
     expect(fixture.calls).toEqual([]);
     expect(fixture.toolAuthorizations).toEqual([]);
   } finally {

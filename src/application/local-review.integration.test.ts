@@ -77,6 +77,62 @@ it('completes a captured-source review without MCP or an indexing provider', asy
   }
 });
 
+it.each([20, 50])(
+  'completes %s files with default quotas, tool continuations, retries and unknown usage',
+  async (files) => {
+    const calls = new Map<string, number>();
+    const fixture = await reviewFixture(undefined, {
+      reviewToolName: 'capture_read_file',
+      reviewToolArguments: { path: 'run.ts', startLine: 3, endLine: 3 },
+      reviewResponse: { usage: undefined },
+      candidateForRequest: (_request, fileId) => {
+        const count = (calls.get(fileId) ?? 0) + 1;
+        calls.set(fileId, count);
+        return { version: 4, fileId, outcome: count === 2 ? 'invalid' : 'clean', findings: [], contextRequests: [] };
+      },
+    });
+    Object.assign(fixture.configuration, {
+      run: {},
+      review: {},
+      mcp: [],
+      model: { ...fixture.configuration.model, controls: {} },
+    });
+    try {
+      for (let index = 1; index < files; index++)
+        await writeFile(join(fixture.repository, `file-${index}.ts`), `export const value = ${index};\n`);
+      fixture.git('add', '.');
+      fixture.git('commit', '--quiet', '-m', 'large review');
+      fixture.head = fixture.git('rev-parse', 'HEAD');
+      expect((await run(fixture)).status).toBe('completed');
+      const report = parseReviewDocument(
+        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+      );
+      expect(report.coverage).toMatchObject({ complete: true, reviewedFiles: files, omittedFiles: 0 });
+      expect(report.records).toHaveLength(files);
+      expect(report.records.map((record) => ({ outcome: record.outcome, attempts: record.attempts.length }))).toEqual(
+        Array.from({ length: files }, () => ({ outcome: 'clean', attempts: 2 })),
+      );
+      expect(report.records.every((record) => record.attempts.every((attempt) => attempt.timeoutMs === 300000))).toBe(
+        true,
+      );
+      expect(report.usage).toMatchObject({
+        limits: { timeoutMs: 7200000, maxConversationBytes: 8388608 },
+        modelCalls: 1 + 3 * files,
+        toolCalls: files,
+        unknownModelCalls: 3 * files,
+        pendingModelCalls: 0,
+        usage: { outputTokens: null },
+      });
+      expect(report.usage.reservedOutputTokens).toBeGreaterThan(20000);
+      expect(report.usage.limits).not.toHaveProperty('maxOutputTokens');
+      expect(report.usage.limits).not.toHaveProperty('maxModelCalls');
+    } finally {
+      await fixture.close();
+    }
+  },
+  30000,
+);
+
 it('completes sixty tool operations within a file allowance without a global count cap', async () => {
   const fixture = await reviewFixture(undefined, {
     reviewToolName: 'capture_read_file',
@@ -324,7 +380,6 @@ it('honors and persists a configured retry allowance beyond five attempts', asyn
   };
   const fixture = await reviewFixture(undefined, options);
   fixture.configuration.review.maxAttempts = 6;
-  fixture.configuration.review.timeoutIncrement = 3000000;
   fixture.configuration.mcp = [];
   try {
     expect((await run(fixture)).status).toBe('completed');
@@ -1971,8 +2026,6 @@ it('launches one stdio MCP server for concurrent model conversations and closes 
       credentials: {},
     },
   });
-  Reflect.deleteProperty(fixture.configuration.model.controls.limits, 'toolTimeout');
-  Reflect.deleteProperty(fixture.configuration.model.controls.limits, 'maxToolResult');
   try {
     await writeFile(join(fixture.repository, 'other.ts'), 'export const other = 1;\n');
     fixture.git('add', 'other.ts');
@@ -2904,7 +2957,7 @@ it('records exact configured request timeouts and elapsed time without mistaking
         throw new Error('Review ended before the retry');
       }),
     ]);
-    await vi.advanceTimersByTimeAsync(2100);
+    await vi.advanceTimersByTimeAsync(2000);
     expect((await pending).status).toBe('incomplete');
     const review = parseReviewDocument(
       JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
@@ -2918,8 +2971,8 @@ it('records exact configured request timeouts and elapsed time without mistaking
         failure: { stage: 'model', code: 'model-timeout' },
       },
       {
-        timeoutMs: 2100,
-        elapsedMs: 2100,
+        timeoutMs: 2000,
+        elapsedMs: 2000,
         nativeFinish: null,
         usage: { outputTokens: null },
         failure: { stage: 'model', code: 'model-timeout' },

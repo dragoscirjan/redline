@@ -161,7 +161,7 @@ shows the selected output directory.
 
 The selected private file must be outside the canonical reviewed repository.
 The default uses `HOME` on Unix or `USERPROFILE` on Windows. The loader does not
-use `XDG_CONFIG_HOME`, repository/parent discovery, legacy flag migration or
+use `XDG_CONFIG_HOME`, repository/parent discovery or
 credentials from unselected environment variables. A failed explicit file has no fallback. See
 [Configuration](./configuration.md) for precedence and defaults.
 

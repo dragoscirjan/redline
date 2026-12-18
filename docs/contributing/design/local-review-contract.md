@@ -14,16 +14,16 @@ The owner-approved update in [#292](https://github.com/dragoscirjan/redline/issu
 
 Both paths remain subject to canonical repository exclusion, strict schema validation and explicit credential-reference selection. Redline does not search the current directory, repository, parents or `XDG_CONFIG_HOME`, create configuration, map legacy flags, or use ambient SDK credentials. A missing selected file returns exit `2` with a safe fixed-message hint, without model/MCP work or raw filesystem errors. The owner-approved update in [#297](https://github.com/dragoscirjan/redline/issues/297) merges the loaded JSON over internal defaults before schema validation. Nested objects merge by field, arrays replace, and explicit invalid values and unknown keys still fail. The owner-approved correction in [#311](https://github.com/dragoscirjan/redline/issues/311) requires one root `model` object for all phases and rejects `bindings` and `roles`. Only `model` is required at the root. The normalized version-1 configuration contains these groups:
 
-| Group        | Contract                                                                                        |
-| ------------ | ----------------------------------------------------------------------------------------------- |
-| `version`    | Defaults to `1`.                                                                                |
-| `profile`    | Defaults to `"local"`. Other CLI profiles fail explicitly until their integration exists.       |
-| `outputMode` | Optional `"portable-json"` or `"json-object"`; defaults to portable.                            |
-| `model`      | One required `ModelBinding` configuration shared by every phase. Omitted controls use defaults. |
-| `run`        | Defaultable `RunLimits` shared by all stages.                                                   |
-| `review`     | Defaultable finding scope, concurrency, maximum attempts, and retry timeout increment.          |
-| `mcp`        | Defaults to no external connections. Servers and tool permissions require explicit selection.   |
-| `warmup`     | Defaults to no component checks and disabled indexing.                                          |
+| Group        | Contract                                                                                            |
+| ------------ | --------------------------------------------------------------------------------------------------- |
+| `version`    | Defaults to `1`.                                                                                    |
+| `profile`    | Defaults to `"local"`. Other CLI profiles fail explicitly until their integration exists.           |
+| `outputMode` | Optional `"portable-json"` or `"json-object"`; defaults to portable.                                |
+| `model`      | One required `ModelBinding` configuration shared by every phase. Omitted controls use defaults.     |
+| `run`        | Shared deadline and conversation limit, with optional cumulative model-call, token and byte quotas. |
+| `review`     | Finding scope, concurrency, attempts and tool operations per file.                                  |
+| `mcp`        | Defaults to no external connections. Servers and tool permissions require explicit selection.       |
+| `warmup`     | Defaults to no component checks and disabled indexing.                                              |
 
 The owner-approved update in [#294](https://github.com/dragoscirjan/redline/issues/294) adds explicit native JSON-object selection. Root `outputMode: "json-object"` requires the configured model to declare `capabilities.jsonObject: true` and use `openai-chat-completions`. Missing, false or invalid declarations and unsupported protocols fail before execution. The selection applies to warmup and file-review calls; omitting it preserves portable output. The new capability is optional and unsupported when absent. Default values and partial-override examples are listed in the [configuration guide](../../guides/models-and-budgets.md#size-the-run-budget-for-the-target).
 
@@ -31,7 +31,7 @@ Native JSON-object mode requests API-level JSON syntax, not native enforcement o
 
 Credential references name exact environment variables. Resolve only selected references and isolate their values per model binding or MCP connection. Reject unknown settings, unavailable required capabilities, and unsupported controls. Preserve owner-selected reasoning. Never substitute providers implicitly. Configured timeouts, call/token/byte budgets, concurrency and retry settings have no additional Redline policy ceiling. Require safe integers with the documented minimum, not a second software cap. The request deadline and run deadline remain distinct, and the remaining run budget can still end a request.
 
-Before execution, warn that bare local execution is unsandboxed and configured MCP tools can access files, networks, or commands. Configuration approval does not authorize reviewed scripts, repository-selected executables, inherited repository tool configuration, or broader CI permissions. The MCP module's local permissions and selected destinations still apply. One client and each configured session are shared across model calls. The CLI adds no independent MCP lifetime, call, byte or concurrency cap; explicit run-wide review/model budgets and immutable-capture limits remain enforced. The issue #322 configuration update names these optional compatibility inputs `model.controls.limits.toolTimeout` and `maxToolResult`. They normalize to internal `toolTimeoutMs` and `maxToolResultBytes` fields with no tool-limiting effect. Other public quantity keys also drop their `Ms` or `Bytes` suffixes; the [configuration reference](../../reference/configuration.md#quantity-values) owns syntax and migration.
+Before execution, warn that bare local execution is unsandboxed and configured MCP tools can access files, networks, or commands. Configuration approval does not authorize reviewed scripts, repository-selected executables, inherited repository tool configuration, or broader CI permissions. The MCP module's local permissions and selected destinations still apply. One client and each configured session are shared across model calls. The CLI adds no independent MCP lifetime, call, byte or concurrency cap; explicit run-wide review/model budgets and immutable-capture limits remain enforced. See the [configuration reference](../../reference/configuration.md#quantity-values) for quantity syntax.
 
 ## Invoke the command
 

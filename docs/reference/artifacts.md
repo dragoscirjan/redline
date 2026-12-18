@@ -128,21 +128,21 @@ result-cache reuse remain disabled.
 
 Each file record has bounded per-attempt diagnostics:
 
-| Field                                     | Meaning                                                                                                                     |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `number`, optional `kind`                 | Attempt index and `initial`, `correction` or `retry`                                                                        |
-| `outcome`                                 | Recorded attempt result, not a provider-quality score                                                                       |
-| `timeoutMs`                               | Effective configured request timeout including retry increment and remaining-run clamp; `null` before request configuration |
-| `elapsedMs`                               | Attempt duration including source loading and local validation                                                              |
-| `usage`                                   | Observed model-turn usage; unavailable values remain `null`, not zero                                                       |
-| `nativeFinish`                            | Allowlisted native finish reason, when available                                                                            |
-| `failure.stage`, `failure.code`           | Responsible boundary and safe reason code                                                                                   |
-| `failure.retryable`                       | Retry eligibility within existing limits, not permission to increase them                                                   |
-| `failure.httpStatus`                      | Optional provider-supplied numeric status                                                                                   |
-| `failure.rejection`, `failure.rejections` | Optional first safe rejection and up to eight safe issues                                                                   |
-| `failure.tool`                            | Optional safe tool alias/code without raw arguments or error bodies                                                         |
-| `modelRequests`, `maxOutputTokens`        | Optional admitted request count and per-response output-token cap                                                           |
-| `failure.budget`                          | Optional refusal-time resource, scope, unit, limit, accounted use, in-flight reservations and requested allowance           |
+| Field                                     | Meaning                                                                                                           |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `number`, optional `kind`                 | Attempt index and `initial`, `correction` or `retry`                                                              |
+| `outcome`                                 | Recorded attempt result, not a provider-quality score                                                             |
+| `timeoutMs`                               | Effective configured request timeout capped by remaining run time; `null` before request configuration            |
+| `elapsedMs`                               | Attempt duration including source loading and local validation                                                    |
+| `usage`                                   | Observed model-turn usage; unavailable values remain `null`, not zero                                             |
+| `nativeFinish`                            | Allowlisted native finish reason, when available                                                                  |
+| `failure.stage`, `failure.code`           | Responsible boundary and safe reason code                                                                         |
+| `failure.retryable`                       | Retry eligibility within existing limits, not permission to increase them                                         |
+| `failure.httpStatus`                      | Optional provider-supplied numeric status                                                                         |
+| `failure.rejection`, `failure.rejections` | Optional first safe rejection and up to eight safe issues                                                         |
+| `failure.tool`                            | Optional safe tool alias/code without raw arguments or error bodies                                               |
+| `modelRequests`, `maxOutputTokens`        | Optional admitted request count and per-response output-token cap                                                 |
+| `failure.budget`                          | Optional refusal-time resource, scope, unit, limit, accounted use, in-flight reservations and requested allowance |
 
 Chat `length` identifies truncation. `model-timeout` identifies a request timeout;
 `model-output-schema` identifies malformed JSON or a schema failure.
@@ -195,7 +195,7 @@ unknown. `unknownModelCalls` counts attempts without known output-token usage.
 Cost remains `null`, without invented pricing. Reservations can exceed reported
 usage because only known unused output tokens are refunded.
 
-New runs also save numeric `usage.limits` and `usage.pendingOutputTokens`.
+The report includes numeric `usage.limits` and `usage.pendingOutputTokens`.
 `reservedOutputTokens` is accounted output, including settled usage, outstanding
 reservations and retained allowances for unreported usage. `pendingOutputTokens`
 is only the in-flight portion. A failure's `budget.used` and `budget.reserved`
@@ -205,14 +205,12 @@ tool allowance. File-local tool refusals use `resource: "tool-calls"` and do not
 cancel other files' local allowances. Units are `tokens`, `calls`, `bytes` or
 `ms`, never money.
 
-New reports omit `maxToolCalls` from `usage.limits` because there is no run-wide
-tool-count cap. Local file/warmup tool allowances and other shared limits still
-apply. `usage.toolCalls` remains the combined admitted-operation count. Historical
-reports can still record the retired global limit, but it is no longer accepted
-in configuration. An older report with no `usage.limits` has unknown limits.
+The run deadline and conversation size limit always apply. `usage.limits`
+includes cumulative limits for model calls, output tokens and request or
+response bytes only when configured. Redline records usage even without those
+quotas. `usage.toolCalls` counts all admitted operations across warmup and files.
 
-These fields are optional for older version-4 aggregates and version-6 file
-records. Missing values cannot be reconstructed. Files with no admitted request
+Missing values cannot be reconstructed. Files with no admitted request
 are shown as not started only when the recorded request counts establish that;
 otherwise the start state is unknown. A response-token failure earlier in the
 attempt history remains visible even if the final retry fails for another reason.

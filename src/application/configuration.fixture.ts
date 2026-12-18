@@ -10,8 +10,6 @@ export function localConfiguration(baseURL = 'http://127.0.0.1:1/v1') {
     timeoutMs: 'timeout',
     maxRequestBytes: 'maxRequest',
     maxResponseBytes: 'maxResponse',
-    toolTimeoutMs: 'toolTimeout',
-    maxToolResultBytes: 'maxToolResult',
   });
   const controls: Pick<ConversationRequest, 'maxOutputTokens' | 'reasoning' | 'temperature'> & {
     limits: typeof limits;
@@ -33,7 +31,7 @@ export function localConfiguration(baseURL = 'http://127.0.0.1:1/v1') {
       maxModelCalls: 20,
       maxOutputTokens: 2000,
     },
-    review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrement: 100 },
+    review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2 },
     mcp: [],
     warmup: { components: {}, indexing: { mode: 'disabled' } },
   };

@@ -15,7 +15,6 @@ export const readConfigurationFile = Effect.fnUntraced(function* (path: string) 
       maxResponseBytes: 'maxResponse',
       maxConversationBytes: 'maxConversation',
     }),
-    review: Struct.renameKeys(parsed.review, { timeoutIncrementMs: 'timeoutIncrement' }),
     model: {
       ...parsed.model,
       controls: {
@@ -24,8 +23,6 @@ export const readConfigurationFile = Effect.fnUntraced(function* (path: string) 
           timeoutMs: 'timeout',
           maxRequestBytes: 'maxRequest',
           maxResponseBytes: 'maxResponse',
-          toolTimeoutMs: 'toolTimeout',
-          maxToolResultBytes: 'maxToolResult',
         }),
       },
     },

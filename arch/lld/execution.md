@@ -1,7 +1,7 @@
 ---
 docId: L10
 verified: "95b4c2d30a4f1211aff79074358dda4201be4960"
-updatedFor: "issue-343 based on be83b01; previous issue-330 based on ddc8772"
+updatedFor: "issue-352 based on 12bc082"
 status: implemented
 ---
 
@@ -15,7 +15,7 @@ Owner: [H01 application control](../hld/application.md), [H04 review execution](
 
 `reserve` synchronously admits a call and charges model/tool counts, requested output tokens and request/conversation bytes. `record` settles response bytes and usage once. Known unused output tokens can be released; unknown usage remains unknown and retains the reservation. Cost is not estimated.
 
-The run limits cover elapsed time, model calls, output tokens, request/response totals and peak conversation bytes. There is no global tool-count cap. `RunBudget.make` rejects the retired `maxToolCalls` key, while snapshots still record the combined admitted tool count. Capture, prompts, schemas and artifacts have separate safety/admission bounds. Tool-operation counts do not impose per-server host-resource quotas or operation timeouts.
+Every run has a deadline (two hours by default) and a per-conversation byte bound (8 MiB). Model calls, output tokens and cumulative request and response bytes have independent optional quotas. `RunBudget` always accounts for them. It checks each configured quota without synthesizing limits for omitted fields. Each model request also has its own output, request and response limits. Capture, prompts, schemas and artifacts have separate safety bounds.
 
 ## Local tool-operation ownership
 
@@ -29,7 +29,7 @@ A file refusal carries `scope: file` numeric diagnostics and is nonretryable for
 
 ## Parallelism and recovery
 
-Files run at `review.concurrency`. Native calls within one model response dispatch sequentially. MCP sessions are reused across file conversations. Shared budget mutations are synchronous, preventing concurrent callers from independently spending the same allowance.
+Files run at `review.concurrency`, four by default. Native calls within one model response dispatch sequentially. MCP sessions are reused across file conversations. Shared budget mutations are synchronous, preventing concurrent callers from independently spending the same allowance.
 
 In the #323 working tree, `RunBudget` attaches numeric refusal evidence to
 `BudgetFailure` and saves numeric limits and pending output tokens in snapshots.
@@ -40,7 +40,7 @@ Its snapshot can therefore differ from the final ledger. The reporting changes
 do not alter admission, limits or owner-selected reasoning. Public artifact and
 report tests live in `src/reporter/diagnostics.integration.test.ts`.
 
-The engine applies configured per-attempt timeout increments, still capped by remaining run time. Native SDK retries are disabled. Neither retry nor correction resets the run ledger.
+The engine uses the same configured model timeout for every attempt, capped by remaining run time. Native SDK retries are disabled. Neither retry nor correction resets the run ledger.
 
 ## Deadline and cleanup
 
@@ -54,7 +54,7 @@ See [failure traces](../walkthroughs/failures.md) and [errors/statuses](../refer
 
 ## Source and checks
 
-The issue-343 revision is based on `be83b01`. Active ownership is in `src/application/budget.ts`, `composition.ts`, `warmup.ts`, `review-tools.ts`, `warmup-tools.ts`, `src/review/engine.ts` and `src/model-runtime/conversation.ts`. Colocated budget, conversation, warmup and application tests cover independent counters, atomic admission, retries, explicit legacy caps and concurrent omissions. The fixed links below retain the previous verified source revision.
+At issue #352, `src/application/local-review.integration.test.ts` exercises 20 and 50 files with one warmup request, a tool continuation and a retry per file. The 50-file case accounts for 151 model requests and 50 tool calls. The loopback service omits file-review usage, so those requests retain their full output reservations. This proves accounting and coverage, not provider latency or review quality. Colocated budget tests also exercise explicit quotas and admission under concurrency. The fixed links below identify the previous verified source revision.
 
 - [`src/application/budget.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/application/budget.ts)
 - [`src/application/composition.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/application/composition.ts)

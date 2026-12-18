@@ -52,7 +52,7 @@ const runLimits = object(
     maxResponseBytes: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
     maxConversationBytes: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
   },
-  ['maxToolCalls'],
+  ['maxModelCalls', 'maxToolCalls', 'maxOutputTokens', 'maxRequestBytes', 'maxResponseBytes'],
 );
 const budgetDiagnostic = object({
   resource: {

@@ -154,7 +154,7 @@ Contains the allowance shared by the whole review. Warmup, parallel files,
 retries and corrections do not receive fresh budgets. Changing one field leaves
 the other run defaults intact.
 
-Example: `"run": { "timeout": "20m" }`.
+Example: `"run": { "timeout": "3h" }`.
 
 ### `review`
 
@@ -162,9 +162,8 @@ Example: `"run": { "timeout": "20m" }`.
 - Required: no.
 - Default: the [review settings](#run-and-review-settings).
 
-Controls finding scope, concurrent file reviews, per-file tool and attempt
-allowances, and retry request deadlines. It does not replace review policy or
-source validation.
+Controls finding scope, concurrent file reviews and per-file allowances for
+attempts and tool calls. Source validation applies to every file.
 
 Example: `"review": { "concurrency": 2 }`.
 
@@ -490,7 +489,7 @@ Example: `"reasoningSummaries": ["auto", "concise", "detailed"]`.
 
 - Type: object.
 - Required: no.
-- Default: a 4,096-token output cap and the request limits listed below.
+- Default: a 16,384-token output cap and the request limits listed below.
 
 Contains explicit request controls shared by every phase. Nested defaults merge
 by field, so changing only the timeout preserves the output and byte limits.
@@ -506,16 +505,12 @@ remaining run deadline can stop a request sooner.
 
 - Type: positive safe-integer count or readable count string.
 - Required: no.
-- Default: `4096`.
+- Default: `16384`.
 
-The maximum output-token allowance selected for one model request. It cannot
-exceed `run.maxOutputTokens`, and the service can still reject an unsupported
-model-specific value.
-
-Each call reserves its full selected allowance from the shared run budget and
-refunds only known unused tokens. Unknown usage keeps the reservation. A large
-per-call cap can therefore leave insufficient allowance for later calls even
-when earlier responses look short.
+Redline sends this cap on each model request. Select a value the model supports.
+If you set `run.maxOutputTokens`, it must cover at least one full request.
+Each concurrent request reserves the full cap before dispatch. Redline refunds
+only known unused tokens. Unknown usage keeps the reservation.
 
 Example: `"maxOutputTokens": "4k"`, which selects 4000, not 4096.
 
@@ -590,78 +585,49 @@ Example: `"reasoning": { "summary": "concise" }`.
 
 - Type: object.
 - Required: no.
-- Default: `{ "timeout": 30000, "maxRequest": 1048576, "maxResponse": 1048576 }`.
+- Default: `{ "timeout": 300000, "maxRequest": 8388608, "maxResponse": 2097152 }`.
 
-Contains the per-model-request deadline and byte bounds. The two optional
-tool-related fields described below do not impose separate tool limits.
+These limits apply to each model request, including tool continuations.
 
-Example: `"limits": { "timeout": "30s", "maxResponse": "1MiB" }`.
+Example: `"limits": { "timeout": "8m", "maxResponse": "4MiB" }`.
 
 ### `model.controls.limits.timeout`
 
 - Type: positive safe-integer duration or readable duration string.
 - Required: no.
-- Default: `30000`, or 30 seconds.
+- Default: `300000`, or 5 minutes.
 
-The base deadline for an individual model request. It is not the overall review
-deadline. Retry attempts can increase it by `review.timeoutIncrement`, but it is
-always clamped to the remaining run time.
+The same timeout applies to every attempt. A request cannot extend the
+remaining run time.
 
-Example: `"timeout": "30s"`.
+Example: `"timeout": "8m"`.
 
 ### `model.controls.limits.maxRequest`
 
 - Type: positive safe-integer byte size or readable byte string.
 - Required: no.
-- Default: `1048576`, or 1 MiB.
+- Default: `8388608`, or 8 MiB.
 
 Bounds an individual model request, including its prompts, context, tool
 definitions and repeated conversation history. It is a byte bound, not an
 input-token limit or a declaration of the model's context window.
 
-Example: `"maxRequest": "1MiB"`.
+Example: `"maxRequest": "8MiB"`.
 
 ### `model.controls.limits.maxResponse`
 
 - Type: positive safe-integer byte size or readable byte string.
 - Required: no.
-- Default: `1048576`, or 1 MiB.
+- Default: `2097152`, or 2 MiB.
 
-Bounds an individual model response. This is separate from the output-token cap:
-a response must fit both applicable limits. Many individually acceptable
-responses can still exhaust `run.maxResponse`.
+A model response must fit both the byte limit and the output-token cap.
+If you set `run.maxResponse`, all responses also count toward that total.
 
-Example: `"maxResponse": "1MiB"`.
-
-### `model.controls.limits.toolTimeout`
-
-- Type: positive safe-integer duration or readable duration string.
-- Required: no.
-- Default: omitted.
-
-This value is validated but does not impose an independent tool-operation
-timeout. Do not rely on this value to terminate a slow tool. The
-shared run deadline and cancellation still apply.
-
-Accepted example: `"toolTimeout": "10s"`. This does not enforce a ten-second tool
-deadline.
-
-### `model.controls.limits.maxToolResult`
-
-- Type: positive safe-integer byte size or readable byte string.
-- Required: no.
-- Default: omitted.
-
-This value is validated but does not impose an independent tool-result size
-cap. Shared run and conversation bounds remain separate.
-
-Accepted example: `"maxToolResult": "64KiB"`. This does not enforce a 64 KiB
-per-tool result limit.
+Example: `"maxResponse": "4MiB"`.
 
 ## Run and review settings
 
 <span id="quantity-values"></span>
-<span id="rename-older-quantity-keys"></span>
 
 Numeric durations are milliseconds; numeric sizes are bytes. Counts are decimal.
 Strings are normalized before safe-integer, minimum and shared-budget checks.
@@ -669,14 +635,14 @@ Fractions are allowed only when the converted result is an integer.
 For example, `"1.5s"` is 1500 milliseconds and `"0.5KiB"` is 512 bytes;
 `"0.1ms"` and `"0.1B"` fail. Values are not rounded to fit a limit.
 
-- Durations apply to `run.timeout`, `review.timeoutIncrement`, and
-  `model.controls.limits.timeout` and `toolTimeout`. Use units such as `ms`, `s`,
+- Durations apply to `run.timeout` and `model.controls.limits.timeout`.
+  Use units such as `ms`, `s`,
   `m`, `h` and `d`, including compound values such as `"1m30s"`. Parsing can
   ignore text around recognized durations. Use explicit numeric-unit values,
   not prose, to avoid an unintended result. A unitless duration string uses
   milliseconds.
 - Byte sizes apply to `run.maxRequest`, `run.maxResponse`, `run.maxConversation`,
-  and `model.controls.limits.maxRequest`, `maxResponse` and `maxToolResult`.
+  `model.controls.limits.maxRequest` and `model.controls.limits.maxResponse`.
   Decimal units include `kB`, `MB` and `GB`; binary units include `KiB`, `MiB`
   and `GiB`. Casing is strict: `"1MB"` is 1000000 bytes, `"1MiB"` is 1048576
   bytes, and `"1Mb"` fails. Bits are not supported. The trailing `B` is optional;
@@ -693,8 +659,8 @@ MCP arguments and warmup schemas are not reinterpreted. `version` and
 
 All configured timeout/call/token/byte budgets accept normalized safe integers up
 to `9007199254740991`. They must be positive except
-`review.maxToolCallsPerFile`, `warmup.maxToolCalls` and `review.timeoutIncrement`,
-which can be zero. There is no separate Redline
+`review.maxToolCallsPerFile` and `warmup.maxToolCalls`, which can be zero.
+There is no separate Redline
 spending-policy ceiling. These are not monetary or input-token caps. Capture,
 schema and source-validation bounds remain separate.
 
@@ -706,7 +672,7 @@ exact network bytes or billing. No retry or correction resets run limits.
 
 - Type: positive safe-integer duration or readable duration string.
 - Required: no.
-- Default: `"20m"`, or 20 minutes.
+- Default: `"2h"`, or 2 hours.
 
 The whole-run deadline, covering setup and capture through warmup, file review
 and finalization. A longer model-request timeout does not extend it.
@@ -715,13 +681,13 @@ Redline reserves up to 10% of the original timeout, capped at one second, for
 finalization without extending the deadline. Size this for the whole target,
 not just the time one file usually takes.
 
-Example: `"timeout": "20m"`.
+Example: `"timeout": "3h"`.
 
 ### `run.maxModelCalls`
 
 - Type: positive safe-integer count or readable count string.
 - Required: no.
-- Default: `20`.
+- Default: no cumulative model-call limit.
 
 Limits model calls across warmup, all files, retries and corrective
 continuations. A failed dispatched call still consumes its allowance.
@@ -729,24 +695,13 @@ continuations. A failed dispatched call still consumes its allowance.
 Use this to bound repeated model work independently of token and byte budgets.
 It is not a per-file allowance.
 
-Example: `"maxModelCalls": 20`.
-
-### Removed `run.maxToolCalls` {#run-maxtoolcalls}
-
-Remove `maxToolCalls` from the `run` object in existing configurations, including
-files with the previous generated value of 50. Redline rejects this retired
-setting as an unknown key. It does not convert it to a per-file limit.
-
-Use [`review.maxToolCallsPerFile`](#review-maxtoolcallsperfile) for file reviews
-and [`warmup.maxToolCalls`](#warmup-maxtoolcalls) for warmup and catalog setup.
-There is no run-wide tool-count cap. Other shared run budgets remain active,
-and reports still count all admitted tool operations.
+Example: `"maxModelCalls": 200`.
 
 ### `run.maxOutputTokens`
 
 - Type: positive safe-integer count or readable count string.
 - Required: no.
-- Default: `20000`.
+- Default: no cumulative output-token limit.
 
 The total output-token allowance shared by all model calls. It differs from
 `model.controls.maxOutputTokens`, which selects one request's cap.
@@ -755,13 +710,13 @@ Calls reserve their full selected cap and refund only known unused tokens.
 Unknown usage retains the reservation. Increasing this limit permits more work
 and potentially more cost; it does not establish a monetary cap.
 
-Example: `"maxOutputTokens": "20k"`.
+Example: `"maxOutputTokens": "500k"`.
 
 ### `run.maxRequest`
 
 - Type: positive safe-integer byte size or readable byte string.
 - Required: no.
-- Default: `16777216`, or 16 MiB.
+- Default: no cumulative request-byte limit.
 
 Limits cumulative serialized model/tool requests across the run. Repeated
 history counts again when included in another request, so total traffic can be
@@ -770,34 +725,34 @@ much larger than the final conversation.
 This is not exact wire-byte or input-token accounting. It applies in addition to
 the individual model-request bound.
 
-Example: `"maxRequest": "16MiB"`.
+Example: `"maxRequest": "256MiB"`.
 
 ### `run.maxResponse`
 
 - Type: positive safe-integer byte size or readable byte string.
 - Required: no.
-- Default: `16777216`, or 16 MiB.
+- Default: no cumulative response-byte limit.
 
 Limits cumulative serialized model/tool responses. Several individually valid
 responses can exhaust this total even though none reaches the per-model-response
 limit.
 
-Example: `"maxResponse": "16MiB"`.
+Example: `"maxResponse": "64MiB"`.
 
 ### `run.maxConversation`
 
 - Type: positive safe-integer byte size or readable byte string.
 - Required: no.
-- Default: `2097152`, or 2 MiB.
+- Default: `8388608`, or 8 MiB.
 
-Bounds conversation size rather than cumulative request/response traffic. It is
-not a total process-memory limit.
+Bounds a single conversation, including tool history. Independent files do not
+share this space. This limit does not bound total process memory.
 
 Redline does not automatically compact or truncate history to grant more work.
 Use an allowance appropriate for the model's real context window and the review
 size, while retaining the separate token and per-request bounds.
 
-Example: `"maxConversation": "2MiB"`.
+Example: `"maxConversation": "8MiB"`.
 
 ### `review.findingScope`
 
@@ -823,7 +778,7 @@ Example: `"findingScope": "defects-and-risks"`.
 
 - Type: positive safe-integer count or readable count string.
 - Required: no.
-- Default: `1`.
+- Default: `4`.
 
 The allowance for concurrent file reviews. Increasing it can improve throughput
 when the host and model service support parallel work, but all files still share
@@ -868,21 +823,6 @@ context, but a requested tool causes an explicit omission. Warmup and catalog
 discovery do not consume this allowance.
 
 Example: `"maxToolCallsPerFile": 100`.
-
-### `review.timeoutIncrement`
-
-- Type: nonnegative safe-integer duration or readable duration string.
-- Required: no.
-- Default: `"5m"`, or 5 minutes.
-
-Adds time to the base model-request deadline on later attempts. With a 30-second
-base and a five-minute increment, the second attempt can receive a 5-minute
-30-second request deadline, clamped to the remaining run time.
-
-Zero keeps the base request deadline unchanged across attempts. This is not a
-sleep, retry backoff, or extension of `run.timeout`.
-
-Example: `"timeoutIncrement": "5m"`.
 
 See [budget sizing](../guides/models-and-budgets.md#size-the-run-budget-for-the-target)
 before raising limits for larger targets.

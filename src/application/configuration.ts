@@ -114,7 +114,6 @@ export interface ReviewConfiguration {
     readonly concurrency: number;
     readonly maxAttempts: number;
     readonly maxToolCallsPerFile: number;
-    readonly timeoutIncrementMs: number;
   };
   /** Transport credential values are environment references until application composition. */
   readonly mcp: readonly McpServerConfiguration[];
@@ -129,21 +128,22 @@ const DEFAULT_CONFIGURATION = {
   version: 1,
   profile: 'local',
   outputMode: 'portable-json',
-  run: {
-    timeout: '20m',
-    maxModelCalls: 20,
-    maxOutputTokens: 20000,
-    maxRequest: 16777216,
-    maxResponse: 16777216,
-    maxConversation: 2097152,
-  },
-  review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, maxToolCallsPerFile: 100, timeoutIncrement: '5m' },
+  run: { timeout: '2h', maxConversation: 8388608 },
+  review: { findingScope: 'defects', concurrency: 4, maxAttempts: 2, maxToolCallsPerFile: 100 },
   mcp: [],
   warmup: { components: {}, indexing: { mode: 'disabled' }, maxToolCalls: 100 },
 } as const;
+const runKeys = [
+  'timeout',
+  'maxModelCalls',
+  'maxOutputTokens',
+  'maxRequest',
+  'maxResponse',
+  'maxConversation',
+] as const;
 const DEFAULT_BINDING_CONTROLS = {
-  maxOutputTokens: 4096,
-  limits: { timeout: 30000, maxRequest: 1048576, maxResponse: 1048576 },
+  maxOutputTokens: 16384,
+  limits: { timeout: 300000, maxRequest: 8388608, maxResponse: 2097152 },
 } as const;
 
 function mergeDefaults(
@@ -200,15 +200,10 @@ export const parseConfiguration = Effect.fnUntraced(function* (
     });
   return yield* Effect.gen(function* () {
     // Preserve known numeric paths before the generic JSON guard rejects non-finite numbers.
-    const counts = Effect.fnUntraced(function* (
-      candidate: unknown,
-      defaults: Readonly<Record<string, unknown>>,
-      prefix: string,
-    ) {
+    const counts = Effect.fnUntraced(function* (candidate: unknown, numericKeys: readonly string[], prefix: string) {
       if (candidate === null || typeof candidate !== 'object') return;
       if (yield* checking(Array.isArray, candidate)) return;
-      for (const [key, fallback] of Object.entries(defaults)) {
-        if (typeof fallback !== 'number' && key !== 'timeout' && key !== 'timeoutIncrement') continue;
+      for (const key of numericKeys) {
         const count: unknown = yield* checking(() =>
           Object.hasOwn(candidate, key) ? Reflect.get(candidate, key) : undefined,
         );
@@ -217,22 +212,22 @@ export const parseConfiguration = Effect.fnUntraced(function* (
             count,
             `${prefix}.${key}`,
             Number.MAX_SAFE_INTEGER,
-            key === 'maxToolCalls' || key === 'maxToolCallsPerFile' || key === 'timeoutIncrement' ? 0 : 1,
+            key === 'maxToolCalls' || key === 'maxToolCallsPerFile' ? 0 : 1,
           );
       }
     });
     const raw = yield* checking(object, value, code);
-    yield* counts(yield* checking(() => raw.run), DEFAULT_CONFIGURATION.run, 'run');
-    yield* counts(yield* checking(() => raw.review), DEFAULT_CONFIGURATION.review, 'review');
-    yield* counts(yield* checking(() => raw.warmup), DEFAULT_CONFIGURATION.warmup, 'warmup');
+    yield* counts(yield* checking(() => raw.run), runKeys, 'run');
+    yield* counts(yield* checking(() => raw.review), ['concurrency', 'maxAttempts', 'maxToolCallsPerFile'], 'review');
+    yield* counts(yield* checking(() => raw.warmup), ['maxToolCalls'], 'warmup');
     const rawModel: unknown = yield* checking(() => raw.model);
     if (rawModel !== null && typeof rawModel === 'object' && !(yield* checking(Array.isArray, rawModel))) {
       const controls: unknown = yield* checking(Reflect.get, rawModel, 'controls');
-      yield* counts(controls, DEFAULT_BINDING_CONTROLS, 'model.controls');
+      yield* counts(controls, ['maxOutputTokens'], 'model.controls');
       if (controls !== null && typeof controls === 'object' && !(yield* checking(Array.isArray, controls)))
         yield* counts(
           yield* checking(Reflect.get, controls, 'limits'),
-          { ...DEFAULT_BINDING_CONTROLS.limits, toolTimeout: 1 },
+          Object.keys(DEFAULT_BINDING_CONTROLS.limits),
           'model.controls.limits',
         );
     }
@@ -283,11 +278,7 @@ export const parseConfiguration = Effect.fnUntraced(function* (
       ]);
       field = 'model.controls.limits';
       const limits = yield* checking(object, controls.limits, code);
-      yield* checking(keys, limits, ['timeout', 'maxRequest', 'maxResponse', 'toolTimeout', 'maxToolResult'], code, [
-        'timeout',
-        'maxRequest',
-        'maxResponse',
-      ]);
+      yield* checking(keys, limits, ['timeout', 'maxRequest', 'maxResponse'], code);
       field = 'model.controls';
       const request = yield* checking(parseModelRequest, {
         ...controls,
@@ -337,31 +328,7 @@ export const parseConfiguration = Effect.fnUntraced(function* (
         credential,
         controls: {
           maxOutputTokens: request.maxOutputTokens,
-          limits: {
-            ...request.limits,
-            ...(limits.toolTimeout === undefined
-              ? {}
-              : {
-                  toolTimeoutMs: yield* configurationInteger(
-                    limits.toolTimeout,
-                    'model.controls.limits.toolTimeout',
-                    Number.MAX_SAFE_INTEGER,
-                    1,
-                    'duration',
-                  ),
-                }),
-            ...(limits.maxToolResult === undefined
-              ? {}
-              : {
-                  maxToolResultBytes: yield* configurationInteger(
-                    limits.maxToolResult,
-                    'model.controls.limits.maxToolResult',
-                    Number.MAX_SAFE_INTEGER,
-                    1,
-                    'bytes',
-                  ),
-                }),
-          },
+          limits: request.limits,
           ...(request.reasoning === undefined ? {} : { reasoning: request.reasoning }),
           ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
         },
@@ -374,31 +341,45 @@ export const parseConfiguration = Effect.fnUntraced(function* (
       return yield* Effect.fail(new ConfigurationFailure('config-unsupported-control', 'outputMode'));
     field = 'run';
     const run = yield* checking(object, input.run, code);
-    yield* checking(
-      keys,
-      run,
-      ['timeout', 'maxModelCalls', 'maxOutputTokens', 'maxRequest', 'maxResponse', 'maxConversation'],
-      code,
-      Object.keys(DEFAULT_CONFIGURATION.run),
-    );
+    yield* checking(keys, run, runKeys, code, Object.keys(DEFAULT_CONFIGURATION.run));
     const limits: RunLimits = {
       timeoutMs: yield* configurationInteger(run.timeout, 'run.timeout', Number.MAX_SAFE_INTEGER, 1, 'duration'),
-      maxModelCalls: yield* configurationInteger(run.maxModelCalls, 'run.maxModelCalls', Number.MAX_SAFE_INTEGER),
-      maxOutputTokens: yield* configurationInteger(run.maxOutputTokens, 'run.maxOutputTokens', Number.MAX_SAFE_INTEGER),
-      maxRequestBytes: yield* configurationInteger(
-        run.maxRequest,
-        'run.maxRequest',
-        Number.MAX_SAFE_INTEGER,
-        1,
-        'bytes',
-      ),
-      maxResponseBytes: yield* configurationInteger(
-        run.maxResponse,
-        'run.maxResponse',
-        Number.MAX_SAFE_INTEGER,
-        1,
-        'bytes',
-      ),
+      ...(run.maxModelCalls === undefined
+        ? {}
+        : {
+            maxModelCalls: yield* configurationInteger(run.maxModelCalls, 'run.maxModelCalls', Number.MAX_SAFE_INTEGER),
+          }),
+      ...(run.maxOutputTokens === undefined
+        ? {}
+        : {
+            maxOutputTokens: yield* configurationInteger(
+              run.maxOutputTokens,
+              'run.maxOutputTokens',
+              Number.MAX_SAFE_INTEGER,
+            ),
+          }),
+      ...(run.maxRequest === undefined
+        ? {}
+        : {
+            maxRequestBytes: yield* configurationInteger(
+              run.maxRequest,
+              'run.maxRequest',
+              Number.MAX_SAFE_INTEGER,
+              1,
+              'bytes',
+            ),
+          }),
+      ...(run.maxResponse === undefined
+        ? {}
+        : {
+            maxResponseBytes: yield* configurationInteger(
+              run.maxResponse,
+              'run.maxResponse',
+              Number.MAX_SAFE_INTEGER,
+              1,
+              'bytes',
+            ),
+          }),
       maxConversationBytes: yield* configurationInteger(
         run.maxConversation,
         'run.maxConversation',
@@ -407,7 +388,7 @@ export const parseConfiguration = Effect.fnUntraced(function* (
         'bytes',
       ),
     };
-    if (model.controls.maxOutputTokens > limits.maxOutputTokens)
+    if (limits.maxOutputTokens !== undefined && model.controls.maxOutputTokens > limits.maxOutputTokens)
       return yield* Effect.fail(
         new ConfigurationFailure('config-token-budget-conflict', 'model.controls.maxOutputTokens', {
           minimum: 1,
@@ -417,12 +398,7 @@ export const parseConfiguration = Effect.fnUntraced(function* (
       );
     field = 'review';
     const review = yield* checking(object, input.review, code);
-    yield* checking(
-      keys,
-      review,
-      ['findingScope', 'concurrency', 'maxAttempts', 'maxToolCallsPerFile', 'timeoutIncrement'],
-      code,
-    );
+    yield* checking(keys, review, ['findingScope', 'concurrency', 'maxAttempts', 'maxToolCallsPerFile'], code);
     if (review.findingScope !== 'defects' && review.findingScope !== 'defects-and-risks')
       return yield* Effect.fail(new Error('Unknown finding scope'));
     field = 'mcp';
@@ -465,13 +441,6 @@ export const parseConfiguration = Effect.fnUntraced(function* (
           'review.maxToolCallsPerFile',
           Number.MAX_SAFE_INTEGER,
           0,
-        ),
-        timeoutIncrementMs: yield* configurationInteger(
-          review.timeoutIncrement,
-          'review.timeoutIncrement',
-          Number.MAX_SAFE_INTEGER,
-          0,
-          'duration',
         ),
       },
       mcp,

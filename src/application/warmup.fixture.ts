@@ -147,8 +147,6 @@ export async function warmupFixture(options: WarmupFixtureOptions = {}) {
         timeoutMs: 200_000,
         maxRequestBytes: 2_000_000,
         maxResponseBytes: 20_000_000,
-        toolTimeoutMs: 200_000,
-        maxToolResultBytes: 2_000_000,
       },
       reasoning: { effort: 'high' as const },
     },

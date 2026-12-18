@@ -1,7 +1,7 @@
 ---
 docId: L01
 verified: "94ab8fc87e14a15e27388b25c4b9fdbe86ea7ce4"
-updatedFor: "issue-343 based on be83b01; previous issue-322 based on d1d09e8 and issue-330 based on ddc8772"
+updatedFor: "issue-352 based on 12bc082"
 status: implemented
 ---
 
@@ -76,11 +76,11 @@ CI-backed terminals stay unattended even when stdin is a TTY. Unresolved account
 
 ## Quantity normalization at the configuration boundary
 
-The issue #322 source candidate, based on `d1d09e8`, replaces public `Ms` and
-`Bytes` keys with suffix-free names. It does not change numeric runtime contracts
-or report fields. `parseConfiguration` merges the new public defaults, rejects
-unknown keys including the old names, then converts only its known quantity
-fields inside `configurationInteger`.
+In `src/application/configuration.ts`, `parseConfiguration` merges defaults
+for omitted fields, rejects unknown keys and calls `configurationInteger` only
+for known quantity fields. The four optional cumulative quotas have no default.
+Omitting one leaves its key absent in both the effective configuration and
+the `RunLimits` snapshot.
 
 `parse-duration` handles duration strings, including compound and permissively
 embedded durations. `human-format.parse.bytes` handles SI and IEC byte quantities
@@ -91,10 +91,9 @@ Library failures become `ConfigurationFailure` in the Effect error channel;
 raw library messages and input strings are not exposed.
 
 Every converted result still passes the shared numeric `integer` contract.
-`review.maxToolCallsPerFile`, `warmup.maxToolCalls` and
-`review.timeoutIncrement` permit zero. Fractional,
-non-finite and unsafe-integer results fail. The normalized model output cap
-still cannot exceed the run cap. Configuration failure occurs before credential
+`review.maxToolCallsPerFile` and `warmup.maxToolCalls` permit zero. Fractional,
+non-finite and unsafe-integer results fail. When a run output quota is set,
+it must cover the model's per-request output cap. Configuration failure occurs before credential
 resolution, capture or model/MCP work. MCP arguments and warmup schemas are not
 walked for conversions.
 
@@ -106,14 +105,11 @@ rewrites it, and `saveConfiguration` writes the user's original notation after
 validation. Thus `config get run.timeout --stored` can return `"2m"` while ordinary
 `config get run.timeout` returns `120000`.
 
-For issue #348, `review.maxToolCallsPerFile` and `warmup.maxToolCalls` retain their defaults of 100. `run.maxToolCalls` is removed from configuration, numeric preflight and `RunLimits`. Explicit legacy values fail normal unknown-setting validation before review. No parser or editor silently rewrites stored configuration. This replaces issue #343's compatibility behavior for explicit global caps.
-
-The existing parser tests cover normalization, removed-key rejection and numeric
-bounds. CLI configuration tests exercise initialization, stored/effective round
-trips and unchanged files after rejected edits. Local review fixtures and
-synthetic container configuration producers use the new public names; report
-assertions and runtime budgets retain their numeric units. Previous startup
-behavior and fixed source links below remain the historical baseline.
+The file and warmup tool allowances each default to 100. See
+[execution](./execution.md) for admission, concurrency and deadlines.
+Parser tests cover normalization, unknown keys and numeric bounds. CLI tests
+exercise initialization, stored and effective values, and unchanged files
+after rejected edits.
 
 ## Handoff and failure
 

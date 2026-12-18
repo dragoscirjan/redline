@@ -1,7 +1,7 @@
 ---
 docId: L07
 verified: "95b4c2d30a4f1211aff79074358dda4201be4960"
-updatedFor: "issue-343 based on be83b01; previous issue-311 based on b1b4469"
+updatedFor: "issue-352 based on 12bc082"
 status: implemented
 ---
 
@@ -15,7 +15,7 @@ For each eligible file that starts, it creates one `ToolAllowance` from `review.
 
 ## One attempt
 
-`attempt` uses the run's already resolved model binding, loads authoritative source, selects captured/related context and builds the prompt. Its timeout is the smaller of remaining run time and the configured model timeout plus the attempt increment. It calls the conversation, parses impact/file output, reloads evidence and validates candidates.
+`attempt` uses the run's already resolved model binding, loads authoritative source, selects captured/related context and builds the prompt. Its timeout is the smaller of remaining run time and the configured model timeout on every attempt. It calls the conversation, parses impact/file output, reloads evidence and validates candidates.
 
 A valid file record contains accepted findings, rejected candidates, impact/context limits and attempt diagnostics. Context requests have no action-owned follow-up implementation; unresolved requests omit the file.
 

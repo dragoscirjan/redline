@@ -489,7 +489,7 @@ Example: `"reasoningSummaries": ["auto", "concise", "detailed"]`.
 
 - Type: object.
 - Required: no.
-- Default: a 16,384-token output cap and the request limits listed below.
+- Default: a 100,000-token output cap and the request limits listed below.
 
 Contains explicit request controls shared by every phase. Nested defaults merge
 by field, so changing only the timeout preserves the output and byte limits.
@@ -505,14 +505,16 @@ remaining run deadline can stop a request sooner.
 
 - Type: positive safe-integer count or readable count string.
 - Required: no.
-- Default: `16384`.
+- Default: `100000`.
 
-Redline sends this cap on each model request. Select a value the model supports.
+Redline sends this cap on each model request. It limits generated tokens,
+including reasoning, not the input context. If your provider accepts a lower
+maximum, set that value before starting the review.
 If you set `run.maxOutputTokens`, it must cover at least one full request.
 Each concurrent request reserves the full cap before dispatch. Redline refunds
 only known unused tokens. Unknown usage keeps the reservation.
 
-Example: `"maxOutputTokens": "4k"`, which selects 4000, not 4096.
+Example: `"maxOutputTokens": 32768` for a model that supports up to 32,768 output tokens.
 
 ### `model.controls.temperature`
 

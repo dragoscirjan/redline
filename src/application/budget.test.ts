@@ -23,14 +23,14 @@ it('accounts a large review with omitted cumulative quotas and unknown model usa
   const budget = Effect.runSync(RunBudget.make({ timeoutMs: 10000, maxConversationBytes: 2_000_000 }));
   for (let index = 0; index < 150; index++) {
     const reservation = Effect.runSync(
-      budget.reserve({ kind: 'model', outputTokens: 16384, requestBytes: 200000, conversationBytes: 200000 }),
+      budget.reserve({ kind: 'model', outputTokens: 100000, requestBytes: 200000, conversationBytes: 200000 }),
     );
     Effect.runSync(budget.record({ reservation, responseBytes: 200000 }));
   }
   expect(Effect.runSync(budget.snapshot())).toMatchObject({
     limits: { timeoutMs: 10000, maxConversationBytes: 2000000 },
     modelCalls: 150,
-    reservedOutputTokens: 2457600,
+    reservedOutputTokens: 15000000,
     unknownModelCalls: 150,
     requestBytes: 30000000,
     responseBytes: 30000000,

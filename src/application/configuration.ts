@@ -142,7 +142,7 @@ const runKeys = [
   'maxConversation',
 ] as const;
 const DEFAULT_BINDING_CONTROLS = {
-  maxOutputTokens: 16384,
+  maxOutputTokens: 100000,
   limits: { timeout: 300000, maxRequest: 8388608, maxResponse: 2097152 },
 } as const;
 

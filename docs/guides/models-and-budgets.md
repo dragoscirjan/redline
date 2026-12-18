@@ -112,11 +112,13 @@ call and one request per file. A tool result needs another model turn. With
 one tool continuation and one retry per file, 50 files need 151 calls.
 Additional tool rounds can increase this count.
 
-Each model request has five minutes and up to 16,384 output tokens. The same
+Each model request has five minutes and up to 100,000 output tokens. The same
 timeout applies to both attempts per file. The remaining run time can end a
 request sooner. Setup, capture, warmup and finalization also take time.
 If your endpoint limits parallel requests, reduce `review.concurrency`.
-If the model rejects the output cap, select a supported value.
+Check the model's output limit before starting. If it is below 100,000,
+set `model.controls.maxOutputTokens` to a supported value. Redline sends the
+cap unchanged. The model can finish with fewer tokens.
 
 A model request and a single conversation each have an 8 MiB limit. A model
 response has a 2 MiB limit. Byte limits do not measure the model's token
@@ -136,8 +138,9 @@ separate output allowance:
 ```
 
 All files share these limits. Redline reserves each request's full output cap
-before dispatch and refunds only known unused tokens. With unknown usage,
-500,000 tokens cover only 30 requests at 16,384 tokens each, even with a
+before dispatch and refunds only known unused tokens. Four concurrent requests
+can reserve 400,000 tokens. With unknown usage, 500,000 tokens cover only
+five requests at 100,000 tokens each, even with a
 200-call limit. Omit the token quota if you only want a call limit.
 A token quota must cover at least one request. It does not cap input tokens
 or price.

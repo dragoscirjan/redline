@@ -458,7 +458,7 @@ describe('trusted local configuration', () => {
     expect(parsed.run).toEqual({ timeoutMs: 7200000, maxConversationBytes: 8388608 });
     expect(parsed.model.id).toBe(binding.id);
     expect(parsed.model.controls).toEqual({
-      maxOutputTokens: 16384,
+      maxOutputTokens: 100000,
       limits: { timeoutMs: 300000, maxRequestBytes: 8388608, maxResponseBytes: 2097152 },
     });
     expect(parsed.model.credential).toEqual(binding.credential);
@@ -500,7 +500,7 @@ describe('trusted local configuration', () => {
       maxToolCallsPerFile: 0,
     });
     expect(parsed.model.controls).toEqual({
-      maxOutputTokens: 16384,
+      maxOutputTokens: 100000,
       limits: { timeoutMs: 3000000, maxRequestBytes: 8388608, maxResponseBytes: 2097152 },
       reasoning: { effort: 'high' },
     });
@@ -731,7 +731,7 @@ describe('trusted local configuration', () => {
       expect(loaded.run.timeoutMs).toBe(minimal ? 7200000 : configuration.run.timeout);
       expect(loaded.review.concurrency).toBe(minimal ? 4 : configuration.review.concurrency);
       expect(loaded.model.controls.maxOutputTokens).toBe(
-        minimal ? 16384 : configuration.model.controls.maxOutputTokens,
+        minimal ? 100000 : configuration.model.controls.maxOutputTokens,
       );
       const inside = join(repository, 'review.json');
       await writeFile(inside, JSON.stringify(localConfiguration()));

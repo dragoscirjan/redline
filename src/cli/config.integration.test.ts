@@ -48,7 +48,7 @@ it('initializes a minimal no-auth default configuration without a running model'
       run: { timeout: 7200000 },
       review: { concurrency: 4, maxToolCallsPerFile: 100 },
       warmup: { maxToolCalls: 100 },
-      model: { controls: { maxOutputTokens: 16384, limits: { timeout: 300000 } } },
+      model: { controls: { maxOutputTokens: 100000, limits: { timeout: 300000 } } },
     });
     expect(JSON.parse(effective.stdout).run).toEqual({ timeout: 7200000, maxConversation: 8388608 });
     expect(JSON.parse(effective.stdout).run).not.toHaveProperty('maxToolCalls');

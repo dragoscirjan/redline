@@ -140,7 +140,7 @@ it.each([20, 50])(
             pendingModelCalls: 0,
             usage: { outputTokens: null },
           });
-          expect(report.usage.reservedOutputTokens).toBeGreaterThan(20000);
+          expect(report.usage.reservedOutputTokens).toBe(10 + 3 * files * 100000);
           expect(report.usage.limits).not.toHaveProperty('maxOutputTokens');
           expect(report.usage.limits).not.toHaveProperty('maxModelCalls');
         }),

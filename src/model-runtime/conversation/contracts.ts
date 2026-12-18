@@ -1,6 +1,6 @@
 import { name } from '../../mcp/contracts.ts';
 import type { ToolExecutionContext } from '../../mcp/tools.ts';
-import { integer, json, keys, object, parseModelRequest } from '../contracts.ts';
+import { json, keys, object, parseModelRequest } from '../contracts.ts';
 import { ConversationFailure, type ConversationToolRoute, type ModelRequest } from '../types.ts';
 
 export interface PreparedConversation {
@@ -30,15 +30,6 @@ export function prepareConversation(value: unknown, context: ToolExecutionContex
       ['version', 'messages', 'tools', 'output', 'maxOutputTokens', 'limits'],
     );
     if (input.version !== 1 || !Array.isArray(input.tools)) throw new ConversationFailure(code);
-    const limits = object(input.limits, code);
-    keys(limits, ['timeoutMs', 'maxRequestBytes', 'maxResponseBytes', 'toolTimeoutMs', 'maxToolResultBytes'], code, [
-      'timeoutMs',
-      'maxRequestBytes',
-      'maxResponseBytes',
-    ]);
-    for (const key of ['toolTimeoutMs', 'maxToolResultBytes']) {
-      if (limits[key] !== undefined) integer(limits[key], code, Number.MAX_SAFE_INTEGER);
-    }
     const routes: Map<string, ConversationToolRoute> = new Map();
     const tools = input.tools.map((value) => {
       const tool = object(value, code);
@@ -68,11 +59,7 @@ export function prepareConversation(value: unknown, context: ToolExecutionContex
       tools,
       output: input.output,
       maxOutputTokens: input.maxOutputTokens,
-      limits: {
-        timeoutMs: limits.timeoutMs,
-        maxRequestBytes: limits.maxRequestBytes,
-        maxResponseBytes: limits.maxResponseBytes,
-      },
+      limits: input.limits,
       ...(input.continuation === undefined ? {} : { continuation: input.continuation }),
       ...(input.reasoning === undefined ? {} : { reasoning: input.reasoning }),
       ...(input.temperature === undefined ? {} : { temperature: input.temperature }),

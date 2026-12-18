@@ -19,6 +19,26 @@ it.each([0, 50])('rejects the removed global tool-call limit %s at the runtime b
   });
 });
 
+it('accounts a large review with omitted cumulative quotas and unknown model usage', () => {
+  const budget = Effect.runSync(RunBudget.make({ timeoutMs: 10000, maxConversationBytes: 2_000_000 }));
+  for (let index = 0; index < 150; index++) {
+    const reservation = Effect.runSync(
+      budget.reserve({ kind: 'model', outputTokens: 100000, requestBytes: 200000, conversationBytes: 200000 }),
+    );
+    Effect.runSync(budget.record({ reservation, responseBytes: 200000 }));
+  }
+  expect(Effect.runSync(budget.snapshot())).toMatchObject({
+    limits: { timeoutMs: 10000, maxConversationBytes: 2000000 },
+    modelCalls: 150,
+    reservedOutputTokens: 15000000,
+    unknownModelCalls: 150,
+    requestBytes: 30000000,
+    responseBytes: 30000000,
+    pendingModelCalls: 0,
+    usage: { outputTokens: null },
+  });
+});
+
 it('accounts tool operations without a global count cap', () => {
   const budget = Effect.runSync(RunBudget.make(limits));
   for (let index = 0; index < 60; index++) {

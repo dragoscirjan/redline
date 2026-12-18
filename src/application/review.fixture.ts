@@ -45,7 +45,7 @@ export async function reviewFixture(
     chatFields?: Readonly<Record<string, unknown>>;
     fenceWithoutJsonObject?: boolean;
     baseFiles?: Readonly<Record<string, string | Uint8Array>>;
-    candidateForRequest?: (request: Readonly<Record<string, unknown>>) => unknown;
+    candidateForRequest?: (request: Readonly<Record<string, unknown>>, fileId: string) => unknown;
     reviewResponse?: Readonly<Record<string, unknown>>;
     reviewFailure?: { readonly status: number; readonly message: string };
   } = {},
@@ -141,11 +141,11 @@ export async function reviewFixture(
       .join('\n');
     const fileId = /"fileId":"(\d{6})"/u.exec(userText)?.[1] ?? '000001';
     const candidateAnswer =
-      options.candidateForRequest === undefined
+      !review || options.candidateForRequest === undefined
         ? candidate === cleanCandidate
           ? { ...cleanCandidate, fileId }
           : candidate
-        : options.candidateForRequest(body);
+        : options.candidateForRequest(body, fileId);
     const answer =
       !options.omitImpact && candidateAnswer !== null && typeof candidateAnswer === 'object'
         ? {

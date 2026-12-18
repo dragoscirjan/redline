@@ -45,11 +45,12 @@ it('initializes a minimal no-auth default configuration without a running model'
     const effective = await run(home, ['config', 'get']);
     expect(effective.exitCode).toBe(0);
     expect(JSON.parse(effective.stdout)).toMatchObject({
-      run: { timeout: 1200000 },
-      review: { concurrency: 1, timeoutIncrement: 300000, maxToolCallsPerFile: 100 },
+      run: { timeout: 7200000 },
+      review: { concurrency: 4, maxToolCallsPerFile: 100 },
       warmup: { maxToolCalls: 100 },
-      model: { controls: { limits: { timeout: 30000 } } },
+      model: { controls: { maxOutputTokens: 100000, limits: { timeout: 300000 } } },
     });
+    expect(JSON.parse(effective.stdout).run).toEqual({ timeout: 7200000, maxConversation: 8388608 });
     expect(JSON.parse(effective.stdout).run).not.toHaveProperty('maxToolCalls');
     const raw = await run(home, ['config', 'get', '--stored']);
     expect(raw.exitCode).toBe(0);
@@ -83,7 +84,9 @@ it('round trips readable quantities through stored and effective suffix-free key
       ['run.maxRequest', '16MiB', 16777216],
       ['model.controls.maxOutputTokens', '4k', 4000],
       ['model.controls.limits.timeout', '1m30s', 90000],
-      ['review.timeoutIncrement', '0s', 0],
+      ['run.maxModelCalls', '1k', 1000],
+      ['run.maxOutputTokens', '200k', 200000],
+      ['run.maxResponse', '64MiB', 67108864],
       ['review.maxToolCallsPerFile', '1k', 1000],
       ['warmup.maxToolCalls', '0k', 0],
     ] as const) {
@@ -99,11 +102,13 @@ it('round trips readable quantities through stored and effective suffix-free key
     expect(effective.run).not.toHaveProperty('timeoutMs');
     expect(effective.run).not.toHaveProperty('maxRequestBytes');
     expect(effective.model.controls.limits).not.toHaveProperty('timeoutMs');
-    expect(effective.review).not.toHaveProperty('timeoutIncrementMs');
     const path = join(home, '.config/redline/redline.json');
     const before = await readFile(path, 'utf8');
     for (const [key, value] of [
       ['run.maxToolCalls', '0.05k'],
+      ['review.timeoutIncrement', '0s'],
+      ['model.controls.limits.toolTimeout', '1s'],
+      ['model.controls.limits.maxToolResult', '1KiB'],
       ['run.timeoutMs', '120000'],
       ['run.maxRequest', '16Mb'],
       ['run.maxOutputTokens', '3k'],

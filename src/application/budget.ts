@@ -3,10 +3,10 @@ import type { ModelResponse } from '../model-runtime/types.ts';
 
 export interface RunLimits {
   readonly timeoutMs: number;
-  readonly maxModelCalls: number;
-  readonly maxOutputTokens: number;
-  readonly maxRequestBytes: number;
-  readonly maxResponseBytes: number;
+  readonly maxModelCalls?: number;
+  readonly maxOutputTokens?: number;
+  readonly maxRequestBytes?: number;
+  readonly maxResponseBytes?: number;
   readonly maxConversationBytes: number;
 }
 export type BudgetFailureCode =
@@ -150,16 +150,11 @@ export class RunBudget {
     return Effect.suspend(() =>
       Effect.fromResult(
         Result.gen(function* () {
-          const fields = [
-            'timeoutMs',
-            'maxModelCalls',
-            'maxOutputTokens',
-            'maxRequestBytes',
-            'maxResponseBytes',
-            'maxConversationBytes',
-          ] as const;
-          yield* data(limits, fields, 'invalid-limits');
-          for (const key of fields) yield* count(limits[key], 'invalid-limits', 1);
+          const required = ['timeoutMs', 'maxConversationBytes'] as const;
+          const optional = ['maxModelCalls', 'maxOutputTokens', 'maxRequestBytes', 'maxResponseBytes'] as const;
+          yield* validateDataProperties(limits, required, 'invalid-limits', optional);
+          for (const key of required) yield* count(limits[key], 'invalid-limits', 1);
+          for (const key of optional) if (Object.hasOwn(limits, key)) yield* count(limits[key], 'invalid-limits', 1);
           return new RunBudget(limits);
         }),
       ),
@@ -196,7 +191,11 @@ export class RunBudget {
       Effect.fromResult(
         Result.gen(this, function* () {
           yield* this.checkNow();
-          yield* data(input, ['kind', 'outputTokens', 'requestBytes', 'conversationBytes'], 'invalid-usage');
+          yield* validateDataProperties(
+            input,
+            ['kind', 'outputTokens', 'requestBytes', 'conversationBytes'],
+            'invalid-usage',
+          );
           if (input.kind !== 'model' && input.kind !== 'tool')
             return yield* Result.fail(new BudgetFailure('invalid-usage'));
           yield* count(input.outputTokens, 'invalid-usage', input.kind === 'model' ? 1 : 0);
@@ -204,12 +203,25 @@ export class RunBudget {
             return yield* Result.fail(new BudgetFailure('invalid-usage'));
           yield* count(input.requestBytes, 'invalid-usage');
           yield* count(input.conversationBytes, 'invalid-usage');
-          if (input.kind === 'model' && this.modelCalls >= this.limits.maxModelCalls)
+          if (
+            input.kind === 'model' &&
+            this.limits.maxModelCalls !== undefined &&
+            this.modelCalls >= this.limits.maxModelCalls
+          )
             return yield* Result.fail(this.failure('model-calls', 1));
-          if (input.outputTokens > this.limits.maxOutputTokens - this.reservedOutputTokens)
+          if (
+            this.limits.maxOutputTokens !== undefined &&
+            input.outputTokens > this.limits.maxOutputTokens - this.reservedOutputTokens
+          )
             return yield* Result.fail(this.failure('output-tokens', input.outputTokens));
-          if (this.requestBytes + input.requestBytes > this.limits.maxRequestBytes)
+          if (
+            this.limits.maxRequestBytes !== undefined &&
+            input.requestBytes > this.limits.maxRequestBytes - this.requestBytes
+          )
             return yield* Result.fail(this.failure('request-bytes', input.requestBytes));
+          yield* count(this.requestBytes + input.requestBytes, 'invalid-usage');
+          yield* count(this.reservedOutputTokens + input.outputTokens, 'invalid-usage');
+          yield* count((input.kind === 'model' ? this.modelCalls : this.toolCalls) + 1, 'invalid-usage');
           yield* this.conversationNow(input.conversationBytes);
           if (input.kind === 'tool' && toolAllowance !== undefined) yield* toolAllowance.admit();
           if (input.kind === 'model') this.modelCalls++;
@@ -231,7 +243,7 @@ export class RunBudget {
           try: () => input.usage !== undefined,
           catch: () => new BudgetFailure('invalid-usage'),
         });
-        yield* data(
+        yield* validateDataProperties(
           input,
           !hasUsage ? ['reservation', 'responseBytes'] : ['reservation', 'responseBytes', 'usage'],
           'invalid-usage',
@@ -241,7 +253,7 @@ export class RunBudget {
         if (!Number.isSafeInteger(this.responseBytes + input.responseBytes))
           return yield* Result.fail(new BudgetFailure('invalid-usage'));
         if (input.usage !== undefined) {
-          yield* data(input.usage, usageFields, 'invalid-usage');
+          yield* validateDataProperties(input.usage, usageFields, 'invalid-usage');
           for (const key of usageFields) {
             const value = input.usage[key];
             if (value !== null) yield* count(value, 'invalid-usage');
@@ -266,10 +278,7 @@ export class RunBudget {
           }
           this.reservedOutputTokens = nextReserved;
         }
-        if (this.responseBytes > this.limits.maxResponseBytes)
-          return yield* Result.fail(this.failure('response-bytes'));
-        if (this.reservedOutputTokens > this.limits.maxOutputTokens)
-          return yield* Result.fail(this.failure('output-tokens'));
+        yield* this.checkSettledQuotas();
         if (
           input.reservation.kind === 'model' &&
           input.usage?.outputTokens != null &&
@@ -321,7 +330,7 @@ export class RunBudget {
   }
 
   private failure(resource: Exclude<BudgetDiagnostic['resource'], 'tool-calls'>, requested = 0): BudgetFailure {
-    const measurements: Record<typeof resource, readonly [BudgetDiagnostic['unit'], number, number]> = {
+    const measurements: Record<typeof resource, readonly [BudgetDiagnostic['unit'], number | undefined, number]> = {
       'model-calls': ['calls', this.limits.maxModelCalls, this.modelCalls],
       'output-tokens': ['tokens', this.limits.maxOutputTokens, this.reservedOutputTokens],
       'request-bytes': ['bytes', this.limits.maxRequestBytes, this.requestBytes],
@@ -330,6 +339,7 @@ export class RunBudget {
       deadline: ['ms', this.limits.timeoutMs, Math.max(0, performance.now() - this.started)],
     };
     const [unit, limit, used] = measurements[resource];
+    if (limit === undefined) return new BudgetFailure('invalid-limits');
     return new BudgetFailure(resource, {
       resource,
       scope: 'run',
@@ -361,20 +371,33 @@ export class RunBudget {
       if (this.cancelled) return yield* Result.fail(new BudgetFailure('cancelled'));
       if (performance.now() - this.started >= this.limits.timeoutMs)
         return yield* Result.fail(this.failure('deadline'));
-      if (this.responseBytes > this.limits.maxResponseBytes) return yield* Result.fail(this.failure('response-bytes'));
-      if (this.reservedOutputTokens > this.limits.maxOutputTokens)
-        return yield* Result.fail(this.failure('output-tokens'));
+      yield* this.checkSettledQuotas();
     });
   }
+
+  private checkSettledQuotas(): Result.Result<void, BudgetFailure> {
+    if (this.limits.maxResponseBytes !== undefined && this.responseBytes > this.limits.maxResponseBytes)
+      return Result.fail(this.failure('response-bytes'));
+    if (this.limits.maxOutputTokens !== undefined && this.reservedOutputTokens > this.limits.maxOutputTokens)
+      return Result.fail(this.failure('output-tokens'));
+    return Result.succeed(undefined);
+  }
 }
-function data(value: unknown, fields: readonly string[], code: BudgetFailureCode): Result.Result<void, BudgetFailure> {
+function validateDataProperties(
+  value: unknown,
+  fields: readonly string[],
+  code: BudgetFailureCode,
+  optional: readonly string[] = [],
+): Result.Result<void, BudgetFailure> {
   return Result.gen(function* () {
     const invalid = yield* Result.try({
       try: () =>
         value === null ||
         typeof value !== 'object' ||
         ![Object.prototype, null].includes(Object.getPrototypeOf(value)) ||
-        Reflect.ownKeys(value).length !== fields.length ||
+        Reflect.ownKeys(value).some(
+          (key) => typeof key !== 'string' || (!fields.includes(key) && !optional.includes(key)),
+        ) ||
         fields.some((key) => !Object.hasOwn(value, key)) ||
         Object.values(Object.getOwnPropertyDescriptors(value)).some(
           (descriptor) => !('value' in descriptor) || !descriptor.enumerable,

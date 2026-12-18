@@ -277,13 +277,7 @@ export class ReviewEngine {
           catch: () => boundary('prompt', 'prompt-unavailable'),
         });
         const remaining = (yield* context.budget.snapshot()).remainingMs;
-        const timeoutMs = Math.max(
-          1,
-          Math.min(
-            Math.floor(remaining),
-            selected.controls.limits.timeoutMs + (attempt - 1) * context.configuration.review.timeoutIncrementMs,
-          ),
-        );
+        const timeoutMs = Math.max(1, Math.min(Math.floor(remaining), selected.controls.limits.timeoutMs));
         configuredTimeout = timeoutMs;
         const candidate = yield* context.conversation.run(
           binding,

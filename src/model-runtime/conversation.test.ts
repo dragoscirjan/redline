@@ -17,7 +17,7 @@ it.each([
   { ...conversationRequest(), version: 2 },
   { ...conversationRequest(), extra: true },
   { ...conversationRequest(), output: { mode: 'text' } },
-  { ...conversationRequest(), limits: { ...conversationRequest().limits, toolTimeoutMs: 0 } },
+  { ...conversationRequest(), limits: { ...conversationRequest().limits, toolTimeoutMs: 5000 } },
   {
     ...conversationRequest(),
     tools: [

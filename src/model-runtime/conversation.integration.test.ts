@@ -420,7 +420,7 @@ it('propagates caller cancellation to the SDK and prevents reuse of the cancelle
   });
 });
 
-it('uses run-wide budgets instead of legacy per-tool timeout and result-size caps', async () => {
+it('accounts for a delayed MCP result within the run budget', async () => {
   const tool = await fixtureHttp({ mode: 'delayed-echo' });
   cleanup.push(async () => {
     tool.server.closeAllConnections();
@@ -450,7 +450,6 @@ it('uses run-wide budgets instead of legacy per-tool timeout and result-size cap
           {
             ...request,
             tools: [lookup],
-            limits: { ...request.limits, toolTimeoutMs: 5, maxToolResultBytes: 1 },
           },
           {
             ...fixture.context,
@@ -498,7 +497,6 @@ it('cancels a dispatched MCP operation at the run deadline and releases its sess
         {
           ...request,
           tools: [{ ...lookup, route: { ...lookup.route, name: 'slow' } }],
-          limits: { ...request.limits, toolTimeoutMs: 50 },
         },
         {
           ...fixture.context,
@@ -718,7 +716,6 @@ it.each([
             {
               ...request,
               tools: [{ ...lookup, route: { ...lookup.route, name: toolName } }],
-              limits: { ...request.limits, maxToolResultBytes: 1 },
             },
             {
               ...fixture.context,

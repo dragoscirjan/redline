@@ -94,8 +94,8 @@ redline config get model.model
 redline config get review.concurrency
 redline config get --stored
 redline config set review.concurrency 2
-redline config set run.timeout 20m
-redline config set run.maxRequest 16MiB
+redline config set run.timeout 3h
+redline config set model.controls.limits.maxRequest 8MiB
 redline config get run.timeout
 ```
 
@@ -108,9 +108,9 @@ Successful edits validate the whole result and replace the file atomically.
 Unlike initialization, `set` is an explicit request to edit an existing file.
 
 Duration and byte-size settings accept readable quantities. For example,
-`run.timeout` accepts `"20m"` and `run.maxRequest` accepts `"16MiB"`. The commands
-above retain those strings in the file; `get run.timeout` prints `1200000`, while
-`get run.timeout --stored` prints `"20m"`. See the
+`run.timeout` accepts `"3h"` and `model.controls.limits.maxRequest` accepts
+`"8MiB"`. The file keeps those strings. `get run.timeout` prints `10800000`,
+while `get run.timeout --stored` prints `"3h"`. See the
 [accepted quantity values](../reference/configuration.md#quantity-values) for
 units and constraints.
 
@@ -209,8 +209,8 @@ default reports an error and suggests `redline init`; reviews never create it.
 
 ## Next
 
-[Run your first review](./first-review.md) on a small change. The default run
-allows 20 model calls, 20,000 output tokens and 20 minutes for all stages.
-Review the [budget guide](../guides/models-and-budgets.md) before selecting a
-larger target. Raising a limit permits more work and potential cost. Initialization
-success proves file validity, not live model compatibility or review quality.
+[Run your first review](./first-review.md) on a small change. By default,
+Redline reviews up to four files at once and allows two hours for the run.
+It does not cap total model calls, tokens or traffic unless you set quotas.
+Read the [budget guide](../guides/models-and-budgets.md) before authorizing
+paid requests. Initialization checks the file, not live model compatibility.

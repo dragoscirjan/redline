@@ -37,8 +37,6 @@ export function conversationRequest(): ConversationRequest {
       timeoutMs: 2_000,
       maxRequestBytes: 200_000,
       maxResponseBytes: 200_000,
-      toolTimeoutMs: 2_000,
-      maxToolResultBytes: 20_000,
     },
   };
 }

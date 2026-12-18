@@ -12,8 +12,7 @@ Run `redline status --json` and check which command your shell resolves. The
 documented runtime reports `phase: "local-review"` and `review: "local-git"`.
 Compare the installed distribution with the next-release availability notice in
 [installation](../get-started/index.md). The published `1.2.2` runtime does not
-provide this interface. Do not use legacy flags or old coding-agent configuration
-as a substitute. Status makes no model calls and does not check keys.
+provide this interface. Status makes no model calls and does not check keys.
 
 ## Preflight rejection
 

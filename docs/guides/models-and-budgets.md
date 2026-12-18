@@ -105,7 +105,7 @@ Redline does not insert missing content or fall back to another output mode.
 The default whole run has 20 minutes, 20 model calls and 20,000 output tokens.
 Each file independently receives 100 tool operations, shared across its retries
 and corrections. Warmup and catalog setup have a separate 100-operation
-allowance. There is no default global tool-count cap.
+allowance. There is no global tool-count cap.
 
 Each binding defaults to 4,096 output tokens per request and a
 30-second request deadline. Later file-review attempts add five minutes per
@@ -162,7 +162,7 @@ or your provider balance. A token-limit refusal is not an account-balance error.
 
 Configured time/call/token/byte budgets, concurrency and attempts have no extra
 Redline policy ceiling below `9007199254740991`. Positive integers up
-to that value are accepted; `run.maxToolCalls`, `review.maxToolCallsPerFile`,
+to that value are accepted; `review.maxToolCallsPerFile`,
 `warmup.maxToolCalls` and `review.timeoutIncrement` also permit zero. Capture, schema, path and evidence
 bounds remain separate. Higher token caps do not increase byte limits, call
 limits or deadlines.
@@ -180,10 +180,9 @@ witnesses independently of file work. Each admitted tool in a batch counts
 separately. These are operation counts, not counts of model/tool conversation
 rounds or guarantees of review quality.
 
-To impose an additional whole-run tool ceiling, explicitly set
-`run.maxToolCalls`. Existing configurations that contain `"maxToolCalls": 50`
-under `run` retain that global cap. Remove that field if you want to use only the
-local count limits. Redline never silently changes an explicit cap.
+Remove `run.maxToolCalls` from older configurations. Redline no longer accepts
+that setting. The file and warmup allowances are the only tool-count limits;
+shared time, model-call, token and byte budgets still apply.
 
 The review acquires each configured MCP connection once and shares it across
 model calls. It adds no separate MCP resource quota, operation timeout or

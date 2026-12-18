@@ -15,7 +15,7 @@ Owner: [H01 application control](../hld/application.md), [H04 review execution](
 
 `reserve` synchronously admits a call and charges model/tool counts, requested output tokens and request/conversation bytes. `record` settles response bytes and usage once. Known unused output tokens can be released; unknown usage remains unknown and retains the reservation. Cost is not estimated.
 
-The run limits cover elapsed time, model calls, output tokens, request/response totals and peak conversation bytes. `maxToolCalls` is an optional additional global count cap; omission leaves the cap absent rather than serializing infinity or a numeric stand-in. Capture, prompts, schemas and artifacts have separate safety/admission bounds. Tool-operation counts do not impose per-server host-resource quotas or operation timeouts.
+The run limits cover elapsed time, model calls, output tokens, request/response totals and peak conversation bytes. There is no global tool-count cap. `RunBudget.make` rejects the retired `maxToolCalls` key, while snapshots still record the combined admitted tool count. Capture, prompts, schemas and artifacts have separate safety/admission bounds. Tool-operation counts do not impose per-server host-resource quotas or operation timeouts.
 
 ## Local tool-operation ownership
 

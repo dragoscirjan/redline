@@ -24,7 +24,7 @@ Limitations
 Budgets
   Output tokens: 390 / 100000 reported; reasoning unknown, included in output.
   Output accounted: 390 tokens; in-flight reservations 0. Per-response cap: 100 tokens.
-  Model calls: 39 / 39. Tool calls: 21 / 50.
+  Model calls: 39 / 39. Tool calls: 21 (no global count cap).
   Time: <elapsed> / 600000 ms; <remaining> ms remaining.
   Cost: unknown. Redline does not track account funds.
 
@@ -55,7 +55,7 @@ exports[`persists formatter output with finding evidence, fix guidance and quote
 
 - Output tokens: 30 / 2000 reported; reasoning unknown, included in output\\.
 - Output accounted: 30 tokens; in\\-flight reservations 0\\. Per\\-response cap: 100 tokens\\.
-- Model calls: 3 / 20\\. Tool calls: 3 / 20\\.
+- Model calls: 3 / 20\\. Tool calls: 3 \\(no global count cap\\)\\.
 - Time: <elapsed> / 10000 ms; <remaining> ms remaining\\.
 - Cost: unknown\\. Redline does not track account funds\\.
 
@@ -182,7 +182,7 @@ Limitations
 Budgets
   Output tokens: 30 / 2000 reported; reasoning unknown, included in output.
   Output accounted: 30 tokens; in-flight reservations 0. Per-response cap: 100 tokens.
-  Model calls: 3 / 20. Tool calls: 3 / 20.
+  Model calls: 3 / 20. Tool calls: 3 (no global count cap).
   Time: <elapsed> / 10000 ms; <remaining> ms remaining.
   Cost: unknown. Redline does not track account funds.
 
@@ -289,7 +289,7 @@ Limitations
 Budgets
   Output tokens: 30 / 2000 reported; reasoning unknown, included in output.
   Output accounted: 30 tokens; in-flight reservations 0. Per-response cap: 100 tokens.
-  Model calls: 3 / 20. Tool calls: 3 / 20.
+  Model calls: 3 / 20. Tool calls: 3 (no global count cap).
   Time: <elapsed> / 10000 ms; <remaining> ms remaining.
   Cost: unknown. Redline does not track account funds.
 

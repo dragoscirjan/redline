@@ -55,7 +55,7 @@ Evidence mismatch codes include `evidence-multiline`, `evidence-whitespace`, `ev
 
 `BudgetFailure` codes identify `model-calls`, `tool-calls`, `output-tokens`, `request-bytes`, `response-bytes`, `conversation-bytes`, `deadline` or `cancelled`. Invalid ledger inputs use `invalid-limits`, `invalid-usage` or `invalid-reservation`. Persisted attempt codes add `budget-`; they are not retryable.
 
-Tool-count refusals distinguish global `scope: run` from local `scope: file` or `scope: warmup` in `BudgetFailure.diagnostic`. File attempt artifacts persist the scoped numeric diagnostic; local file exhaustion does not cancel the shared run or reset on retry. CLI/Markdown directs users to `review.maxToolCallsPerFile` rather than the optional `run.maxToolCalls`.
+Tool-count refusals use `scope: file` or `scope: warmup` in `BudgetFailure.diagnostic`. File attempt artifacts persist the scoped numeric diagnostic; local file exhaustion does not cancel the shared run or reset on retry. CLI/Markdown directs users to `review.maxToolCallsPerFile` or `warmup.maxToolCalls`. Historical reports can still contain a retired run-scoped tool refusal, but it no longer originates in `RunBudget` and its explanation does not recommend the removed setting.
 
 A warmup-local refusal during discovery or conversation produces `model.failure: warmup-tool-calls`, a blocked gate and scoped count/limit warnings. Required startup blocks file work with the existing `failed` execution status. Later review-catalog refusal retains a safe warmup-scoped aggregate preparation reason; the earlier create-only warmup report is not rewritten. Existing global discovery failures keep their original failure propagation.
 
@@ -67,7 +67,7 @@ This is a boundary map, not an invented closed registry of every internal messag
 
 ## Source and checks
 
-The issue-343 paths are `src/application/budget.ts`, `warmup.ts`, `composition.ts`, `src/review/attempt.ts`, `document.ts` and `src/reporter/diagnostics.ts`. Public warmup/application and formatter tests verify scoped failures, artifact survival and missing-global-cap presentation. The fixed links below identify the previous verified baseline.
+Issue #348 removes global tool-count enforcement from `RunBudget`. Related issue-343 paths remain `src/application/budget.ts`, `warmup.ts`, `composition.ts`, `src/review/attempt.ts`, `document.ts` and `src/reporter/diagnostics.ts`. Public warmup/application and formatter tests verify scoped failures, artifact survival and missing-global-cap presentation. The fixed links below identify the previous verified baseline.
 
 - [`src/application/configuration.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/application/configuration.ts)
 - [`src/revision-source/process.ts`](https://github.com/dragoscirjan/redline/blob/95b4c2d30a4f1211aff79074358dda4201be4960/src/revision-source/process.ts)

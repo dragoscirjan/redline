@@ -45,6 +45,7 @@ const runLimits = object(
   {
     timeoutMs: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
     maxModelCalls: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+    // Accept the retired run-wide limit only when reading historical reports.
     maxToolCalls: count(Number.MAX_SAFE_INTEGER),
     maxOutputTokens: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
     maxRequestBytes: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },

@@ -5,17 +5,22 @@ import { RunBudget, ToolAllowance } from './budget.ts';
 const limits = {
   timeoutMs: 10_000,
   maxModelCalls: 2,
-  maxToolCalls: 2,
   maxOutputTokens: 100,
   maxRequestBytes: 10_000,
   maxResponseBytes: 10_000,
   maxConversationBytes: 10_000,
 };
 
-it('accounts tool operations without inventing a global count cap when it is omitted', () => {
-  const unbounded = { ...limits };
-  Reflect.deleteProperty(unbounded, 'maxToolCalls');
-  const budget = Effect.runSync(RunBudget.make(unbounded));
+it.each([0, 50])('rejects the removed global tool-call limit %s at the runtime boundary', (maxToolCalls) => {
+  const legacyLimits = { ...limits, maxToolCalls };
+  expect(Effect.runSync(Effect.result(RunBudget.make(legacyLimits)))).toMatchObject({
+    _tag: 'Failure',
+    failure: { code: 'invalid-limits' },
+  });
+});
+
+it('accounts tool operations without a global count cap', () => {
+  const budget = Effect.runSync(RunBudget.make(limits));
   for (let index = 0; index < 60; index++) {
     const reservation = Effect.runSync(
       budget.reserve({ kind: 'tool', outputTokens: 0, requestBytes: 1, conversationBytes: 0 }),
@@ -59,7 +64,7 @@ it('isolates file tool exhaustion without charging refused work to the shared ru
 });
 
 it('admits only one concurrent tool when a file has one remaining operation', async () => {
-  const budget = Effect.runSync(RunBudget.make({ ...limits, maxToolCalls: 100 }));
+  const budget = Effect.runSync(RunBudget.make(limits));
   const allowance = Effect.runSync(ToolAllowance.make('file', 1));
   const reservation = budget.reserve(
     { kind: 'tool', outputTokens: 0, requestBytes: 1, conversationBytes: 0 },

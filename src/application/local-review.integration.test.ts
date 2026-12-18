@@ -77,43 +77,25 @@ it('completes a captured-source review without MCP or an indexing provider', asy
   }
 });
 
-it.each([undefined, 50, 0])(
-  'preserves an explicit global tool cap of %s without injecting one when omitted',
-  async (globalCap) => {
-    const fixture = await reviewFixture(undefined, {
-      reviewToolName: 'capture_read_file',
-      reviewToolArguments: { path: 'run.ts', startLine: 3, endLine: 3 },
-      reviewToolBatchSize: () => 60,
-    });
-    fixture.configuration.mcp = [];
-    if (globalCap === undefined) Reflect.deleteProperty(fixture.configuration.run, 'maxToolCalls');
-    else fixture.configuration.run.maxToolCalls = globalCap;
-    try {
-      expect((await run(fixture)).status).toBe(globalCap === undefined ? 'completed' : 'incomplete');
-      const report = parseReviewDocument(
-        JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
-      );
-      expect(report.usage.toolCalls).toBe(globalCap === undefined ? 60 : globalCap);
-      expect(Object.hasOwn(report.usage.limits ?? {}, 'maxToolCalls')).toBe(globalCap !== undefined);
-      expect(report.usage.limits?.maxToolCalls).toBe(globalCap);
-      expect(report.records[0]?.attempts.at(-1)?.failure?.budget).toEqual(
-        globalCap === undefined
-          ? undefined
-          : {
-              resource: 'tool-calls',
-              scope: 'run',
-              unit: 'calls',
-              limit: globalCap,
-              used: globalCap,
-              reserved: 0,
-              requested: 1,
-            },
-      );
-    } finally {
-      await fixture.close();
-    }
-  },
-);
+it('completes sixty tool operations within a file allowance without a global count cap', async () => {
+  const fixture = await reviewFixture(undefined, {
+    reviewToolName: 'capture_read_file',
+    reviewToolArguments: { path: 'run.ts', startLine: 3, endLine: 3 },
+    reviewToolBatchSize: () => 60,
+  });
+  fixture.configuration.mcp = [];
+  try {
+    expect((await run(fixture)).status).toBe('completed');
+    const report = parseReviewDocument(
+      JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
+    );
+    expect(report.usage.toolCalls).toBe(60);
+    expect(report.usage.limits).not.toHaveProperty('maxToolCalls');
+    expect(report.records[0]?.attempts.at(-1)?.failure).toBeUndefined();
+  } finally {
+    await fixture.close();
+  }
+});
 
 it('keeps startup exhaustion visible when the independent warmup allowance is zero', async () => {
   const fixture = await reviewFixture();
@@ -1644,14 +1626,14 @@ it('avoids a redundant inventory call using captured paths without increasing th
     reviewToolArguments: { prefix: '', limit: 10 },
   });
   fixture.configuration.mcp = [];
-  fixture.configuration.run.maxToolCalls = 0;
+  Object.assign(fixture.configuration.review, { maxToolCallsPerFile: 0 });
   try {
     expect((await run(fixture)).status).toBe('completed');
     const review = parseReviewDocument(
       JSON.parse(await readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8')),
     );
     expect(review.usage.toolCalls).toBe(0);
-    expect(fixture.configuration.run.maxToolCalls).toBe(0);
+    expect(fixture.configuration.review).toMatchObject({ maxToolCallsPerFile: 0 });
     const request = fixture.modelRequests.find((request) =>
       JSON.stringify(request).includes('redline-file-review/v14'),
     )!;

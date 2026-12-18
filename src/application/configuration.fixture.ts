@@ -31,7 +31,6 @@ export function localConfiguration(baseURL = 'http://127.0.0.1:1/v1') {
         maxConversationBytes: 'maxConversation',
       }),
       maxModelCalls: 20,
-      maxToolCalls: 20,
       maxOutputTokens: 2000,
     },
     review: { findingScope: 'defects', concurrency: 1, maxAttempts: 2, timeoutIncrement: 100 },

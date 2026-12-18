@@ -126,7 +126,7 @@ it.each(['attempts', 'tool-calls', 'model-calls'] as const)(
     });
     fixture.configuration.mcp = [];
     if (limit === 'attempts') fixture.configuration.review.maxAttempts = 1;
-    else if (limit === 'tool-calls') fixture.configuration.run.maxToolCalls = 0;
+    else if (limit === 'tool-calls') Object.assign(fixture.configuration.review, { maxToolCallsPerFile: 0 });
     else fixture.configuration.run.maxModelCalls = 2;
     try {
       expect((await run(fixture)).status).toBe('incomplete');
@@ -243,7 +243,7 @@ it('keeps captured sibling code discoverable when unrelated paths exhaust the in
     },
   });
   fixture.configuration.mcp = [];
-  fixture.configuration.run.maxToolCalls = 0;
+  Object.assign(fixture.configuration.review, { maxToolCallsPerFile: 0 });
   try {
     expect((await run(fixture)).status).toBe('completed');
     expect(inventory?.paths).toEqual(expect.arrayContaining(['run.ts', ...siblings]));

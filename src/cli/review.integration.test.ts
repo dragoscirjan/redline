@@ -496,7 +496,6 @@ it.each([20, 100])('runs the 25-file native JSON-object batch within a %s-call c
         run: {
           ...fixture.configuration.run,
           maxModelCalls,
-          maxToolCalls: 50,
           maxOutputTokens: 100000,
           timeout: 600000,
           maxRequest: 16777216,

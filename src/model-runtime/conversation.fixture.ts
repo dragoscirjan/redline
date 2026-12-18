@@ -12,7 +12,6 @@ import type { ConversationRequest } from './types.ts';
 export const conversationLimits = {
   timeoutMs: 10_000,
   maxModelCalls: 5,
-  maxToolCalls: 5,
   maxOutputTokens: 1_000,
   maxRequestBytes: 1_000_000,
   maxResponseBytes: 1_000_000,

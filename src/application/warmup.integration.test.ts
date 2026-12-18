@@ -421,8 +421,11 @@ it('lets the model finish diagnostics after an invalid optional component observ
   });
 });
 
-it('does not recover a shared-budget failure as an optional observation warning', async () => {
-  const fixture = await warmupFixture({ maxToolCalls: 4, calls: ['index_probe', 'index_prepare', 'index_query'] });
+it('does not recover warmup tool exhaustion as an optional observation warning', async () => {
+  const fixture = await warmupFixture({
+    warmupMaxToolCalls: 4,
+    calls: ['index_probe', 'index_prepare', 'index_query'],
+  });
   cleanup.push(fixture.close);
   expect(await Effect.runPromise(fixture.run())).toMatchObject({
     gate: 'blocked',
@@ -500,7 +503,7 @@ it('leaves persistence explicitly unknown when the selected tool does not report
 });
 
 it('does not discover an unused optional connection when no tool calls are allowed', async () => {
-  const fixture = await warmupFixture({ disabled: true, maxToolCalls: 0 });
+  const fixture = await warmupFixture({ disabled: true, warmupMaxToolCalls: 0 });
   cleanup.push(fixture.close);
   fixture.request.components = {};
   expect(await Effect.runPromise(fixture.run())).toMatchObject({ gate: 'ready', model: { status: 'valid' } });
@@ -508,10 +511,15 @@ it('does not discover an unused optional connection when no tool calls are allow
 });
 
 it('still discovers required connections without configured warmup operations', async () => {
-  const fixture = await warmupFixture({ disabled: true, maxToolCalls: 0, mcpRequired: true });
+  const fixture = await warmupFixture({ disabled: true, warmupMaxToolCalls: 0, mcpRequired: true });
   cleanup.push(fixture.close);
   fixture.request.components = {};
-  await expect(Effect.runPromise(fixture.run())).rejects.toThrow('Budget tool-calls');
+  expect(await Effect.runPromise(fixture.run())).toMatchObject({
+    gate: 'blocked',
+    model: { status: 'failed', failure: 'warmup-tool-calls' },
+    warnings: expect.arrayContaining([expect.stringContaining('warmup allowance used 0 of 0')]),
+  });
+  expect(await Effect.runPromise(fixture.budget.snapshot())).toMatchObject({ modelCalls: 0, toolCalls: 0 });
 });
 
 it('does not expose indexing operations when indexing is disabled', async () => {

@@ -177,8 +177,9 @@ it.each(['chat', 'responses'] as const)(
     cleanup.push(model.close);
     const fixture = await conversationContext();
     cleanup.push(fixture.close);
-    const budget = Effect.runSync(RunBudget.make({ ...conversationLimits, maxModelCalls: 2, maxToolCalls: 1 }));
-    const context = { ...fixture.context, budget };
+    const budget = Effect.runSync(RunBudget.make({ ...conversationLimits, maxModelCalls: 2 }));
+    const toolAllowance = Effect.runSync(ToolAllowance.make('file', 1));
+    const context = { ...fixture.context, budget, toolAllowance };
     const checkpoints: ConversationCheckpoint[] = [];
     const binding = fixtureBinding(model.baseURL, api === 'chat' ? 'openai-chat-completions' : 'openai-responses');
     const request = {
@@ -562,7 +563,6 @@ it('returns bounded tool errors to the model and exposes required-capability fai
 
 it.each([
   ['model-calls', { maxModelCalls: 1 }, 1],
-  ['tool-calls', { maxToolCalls: 0 }, 1],
   ['output-tokens', { maxOutputTokens: 100 }, 1],
   ['request-bytes', { maxRequestBytes: 1 }, 0],
   ['response-bytes', { maxResponseBytes: 1 }, 1],

@@ -54,7 +54,6 @@ const configuration = (protocol = 'openai-chat-completions') => ({
   run: {
     timeout: 60000,
     maxModelCalls: 20,
-    maxToolCalls: 20,
     maxOutputTokens: 20000,
     maxRequest: 16777216,
     maxResponse: 16777216,

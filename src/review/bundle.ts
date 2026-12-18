@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { Effect } from 'effect';
 import type { ReviewEligibilityPolicyMetadata } from '../review-eligibility.ts';
-import { forEachDirectoryEntry, readCapturedTextEffect, safeCapturedPathEffect } from '../revision-source/files.ts';
+import {
+  MAX_CAPTURED_SOURCE_BYTES,
+  forEachDirectoryEntry,
+  readCapturedTextEffect,
+  safeCapturedPathEffect,
+} from '../revision-source/files.ts';
 import type { CapturedRevision } from '../revision-source/types.ts';
 import type {
   AuthoritativeReviewContext,
@@ -341,7 +346,13 @@ export const loadReviewBundle = Effect.fnUntraced(function* (capture: CapturedRe
           if (entry.isDirectory()) yield* visit(path, depth + 1);
           else if (entry.isFile()) {
             inventory.push(path);
-            const text = yield* readCapturedTextEffect(sourceRoot, path, 128 * 1024, undefined, chargeSource).pipe(
+            const text = yield* readCapturedTextEffect(
+              sourceRoot,
+              path,
+              MAX_CAPTURED_SOURCE_BYTES,
+              undefined,
+              chargeSource,
+            ).pipe(
               Effect.catchIf(
                 (error) => 'code' in error && error.code === 'binary-source',
                 () => Effect.void,
@@ -411,7 +422,7 @@ export const loadAuthoritativeContext = Effect.fnUntraced(function* (
     if (revision === bundle.manifest.base && expected === undefined) return;
     const text =
       revision === bundle.manifest.head
-        ? yield* readCapturedTextEffect(bundle.sourceRoot, path, 128 * 1024)
+        ? yield* readCapturedTextEffect(bundle.sourceRoot, path, MAX_CAPTURED_SOURCE_BYTES)
         : yield* readCapturedTextEffect(bundle.root, owner?.baseFile ?? '', 2 * 1024 * 1024);
     if (expected === undefined || hash(text) !== expected)
       return yield* Effect.fail(new Error('Captured source changed'));

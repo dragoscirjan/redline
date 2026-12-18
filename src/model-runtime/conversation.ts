@@ -39,7 +39,14 @@ function toolFailure(error: unknown, alias: string, route: ConversationToolRoute
     route.kind === 'capture' ? `capture_${route.name}` : /^mcp_\d{1,2}_\d{1,3}$/u.test(alias) ? alias : 'mcp';
   const correctable =
     route.kind === 'capture' &&
-    ['invalid-input', 'invalid-line-range', 'invalid-path', 'invalid-file-id', 'invalid-query'].includes(code ?? '');
+    [
+      'invalid-input',
+      'invalid-line-range',
+      'invalid-path',
+      'invalid-file-id',
+      'invalid-query',
+      'source-not-captured',
+    ].includes(code ?? '');
   return new ConversationFailure('tool', { name, code: code ?? 'operation-failed' }, correctable);
 }
 

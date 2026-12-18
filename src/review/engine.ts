@@ -766,7 +766,7 @@ export class ReviewEngine {
                 {
                   code: 'capture-context-omitted',
                   required: false,
-                  message: `${capture.coverage?.omittedContextSourceFiles} additional source file${capture.coverage?.omittedContextSourceFiles === 1 ? '' : 's'} exceeded the 128 KiB per-file capture limit. Related-code checks may miss dependencies.`,
+                  message: `${capture.coverage?.omittedContextSourceFiles} additional source file${capture.coverage?.omittedContextSourceFiles === 1 ? '' : 's'} exceeded the 512 KiB per-file capture limit. Related-code checks may miss dependencies.`,
                 },
               ]),
           ...(context.blockedReason === undefined

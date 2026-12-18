@@ -104,8 +104,16 @@ export function reviewCorrectionFeedback(
   citations: readonly CitationCorrection[] = [],
   fileId?: string,
 ): string {
-  const hint =
-    failure.code === 'model-incomplete' && nativeFinish === 'length'
+  const invalidToolArguments =
+    failure.stage === 'model' &&
+    (failure.rejections ?? (failure.rejection === undefined ? [] : [failure.rejection])).some((issue) =>
+      /^\/(?:choices\/0\/message\/tool_calls\/\d+\/function\/arguments|output\/\d+\/arguments)(?:\/|$)/u.test(
+        issue.path ?? '',
+      ),
+    );
+  const hint = invalidToolArguments
+    ? 'The response contained invalid native tool-call arguments, not an invalid final review document. The entire rejected tool-call batch was not executed. Correct the native tool arguments to the offered tool schema, including required fields and no additional properties. Use native tool calls if further captured-source inspection is needed; do not return tool arguments as the final review document.'
+    : failure.code === 'model-incomplete' && nativeFinish === 'length'
       ? 'The output was truncated. Return a shorter complete document within the same output allowance.'
       : failure.stage === 'impact'
         ? impactCorrection(failure)

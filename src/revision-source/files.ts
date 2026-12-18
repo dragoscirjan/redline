@@ -4,6 +4,9 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Effect } from 'effect';
 import { McpFailure } from '../mcp/contracts.ts';
 
+/** Materialized head source only; base/diff evidence and transport have independent bounds. */
+export const MAX_CAPTURED_SOURCE_BYTES = 512 * 1024;
+
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error('Captured source operation failed', { cause: error });
 }

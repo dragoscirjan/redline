@@ -149,6 +149,51 @@ it.each([20, 50])(
   30000,
 );
 
+it('reviews an admitted 138512-byte file with captured tools and larger static context', () => {
+  const prefix = 'import { related } from "./related.js";\ntwo\nreturn retry(request);\n';
+  const paddingBytes = 138512 - Buffer.byteLength(prefix);
+  const source = prefix + '// padding\n'.repeat(Math.floor(paddingBytes / 11)) + 'x'.repeat(paddingBytes % 11);
+  return Effect.runPromise(
+    Effect.acquireUseRelease(
+      Effect.tryPromise(() =>
+        reviewFixture(undefined, {
+          baseFiles: {
+            'run.ts': source.replace('retry(request)', 'request'),
+            'related.ts': 'export const related = true;\n' + '// padding\n'.repeat(13000),
+          },
+          reviewToolName: 'capture_read_file',
+          reviewToolArguments: { path: 'run.ts', startLine: 3, endLine: 3 },
+        }),
+      ),
+      (fixture) =>
+        Effect.gen(function* () {
+          fixture.configuration.mcp = [];
+          Object.assign(fixture.configuration.model.controls.limits, { maxRequest: 1000000 });
+          fixture.configuration.run.maxConversation = 3000000;
+          yield* Effect.tryPromise(() => writeFile(join(fixture.repository, 'run.ts'), source));
+          fixture.git('add', 'run.ts');
+          fixture.git('commit', '--quiet', '-m', 'larger review source');
+          fixture.head = fixture.git('rev-parse', 'HEAD');
+          const result = yield* Effect.tryPromise(() => run(fixture));
+          const raw = yield* Effect.tryPromise(() =>
+            readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'),
+          );
+          const report = parseReviewDocument(JSON.parse(raw));
+          expect(result.status).toBe('completed');
+          expect(report.coverage).toMatchObject({
+            reviewedFiles: 1,
+            omittedFiles: 0,
+            capture: { omittedSourceFiles: 0 },
+          });
+          expect(report.usage.toolCalls).toBe(1);
+          expect(fixture.modelRequests).toHaveLength(3);
+          expect(JSON.stringify(fixture.modelRequests)).toContain('export const related = true;');
+        }),
+      (fixture) => Effect.promise(() => fixture.close()),
+    ),
+  );
+});
+
 it('completes sixty tool operations within a file allowance without a global count cap', async () => {
   const fixture = await reviewFixture(undefined, {
     reviewToolName: 'capture_read_file',
@@ -468,13 +513,13 @@ it('keeps captured-tool access in an active review after the client was created 
   }
 });
 
-it.each(['source-missing', 'source-byte-limit', 'deadline'] as const)(
+it.each(['source-byte-limit', 'deadline'] as const)(
   'retains a blocking captured-tool %s diagnostic without retrying or renewing its allowance',
   async (code) => {
     const fixture = await reviewFixture(undefined, {
       reviewToolName: 'capture_read_file',
       reviewToolArguments: {
-        path: code === 'source-missing' ? 'missing-context.ts' : 'run.ts',
+        path: 'run.ts',
         startLine: 1,
         endLine: 1,
       },
@@ -510,6 +555,87 @@ it.each(['source-missing', 'source-byte-limit', 'deadline'] as const)(
     }
   },
 );
+
+it.each(['openai-chat-completions', 'openai-responses'] as const)(
+  'offers only one correction for a never-admitted captured path through %s',
+  (protocol) =>
+    Effect.runPromise(
+      Effect.forEach(
+        [
+          { exhausted: false, maxAttempts: 1 },
+          { exhausted: false, maxAttempts: 2 },
+          { exhausted: true, maxAttempts: 2 },
+        ],
+        ({ exhausted, maxAttempts }) =>
+          Effect.acquireUseRelease(
+            Effect.tryPromise(() =>
+              reviewFixture(undefined, {
+                reviewToolName: 'capture_read_file',
+                reviewToolArguments: { path: 'never-admitted.ts', startLine: 1, endLine: 1 },
+                repeatReviewTools: exhausted,
+              }),
+            ),
+            (fixture) =>
+              Effect.gen(function* () {
+                fixture.configuration.model.protocol = protocol;
+                fixture.configuration.mcp = [];
+                fixture.configuration.review.maxAttempts = maxAttempts;
+                expect((yield* Effect.tryPromise(() => run(fixture))).status).toBe(
+                  exhausted || maxAttempts === 1 ? 'incomplete' : 'completed',
+                );
+                const raw = yield* Effect.tryPromise(() =>
+                  readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'),
+                );
+                const report = parseReviewDocument(JSON.parse(raw));
+                expect(report.records[0]!.attempts).toHaveLength(maxAttempts);
+                expect(report.records[0]!.attempts[0]!.failure).toMatchObject({
+                  code: 'conversation-tool',
+                  retryable: true,
+                  tool: { name: 'capture_read_file', code: 'source-not-captured' },
+                });
+                expect(report.usage).toMatchObject({
+                  modelCalls: 1 + maxAttempts,
+                  toolCalls: exhausted ? maxAttempts : 1,
+                });
+                expect(raw).not.toContain('never-admitted.ts');
+                expect(
+                  JSON.stringify(fixture.modelRequests.at(-1)).includes('Use only available captured source'),
+                ).toBe(maxAttempts > 1);
+              }),
+            (fixture) => Effect.promise(() => fixture.close()),
+          ),
+      ).pipe(Effect.asVoid),
+    ),
+);
+
+it('does not correct a captured path admitted before its bytes were lost', () =>
+  Effect.runPromise(
+    Effect.acquireUseRelease(
+      Effect.tryPromise(() =>
+        reviewFixture(undefined, {
+          baseFiles: { 'admitted.ts': 'export const admitted = true;\n' },
+          reviewToolName: 'capture_read_file',
+          reviewToolArguments: { path: 'admitted.ts', startLine: 1, endLine: 1 },
+          onReview: (root) => rm(join(root, 'review/source/admitted.ts')),
+        }),
+      ),
+      (fixture) =>
+        Effect.gen(function* () {
+          fixture.configuration.mcp = [];
+          expect((yield* Effect.tryPromise(() => run(fixture))).status).toBe('incomplete');
+          const raw = yield* Effect.tryPromise(() =>
+            readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'),
+          );
+          const report = parseReviewDocument(JSON.parse(raw));
+          expect(report.records[0]!.attempts).toMatchObject([
+            { failure: { retryable: false, tool: { code: 'source-missing' } } },
+          ]);
+          expect(report.records[0]!.attempts).toHaveLength(1);
+          expect(report.usage.modelCalls).toBe(2);
+        }),
+      (fixture) => Effect.promise(() => fixture.close()),
+    ),
+  ));
 
 it.each([1, 2])('does not exceed %i attempts when captured-tool correction keeps failing', async (maxAttempts) => {
   const fixture = await reviewFixture(undefined, {
@@ -769,7 +895,7 @@ it.each([false, true])('reviews text changes alongside binary files, binary modi
 });
 
 it('completes required reviews while reporting oversized unrelated context omissions', async () => {
-  const fixture = await reviewFixture(undefined, { baseFiles: { 'large.txt': 'x'.repeat(128 * 1024 + 1) } });
+  const fixture = await reviewFixture(undefined, { baseFiles: { 'large.txt': 'x'.repeat(512 * 1024 + 1) } });
   try {
     expect((await run(fixture)).status).toBe('completed');
     const review = parseReviewDocument(
@@ -787,7 +913,7 @@ it('completes required reviews while reporting oversized unrelated context omiss
     const capture = JSON.parse(await readFile(join(fixture.outputDirectory, 'capture.json'), 'utf8'));
     expect(capture).toMatchObject({ version: 2, coverage: review.coverage.capture });
     expect((await readFile(join(fixture.outputDirectory, 'reviews/review.md'), 'utf8')).replaceAll('\\', '')).toContain(
-      '1 additional source file exceeded the 128 KiB per-file capture limit.',
+      '1 additional source file exceeded the 512 KiB per-file capture limit.',
     );
   } finally {
     await fixture.close();
@@ -798,12 +924,12 @@ it.each([false, true])(
   'blocks missing required source with unrelated omissions=%s and never retries unchanged absence',
   async (unrelated) => {
     const fixture = await reviewFixture(undefined, {
-      baseFiles: unrelated ? { 'large.txt': 'x'.repeat(128 * 1024 + 1) } : {},
+      baseFiles: unrelated ? { 'large.txt': 'x'.repeat(512 * 1024 + 1) } : {},
     });
     try {
       await writeFile(
         join(fixture.repository, 'run.ts'),
-        'one\ntwo\nreturn retry(request);\n' + 'x'.repeat(128 * 1024),
+        'one\ntwo\nreturn retry(request);\n' + 'x'.repeat(512 * 1024),
       );
       fixture.git('add', 'run.ts');
       fixture.git('commit', '--quiet', '-m', 'oversized changed source');
@@ -2335,6 +2461,124 @@ it.each(['openai-chat-completions', 'openai-responses'] as const)(
   },
 );
 
+it.each(['openai-chat-completions', 'openai-responses'] as const)(
+  'distinguishes rejected second native %s tool arguments from a malformed final document',
+  (protocol) =>
+    Effect.runPromise(
+      Effect.forEach([false, true], (malformedFinal) => {
+        let reviewRequests = 0;
+        return Effect.acquireUseRelease(
+          Effect.tryPromise(() =>
+            reviewFixture(undefined, {
+              reviewToolNameForRequest: () => null,
+              reviewResponseForRequest: () => {
+                reviewRequests++;
+                const argumentsFor = (extra: boolean) =>
+                  JSON.stringify({
+                    path: 'run.ts',
+                    startLine: 3,
+                    endLine: 3,
+                    ...(extra ? { unrecognized: true } : {}),
+                  });
+                if (reviewRequests === 1 || (reviewRequests === 2 && !malformedFinal)) {
+                  const calls =
+                    reviewRequests === 1
+                      ? [
+                          { id: 'first-valid', arguments: argumentsFor(false) },
+                          { id: 'second-invalid', arguments: argumentsFor(true) },
+                        ]
+                      : [{ id: 'corrected', arguments: argumentsFor(false) }];
+                  return protocol === 'openai-responses'
+                    ? {
+                        output: calls.map((call) => ({
+                          type: 'function_call',
+                          id: call.id,
+                          call_id: call.id,
+                          name: 'capture_read_file',
+                          arguments: call.arguments,
+                          status: 'completed',
+                        })),
+                      }
+                    : {
+                        choices: [
+                          {
+                            index: 0,
+                            finish_reason: 'tool_calls',
+                            message: {
+                              role: 'assistant',
+                              content: null,
+                              tool_calls: calls.map((call) => ({
+                                id: call.id,
+                                type: 'function',
+                                function: { name: 'capture_read_file', arguments: call.arguments },
+                              })),
+                            },
+                          },
+                        ],
+                      };
+                }
+                if (malformedFinal)
+                  return protocol === 'openai-responses'
+                    ? {
+                        output: [
+                          {
+                            id: 'bad-final',
+                            type: 'message',
+                            role: 'assistant',
+                            status: 'completed',
+                            content: [{ type: 'output_text', text: '{', annotations: [] }],
+                          },
+                        ],
+                      }
+                    : { choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '{' } }] };
+                return {};
+              },
+            }),
+          ),
+          (fixture) =>
+            Effect.gen(function* () {
+              fixture.configuration.model.protocol = protocol;
+              fixture.configuration.mcp = [];
+              expect((yield* Effect.tryPromise(() => run(fixture))).status).toBe(
+                malformedFinal ? 'incomplete' : 'completed',
+              );
+              const raw = yield* Effect.tryPromise(() =>
+                readFile(join(fixture.outputDirectory, 'reviews/review.json'), 'utf8'),
+              );
+              const report = parseReviewDocument(JSON.parse(raw));
+              expect(report.records[0]!.attempts).toHaveLength(2);
+              expect(report.records[0]!.attempts[0]!.failure).toMatchObject({
+                code: 'model-output-schema',
+                rejection: {
+                  subcode: 'json-schema',
+                  keyword: 'additionalProperties',
+                  path:
+                    protocol === 'openai-responses'
+                      ? '/output/1/arguments'
+                      : '/choices/0/message/tool_calls/1/function/arguments',
+                },
+              });
+              expect(report.usage.toolCalls).toBe(malformedFinal ? 0 : 1);
+              expect(reviewRequests).toBe(malformedFinal ? 2 : 3);
+              const correction = JSON.stringify(fixture.modelRequests[2]);
+              expect(correction).toContain('invalid native tool-call arguments, not an invalid final review document');
+              expect(correction).toContain('entire rejected tool-call batch was not executed');
+              expect(correction).toContain('first-valid');
+              expect(correction).toContain('second-invalid');
+              expect(correction).toContain('unrecognized');
+              expect(correction.match(/tool-arguments-invalid/gu)).toHaveLength(2);
+              expect(report.records[0]!.attempts[1]).toMatchObject(
+                malformedFinal
+                  ? { failure: { code: 'model-output-schema', rejection: { subcode: 'json-syntax' } } }
+                  : { outcome: 'clean' },
+              );
+            }),
+          (fixture) => Effect.promise(() => fixture.close()),
+        );
+      }).pipe(Effect.asVoid),
+    ),
+);
+
 it.each(['plain', 'nested', 'malformed', 'colliding-keys', 'header-variant'] as const)(
   'does not replay a selected tool credential from a %s rejected answer',
   async (shape) => {
@@ -3030,7 +3274,7 @@ it.each([2, 3])('does not grant a continuation a new model-call allowance, cap=%
 it('keeps missing required evidence blocking even when unrelated capture omissions alone are non-blocking', async () => {
   let head = '';
   const fixture = await reviewFixture(undefined, {
-    baseFiles: { 'large.txt': 'x'.repeat(128 * 1024 + 1) },
+    baseFiles: { 'large.txt': 'x'.repeat(512 * 1024 + 1) },
     candidateForRequest: () => ({
       version: 4,
       fileId: '000001',

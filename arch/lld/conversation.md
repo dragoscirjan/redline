@@ -1,7 +1,7 @@
 ---
 docId: L06
 verified: "95b4c2d30a4f1211aff79074358dda4201be4960"
-updatedFor: "issue-343 based on be83b01; previous verified source 95b4c2d"
+updatedFor: "issue-354 based on 12bc082"
 status: implemented
 ---
 
@@ -23,9 +23,13 @@ The local allowance belongs to the active file review or warmup, regardless of w
 
 A correctable captured-tool failure supplies safe result messages for all pending native calls, marks unexecuted calls as such, retains a checkpoint and returns control to the engine. It does not execute the rest of the rejected batch.
 
+For a missing `read_file` path, `callCapturedTool` in `src/mcp/captured-source.ts` checks the head and source hashes. The requested path must have no admitted head hash. The current inventory and manifest must match their stored hashes, and the manifest must not require this path. Only then can `source-not-captured` use the file's one correction. Lost admitted source, missing required source and unverifiable captures remain blocking.
+
 ## Native boundary
 
 `OpenAiDriver` handles Chat Completions and Responses. It preserves native continuation/reasoning data and rejects continuation from another binding. Local schemas validate output and tool arguments regardless of provider formatting support.
+
+Before dispatch, the driver checks every native call's arguments. If any fail, none of the batch runs. The recovery checkpoint supplies an error result for each call. `reviewCorrectionFeedback` in `src/review/retry-feedback.ts` distinguishes Chat and Responses argument paths from final document errors. A malformed final response after correction leaves the file omitted. Loopback cases in `src/application/local-review.integration.test.ts` cover both protocols.
 
 The driver adds JSON-format instructions for portable/native JSON-object output. Responses uses native response items and encrypted reasoning inclusion; Chat uses message/tool-call history. These are not interchangeable histories.
 

@@ -111,6 +111,18 @@ explicitly select [native JSON-object output](./models-and-budgets.md#select-nat
 before a new run. That mode still requires every local schema field and all
 source checks. It is not a fallback or a schema repair.
 
+For `capture_read_file`, `source-not-captured` means the model requested a
+path outside the captured file list. Redline can ask the model to use an
+available path instead. A missing required file or the loss of a captured file
+blocks that review. Redline never reads the live checkout to fill the gap.
+Check [capture limits](./select-changes.md) if a changed file is missing.
+
+An argument error in a native tool call rejects the entire batch before any
+call runs. Redline asks the model to correct the tool arguments, not to put
+them in the final review document. If the correction ends in `json-syntax`,
+the new response was not valid JSON. Redline does not repair it or mark the
+file as reviewed.
+
 At most one corrective continuation per file uses the same native history and
 existing attempt/run allowance. Transport retries also consume that allowance.
 Credential-bearing or unavailable history, missing required source, exhausted

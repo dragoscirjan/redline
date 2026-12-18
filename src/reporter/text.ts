@@ -12,6 +12,7 @@ export function toolFailureText(tool: ConversationToolDiagnostic): string {
     'invalid-query': 'Use a nonempty single-line literal query.',
     'invalid-arguments': 'The arguments failed the selected tool schema.',
     'source-missing': 'The requested file is not present in the immutable capture.',
+    'source-not-captured': 'The requested path was not part of the captured source.',
     'access-denied': 'The captured file could not be accessed.',
     'capture-changed': 'The immutable capture failed its integrity check.',
     'symlink-denied': 'The captured path contains a forbidden link.',
